@@ -343,3 +343,63 @@ def vk_timed_output(clip, source_fps, timecodes):
     clip = core.std.ModifyFrame(clip, clip, _fill)
     variable = core.std.Splice([clip, core.std.BlankClip(clip, length=1, fpsnum=0, fpsden=1)], mismatch=True)
     return variable[:clip.num_frames]
+
+
+_VK_AVS_LOADED = set()
+
+
+def vk_avs_load(plugin, plugins_dir=None):
+    """
+    Loads a 64-bit AviSynth/AviSynth+ DLL plugin via VapourSynth's built-in
+    core.avs compatibility layer (Windows only). Idempotent per environment and canonical path.
+    """
+    core = vs.core
+    if not hasattr(core, "avs"):
+        raise vs.Error("AviSynth plugin support (core.avs) is only available on Windows with VapourSynth's avscompat plugin.")
+    if os.path.isabs(plugin):
+        resolved = plugin
+    else:
+        base = plugins_dir or os.environ.get("VK_AVS_PLUGINS_DIR", "")
+        resolved = os.path.join(base, plugin) if base else plugin
+    canonical = os.path.normcase(os.path.abspath(resolved))
+    try:
+        env_key = vs.get_current_environment().env_id if hasattr(vs, "get_current_environment") else id(core)
+    except Exception:
+        env_key = id(core)
+    cache_key = (env_key, canonical)
+    if cache_key in _VK_AVS_LOADED:
+        return
+    if not os.path.isfile(resolved):
+        raise vs.Error(f"AviSynth plugin DLL not found: {resolved}")
+    core.avs.LoadPlugin(path=resolved)
+    _VK_AVS_LOADED.add(cache_key)
+
+
+def vk_avs_call(clip, func_name, *args, plugin=None, depth=None, compatpack=False, **kwargs):
+    """
+    Invokes a function registered under core.avs, optionally loading `plugin`
+    first and temporarily converting to 8-bit (`depth=8`) for legacy 8-bit
+    AviSynth filters before restoring the clip's original format.
+    """
+    core = vs.core
+    if plugin:
+        vk_avs_load(plugin)
+    if not hasattr(core, "avs"):
+        raise vs.Error("AviSynth plugin support (core.avs) is only available on Windows with VapourSynth's avscompat plugin.")
+    fn = getattr(core.avs, func_name)
+
+    orig_format = clip.format
+    work = clip
+    if depth is not None and orig_format.bits_per_sample != depth:
+        target_fmt = core.query_video_format(
+            orig_format.color_family, vs.INTEGER, depth,
+            orig_format.subsampling_w, orig_format.subsampling_h,
+        )
+        work = core.resize.Point(work, format=target_fmt.id)
+
+    if compatpack:
+        kwargs["compatpack"] = True
+    out = fn(work, *args, **kwargs)
+    if depth is not None and out.format.id != orig_format.id:
+        out = core.resize.Point(out, format=orig_format.id)
+    return out

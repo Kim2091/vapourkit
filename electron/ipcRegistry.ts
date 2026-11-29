@@ -1,4 +1,5 @@
 import { registerFilterRepositoryHandlers } from './filterRepositoryHandlers';
+import { registerAvsPluginHandlers } from './avsPluginHandlers';
 import { registerModelCatalogHandlers } from './modelCatalogHandlers';
 import { registerAlignHandlers } from './alignHandlers';
 import { BrowserWindow } from 'electron';
@@ -33,6 +34,7 @@ export function registerAllIpcHandlers(
   // Register all handler groups
   registerDialogHandlers();
   registerFilterRepositoryHandlers();
+  registerAvsPluginHandlers();
   registerModelCatalogHandlers();
   registerModelHandlers(mainWindow);
   registerVideoHandlers(mainWindow, scriptGenerator, dependencyManager);

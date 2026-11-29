@@ -1,5 +1,5 @@
 import { filterFailureHint } from './filterDiagnostics';
-import { API3_UNSUPPORTED, describeCoreTooNew } from './vapoursynthCore';
+import { API3_UNSUPPORTED, describeApi3PluginError } from './vapoursynthCore';
 
 // VapourSynth emits one of these non-fatal notices for every legacy API3
 // plugin it autoloads. They are kept in the full vspipe log, but must not
@@ -37,7 +37,8 @@ export function formatVapourSynthValidationError(output: string): string {
   const filtered = stripPluginLoadWarnings(output);
 
   if (API3_UNSUPPORTED.test(output)) {
-    return filtered ? `${describeCoreTooNew()}\n\n${filtered}` : describeCoreTooNew();
+    const explanation = describeApi3PluginError(output);
+    return filtered ? `${explanation}\n\n${filtered}` : explanation;
   }
   const hint = filterFailureHint(filtered);
   if (hint) return `${hint}\n\n${filtered}`;

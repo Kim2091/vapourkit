@@ -8,23 +8,22 @@ import { VAPOURSYNTH_VERSION } from './vapoursynthCore';
 export { VAPOURSYNTH_VERSION };
 export const VAPOURSYNTH_PIP_SPEC = `vapoursynth==${VAPOURSYNTH_VERSION}`;
 
-// Current vapoursynth-mlrt-trt / vapoursynth-mlrt-ort PyPI version.
+// Current vapoursynth-mlrt-trt / vapoursynth-mlrt-ort PyPI version (API 4).
 // Update this when upgrading vs-mlrt; a change prompts users to rebuild engines.
-export const VS_MLRT_VERSION = '16.1';
+export const VS_MLRT_VERSION = '17.1.1';
 
-// NCNN is released independently of the ORT/TRT wheels. Pin it separately so
-// Linux installs stay reproducible without requesting a non-existent 16.1 wheel.
-export const VS_MLRT_NCNN_VERSION = '15.16';
+// NCNN is released on the same 17.1.1 API 4 build from Ichunjo/vs-mlrt.
+export const VS_MLRT_NCNN_VERSION = '17.1.1';
 
-// MIGraphX (AMD) ships as a PyPI wheel on Linux x86_64 only; it links against
-// the system ROCm install. vsjetpack[amd] already pulls it at >=15.16, so this
-// pin only makes the version explicit.
+// MIGraphX (AMD) ships as a PyPI wheel on Linux x86_64 only (API 4); it links
+// against the system ROCm install.
 export const VS_MLRT_MIGX_VERSION = '17.0';
 
 // On Windows MIGraphX is not on any pip index: it comes from the vs-mlrt GitHub
 // release as VSMIGX-Windows-x64 (the plugin) plus vsmlrt-hip (the HIP and
-// MIGraphX runtime, 68 MB download / 383 MB unpacked). Stays on the latest
-// non-prerelease tag.
+// MIGraphX runtime, 68 MB download / 383 MB unpacked). Upstream v15.16 still
+// exports API 3 (`VapourSynthPluginInit`), so MigxRuntimeManager bridges it
+// through `api3_compat/` on R82.
 export const VS_MLRT_MIGX_WINDOWS_RELEASE = 'v15.16';
 
 // Minimum vsview version the app requires (named preview outputs rely on its
@@ -122,6 +121,7 @@ export const PATHS = {
       : resolveLinuxSitePackages();
   },
   get PLUGINS() { return path.join(this.SITE_PACKAGES, 'vapoursynth', 'plugins'); },
+  AVS_PLUGINS: path.join(APP_DATA_PATH, 'avs-plugins'),
   SCRIPTS: path.join(VS_PATH, 'vs-scripts'),
   MODELS: path.join(APP_DATA_PATH, 'models'),
   // vsmlrt.py model zoo (RIFE/DPIR for the bundled filter templates). App-owned

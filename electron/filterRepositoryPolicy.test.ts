@@ -1,87 +1,133 @@
-
 import { describe, expect, it } from 'vitest';
-import { pkg, safePath, chooseArtifact, checkedArtifact, indexRepository, planInstall, RepositoryBlock } from './filterRepositoryPolicy';
-const binary = (api?: number) => ({ url: 'https://github.com/test/repo/releases/download/1/plugin.zip', ...(api === undefined ? {} : { api }), files: { 'plugin.dll': ['x64/plugin.dll', 'a'.repeat(64)] } });
-const model = (asset: unknown) => pkg.parse({ name: 'Plugin', identifier: 'test.plugin', type: 'VSPlugin', description: 'test', releases: [{ version: '1', win64: asset }] });
-describe('VSRepo compatibility', () => {
-  it('supports API3 and API4 on R79, including the VSRepo API3 default', () => {
-    expect(chooseArtifact(model(binary(3)), 'win32', 'x64')?.api).toBe(3);
-    expect(chooseArtifact(model(binary()), 'win32', 'x64')?.api).toBe(3);
-    expect(chooseArtifact(model(binary(4)), 'win32', 'x64')?.api).toBe(4);
-    expect(chooseArtifact(model(binary(5)), 'win32', 'x64')).toBeNull();
-    expect(chooseArtifact(model(binary(3)), 'win32', 'x64', 80)).toBeNull();
+import {
+  RepositoryBlock,
+  buildConstraintLines,
+  checkCoreCompatibility,
+  checkedPyPiPackage,
+  evaluatePyPiPackage,
+  isManagedPackage,
+  isValidPyPiPackageName,
+  pypiPackageRecordSchema,
+  selectCompatibleWheel,
+} from './filterRepositoryPolicy';
+
+const makeRecord = (overrides: Record<string, unknown> = {}) => pypiPackageRecordSchema.parse({
+  id: 'vapoursynth-bm3dvk2',
+  name: 'vapoursynth-bm3dvk2',
+  version: '3.0',
+  summary: 'BM3D Vulkan plugin for VapourSynth',
+  requiresDist: ['vapoursynth>=80'],
+  created: '2025-01-01T00:00:00Z',
+  updated: '2026-09-01T00:00:00Z',
+  website: 'https://github.com/example/bm3dvk2',
+  urls: [
+    {
+      filename: 'vapoursynth_bm3dvk2-3.0-py3-none-win_amd64.whl',
+      url: 'https://files.pythonhosted.org/packages/xx/vapoursynth_bm3dvk2-3.0-py3-none-win_amd64.whl',
+      packagetype: 'bdist_wheel',
+      size: 1024 * 512,
+    },
+    {
+      filename: 'vapoursynth_bm3dvk2-3.0-py3-none-manylinux_2_28_x86_64.whl',
+      url: 'https://files.pythonhosted.org/packages/xx/vapoursynth_bm3dvk2-3.0-py3-none-manylinux_2_28_x86_64.whl',
+      packagetype: 'bdist_wheel',
+      size: 1024 * 600,
+    },
+  ],
+  ...overrides,
+});
+
+const blockOf = (fn: () => unknown) => {
+  try {
+    fn();
+  } catch (error) {
+    return error as RepositoryBlock;
+  }
+  throw new Error('expected a RepositoryBlock');
+};
+
+describe('PyPI package naming and managed protection', () => {
+  it('validates PEP 508 names and rejects pip flag/path injection', () => {
+    expect(isValidPyPiPackageName('vapoursynth-akarin')).toBe(true);
+    expect(isValidPyPiPackageName('vs_placebo')).toBe(true);
+    expect(isValidPyPiPackageName('a')).toBe(true);
+    for (const bad of ['', '--index-url=https://evil', '../pkg', 'pkg;rm', 'pkg with spaces', '-flag']) {
+      expect(isValidPyPiPackageName(bad)).toBe(false);
+    }
   });
-  it('does not offer Windows binaries to Linux or other architectures', () => {
-    expect(chooseArtifact(model(binary(4)), 'linux', 'x64')).toBeNull();
-    expect(chooseArtifact(model(binary(4)), 'win32', 'arm64')).toBeNull();
-  });
-  it('rejects unsafe destinations and unsupported hash metadata', () => {
-    for (const bad of ['../outside.dll', '/absolute.dll', 'D:/absolute.dll', 'x/../../out.dll', '*.dll', '-oelsewhere']) expect(safePath.safeParse(bad).success).toBe(false);
-    const asset = binary(4); asset.files['plugin.dll'][1] = 'not-a-hash';
-    expect(chooseArtifact(model(asset), 'win32', 'x64')).toBeNull();
+
+  it('protects Vapourkit-managed runtime and inference packages', () => {
+    expect(isManagedPackage('VapourSynth')).toBe(true);
+    expect(isManagedPackage('vapoursynth_bestsource')).toBe(true);
+    expect(isManagedPackage('vapoursynth-mlrt-trt')).toBe(true);
+    expect(isManagedPackage('tensorrt-cu13-libs')).toBe(true);
+    expect(isManagedPackage('nvidia-cudnn-cu13')).toBe(true);
+    expect(isManagedPackage('vsjetpack')).toBe(true);
+    expect(isManagedPackage('vapoursynth-bm3dvk2')).toBe(false);
+    expect(isManagedPackage('vs-placebo')).toBe(false);
   });
 });
 
-const sha = 'b'.repeat(64);
-const plugin = (identifier: string, extra: Record<string, unknown> = {}) => ({
-  name: identifier.toUpperCase(), identifier, type: 'VSPlugin', namespace: identifier,
-  releases: [{ version: 'r1', published: '2024-01-02T03:04:05Z', win64: { url: 'https://github.com/test/' + identifier + '/r1.7z', files: { [identifier + '.dll']: [identifier + '.dll', sha] } } }],
-  ...extra,
-});
-const blockOf = (fn: () => unknown) => { try { fn(); } catch (error) { return error as RepositoryBlock; } throw new Error('expected a block'); };
+describe('PyPI wheel & VapourSynth core compatibility', () => {
+  it('selects platform-matching wheels and pure-Python wheels, rejecting sdist-only packages', () => {
+    const rec = makeRecord();
+    expect(selectCompatibleWheel(rec.urls, 'win32', 'x64')?.filename).toContain('win_amd64');
+    expect(selectCompatibleWheel(rec.urls, 'linux', 'x64')?.filename).toContain('manylinux_2_28_x86_64');
+    expect(selectCompatibleWheel(rec.urls, 'win32', 'arm64')).toBeNull();
+    expect(selectCompatibleWheel(rec.urls, 'darwin', 'arm64')).toBeNull();
 
-describe('VSRepo registry schema', () => {
-  it('keeps packages whose display fields are empty or loose, as the live registry has them', () => {
-    // The live NNEDI3 weights entry has website "", which used to drop it.
-    const parsed = pkg.parse(plugin('com.deinterlace.nnedi3.weights', { website: '', github: 'not a url', category: 42, description: null, doom9: 'https://forum.doom9.org/' }));
-    expect(parsed.website).toBeUndefined();
-    expect(parsed.github).toBeUndefined();
-    expect(parsed.category).toBeUndefined();
-    expect(parsed.description).toBe('');
-    expect(pkg.parse(plugin('x', { website: 'https://example.com', category: 'Denoising' }))).toMatchObject({ website: 'https://example.com', category: 'Denoising' });
-    expect(pkg.parse(plugin('x')).releases[0].published).toBe('2024-01-02T03:04:05Z');
+    const pure = makeRecord({
+      id: 'vs-placebo',
+      name: 'vs-placebo',
+      urls: [{ filename: 'vs_placebo-2.0.2-py3-none-any.whl', url: 'https://files.pythonhosted.org/x.whl', packagetype: 'bdist_wheel' }],
+    });
+    expect(selectCompatibleWheel(pure.urls, 'win32', 'x64')?.filename).toContain('none-any');
+    expect(selectCompatibleWheel(pure.urls, 'linux', 'x64')?.filename).toContain('none-any');
+
+    const sdistOnly = makeRecord({
+      urls: [{ filename: 'foo-1.0.tar.gz', url: 'https://files.pythonhosted.org/foo.tar.gz', packagetype: 'sdist' }],
+    });
+    expect(blockOf(() => checkedPyPiPackage(sdistOnly, 'win32', 'x64', '82')).blocker).toBe('platform');
   });
-  it('lists PyWheel packages but never installs them', () => {
-    const wheel = pkg.parse({ name: 'vs-util', identifier: 'vsutil', type: 'PyWheel', modulename: 'vsutil', releases: [{ version: '1', wheel: { url: 'https://files.pythonhosted.org/x.whl', hash: sha } }] });
-    expect(chooseArtifact(wheel, 'win32', 'x64')).toBeNull();
-    expect(blockOf(() => checkedArtifact(wheel)).blocker).toBe('type');
+
+  it('checks Requires-Dist vapoursynth floors and ceilings against the pinned core', () => {
+    expect(checkCoreCompatibility(['vapoursynth>=80'], '82')).toEqual({ compatible: true });
+    expect(checkCoreCompatibility(['VapourSynth>=83'], '82').compatible).toBe(false);
+    expect(checkCoreCompatibility(['vapoursynth<82'], '82').compatible).toBe(false);
+    expect(checkCoreCompatibility(['vapoursynth>=99; extra == "dev"'], '82')).toEqual({ compatible: true });
+    expect(checkCoreCompatibility(['vapoursynth-bestsource>=99'], '82')).toEqual({ compatible: true });
   });
-  it('remembers entries that still fail the schema by identifier', () => {
-    const index = indexRepository([plugin('good'), { identifier: 'broken', releases: 'nope' }, 'junk']);
-    expect(index.packages.map(p => p.identifier)).toEqual(['good']);
-    expect([...index.unreadable]).toEqual(['broken']);
+
+  it('evaluates managed, incompatible, and installed PyPI entries cleanly', () => {
+    const managed = makeRecord({ id: 'vapoursynth-bestsource', name: 'vapoursynth-bestsource' });
+    const managedEntry = evaluatePyPiPackage(managed, new Set(['vapoursynth-bestsource']), 'win32', 'x64', '82');
+    expect(managedEntry.compatible).toBe(false);
+    expect(managedEntry.blocker).toBe('managed');
+    expect(managedEntry.canUninstall).toBe(false);
+
+    const userPlugin = makeRecord();
+    const avail = evaluatePyPiPackage(userPlugin, new Set(), 'win32', 'x64', '82');
+    expect(avail.compatible).toBe(true);
+    expect(avail.kind).toBe('VSPlugin');
+    expect(avail.api).toBe(4);
+    expect(avail.canUninstall).toBe(false);
+
+    const installed = evaluatePyPiPackage(userPlugin, new Set(['vapoursynth-bm3dvk2']), 'win32', 'x64', '82');
+    expect(installed.installed).toBe(true);
+    expect(installed.canUninstall).toBe(true);
   });
-});
 
-describe('VSRepo dependency planning', () => {
-  const win = (fn: () => unknown) => { const platform = Object.getOwnPropertyDescriptor(process, 'platform')!; const arch = Object.getOwnPropertyDescriptor(process, 'arch')!; Object.defineProperty(process, 'platform', { value: 'win32' }); Object.defineProperty(process, 'arch', { value: 'x64' }); try { return fn(); } finally { Object.defineProperty(process, 'platform', platform); Object.defineProperty(process, 'arch', arch); } };
-  it('resolves a dependency that has an empty website (the vsTAAmbk -> NNEDI3 -> weights chain)', () => win(() => {
-    const index = indexRepository([plugin('weights', { website: '' }), plugin('nnedi3', { dependencies: ['weights'] }), plugin('taa', { dependencies: ['nnedi3'] })]);
-    expect(planInstall(index.packages[2], index, new Set()).map(p => p.identifier)).toEqual(['weights', 'nnedi3', 'taa']);
-  }));
-  it('tells a dependency missing from the registry from one that cannot be installed here', () => win(() => {
-    const missing = indexRepository([plugin('a', { dependencies: ['nowhere'] })]);
-    const missingBlock = blockOf(() => planInstall(missing.packages[0], missing, new Set()));
-    expect(missingBlock.blocker).toBe('dependency');
-    expect(missingBlock.message).toBe('A: dependency is not in VSRepo: nowhere');
-
-    const wheel = { name: 'vs-util', identifier: 'vsutil', type: 'PyWheel', modulename: 'vsutil', releases: [{ version: '1', wheel: {} }] };
-    const unsupported = indexRepository([plugin('a', { dependencies: ['vsutil'] }), wheel]);
-    const unsupportedBlock = blockOf(() => planInstall(unsupported.packages[0], unsupported, new Set()));
-    expect(unsupportedBlock.blocker).toBe('dependency');
-    expect(unsupportedBlock.message).toContain('dependency vs-util is in VSRepo but cannot be installed here');
-    expect(unsupportedBlock.message).toContain('Python wheel');
-
-    const unreadable = indexRepository([plugin('a', { dependencies: ['broken'] }), { identifier: 'broken' }]);
-    expect(blockOf(() => planInstall(unreadable.packages[0], unreadable, new Set())).message).toContain('is in VSRepo, but its registry entry could not be read');
-  }));
-  it('treats a dependency already in the runtime as satisfied, even one this browser cannot install', () => win(() => {
-    const index = indexRepository([plugin('a', { dependencies: ['io.github.amusementclub.vszip'] }), plugin('io.github.amusementclub.vszip')]);
-    expect(blockOf(() => planInstall(index.packages[0], index, new Set())).message).toContain('Managed by Vapourkit');
-    expect(planInstall(index.packages[0], index, new Set(['io.github.amusementclub.vszip'])).map(p => p.identifier)).toEqual(['a']);
-  }));
-  it('reports dependency cycles', () => win(() => {
-    const index = indexRepository([plugin('a', { dependencies: ['b'] }), plugin('b', { dependencies: ['a'] })]);
-    expect(blockOf(() => planInstall(index.packages[0], index, new Set())).message).toContain('dependency cycle');
-  }));
+  it('builds pip constraints pinning VapourSynth and installed managed packages', () => {
+    const lines = buildConstraintLines('82', [
+      { name: 'VapourSynth', version: '82' },
+      { name: 'vapoursynth_bestsource', version: '23' },
+      { name: 'torch', version: '2.9.0+cu130' },
+      { name: 'vapoursynth-bm3dvk2', version: '3.0' },
+    ]);
+    expect(lines).toEqual([
+      'vapoursynth==82',
+      'vapoursynth-bestsource==23',
+      'torch==2.9.0+cu130',
+    ]);
+  });
 });

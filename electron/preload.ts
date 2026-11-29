@@ -214,7 +214,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   reloadBackend: () => ipcRenderer.invoke('reload-backend'),
   
   listFilterRepository: (refresh: boolean) => ipcRenderer.invoke('filter-repository-list', refresh),
+  lookupRepositoryFilter: (name: string) => ipcRenderer.invoke('filter-repository-lookup', name),
   installRepositoryFilter: (id: string) => ipcRenderer.invoke('filter-repository-install', id),
+  uninstallRepositoryFilter: (id: string) => ipcRenderer.invoke('filter-repository-uninstall', id),
+  listAvsPlugins: () => ipcRenderer.invoke('avs-plugins-list'),
+  pickAvsPluginDll: () => ipcRenderer.invoke('avs-plugins-pick-dll'),
+  importAvsPlugin: (dllPath: string) => ipcRenderer.invoke('avs-plugins-import', dllPath),
+  removeAvsPlugin: (filename: string) => ipcRenderer.invoke('avs-plugins-remove', filename),
+  openAvsPluginsFolder: () => ipcRenderer.invoke('avs-plugins-open-folder'),
   // Filter template operations
   getFilterTemplates: () => ipcRenderer.invoke('get-filter-templates'),
   saveFilterTemplate: (template: any) => ipcRenderer.invoke('save-filter-template', template),

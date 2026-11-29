@@ -76,6 +76,7 @@
             "dist/**/*",
             "include/models/**/*.onnx",
             "include/plugins/**/*.7z",
+            "include/plugins/api3_bridge/**/*",
             "include/plugins/plugin_filters/**/*",
             "include/scripts/**/*.7z",
             "include/filter_templates/**/*.vkfilter",
@@ -94,6 +95,7 @@
         "asarUnpack": [
             "include/models/**/*.onnx",
             "include/plugins/**/*.7z",
+            "include/plugins/api3_bridge/**/*",
             "include/plugins/plugin_filters/**/*",
             "include/scripts/**/*.7z",
             "include/filter_templates/**/*.vkfilter",

@@ -93,8 +93,8 @@ describe('getBackendPipPackages', () => {
 
   it('includes the NCNN wheel on every supported platform', () => {
     for (const vendor of ['nvidia', ...NON_NVIDIA] as GpuVendor[]) {
-      expect(getBackendPipPackages(vendor, 'win32')).toContain('vapoursynth-mlrt-ncnn==15.16');
-      expect(getBackendPipPackages(vendor, 'linux')).toContain('vapoursynth-mlrt-ncnn==15.16');
+      expect(getBackendPipPackages(vendor, 'win32')).toContain('vapoursynth-mlrt-ncnn==17.1.1');
+      expect(getBackendPipPackages(vendor, 'linux')).toContain('vapoursynth-mlrt-ncnn==17.1.1');
     }
   });
 });

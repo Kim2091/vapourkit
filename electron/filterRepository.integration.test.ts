@@ -1,38 +1,61 @@
-
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import * as fs from 'fs-extra';
 import * as path from 'path';
-const environment = vi.hoisted(() => ({ python: process.env.VK_VSREPO_PYTHON, root: process.env.VK_VSREPO_ROOT, plugins: process.env.VK_VSREPO_PLUGINS }));
+
+const environment = vi.hoisted(() => ({
+  python: process.env.VK_PYPI_PYTHON,
+  root: process.env.VK_PYPI_ROOT,
+  plugins: process.env.VK_PYPI_PLUGINS,
+}));
+
 vi.mock('./constants', async () => {
-  const p = await import('path'); const o = await import('os');
-  const root = environment.root ?? p.join(o.tmpdir(),'vk-vsrepo-inactive');
-  return { PATHS: { PYTHON: environment.python, APP_DATA:root, CONFIG:p.join(root,'config'), SCRIPTS:p.join(root,'scripts'), PLUGINS:environment.plugins, SITE_PACKAGES:p.dirname(p.dirname(environment.plugins ?? root)) } };
+  const p = await import('path');
+  const o = await import('os');
+  const root = environment.root ?? p.join(o.tmpdir(), 'vk-pypi-inactive');
+  return {
+    IS_WINDOWS: process.platform === 'win32',
+    VAPOURSYNTH_VERSION: '82',
+    PIP_NETWORK_ARGS: ['--retries', '2', '--timeout', '15', '--progress-bar', 'off'],
+    PYPI_EXTRA_INDEX_ARGS: ['--extra-index-url', 'https://jaded-encoding-thaumaturgy.github.io/vs-wheels/simple'],
+    PATHS: {
+      PYTHON: environment.python,
+      APP_DATA: root,
+      VS: root,
+      CONFIG: p.join(root, 'config'),
+      SCRIPTS: p.join(root, 'scripts'),
+      PLUGINS: environment.plugins,
+      PIP_CACHE: p.join(root, 'pip-cache'),
+      SITE_PACKAGES: p.dirname(p.dirname(environment.plugins ?? root)),
+    },
+  };
 });
 vi.mock('./utils', () => ({ setupVSEnvironment: () => ({ ...process.env }) }));
-vi.mock('./logger', () => ({ logger: { model:vi.fn(),info:vi.fn(),warn:vi.fn(),error:vi.fn(),debug:vi.fn() } }));
-// Native publication/load are real; template persistence has separate unit coverage.
-vi.mock('./templateManager', () => ({ TemplateManager:class { async loadTemplates(){return [];} async saveTemplate(){} async rollbackCreatedTemplate(){} } }));
-import { listRepository, installRepositoryPackage } from './filterRepository';
-afterAll(async () => { if(environment.root) await fs.remove(path.join(environment.root,'config')); });
-describe.skipIf(!environment.python)('VSRepo real native plugin installation', () => {
-  it('downloads, verifies, stages and loads VIVTC in the private runtime', async () => {
+vi.mock('./logger', () => ({ logger: { model: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
+vi.mock('./templateManager', () => ({
+  TemplateManager: class {
+    async loadTemplates() { return []; }
+    async saveTemplate() {}
+    async rollbackCreatedTemplate() {}
+  },
+}));
+
+import { listRepository, installRepositoryPackage, uninstallRepositoryPackage } from './filterRepository';
+
+afterAll(async () => {
+  if (environment.root) await fs.remove(path.join(environment.root, 'config'));
+});
+
+describe.skipIf(!environment.python)('PyPI real plugin installation', () => {
+  it('lists PyPI VapourSynth packages and installs/uninstalls an API 4 wheel', async () => {
     const rows = await listRepository(true);
-    const target = rows.find(p => p.namespace === 'vivtc' && p.compatible && !p.installed);
-    expect(target, 'Official registry must contain a compatible VIVTC fixture').toBeDefined();
-    await fs.ensureDir(environment.plugins!);
+    const target = rows.find(p => p.id === 'vapoursynth-cas' && p.compatible && !p.installed);
+    expect(target, 'PyPI catalog must expose vapoursynth-cas as compatible').toBeDefined();
     const result = await installRepositoryPackage(target!.id);
     expect(result.message).toContain('Installed');
-    // A second fresh interpreter must discover the published native plugin.
-    const loaded = await listRepository(false);
-    expect(loaded.find(p => p.id === target!.id)?.installed).toBe(true);
+    const afterInstall = await listRepository(false);
+    expect(afterInstall.find(p => p.id === target!.id)?.installed).toBe(true);
+    await uninstallRepositoryPackage(target!.id);
+    const afterUninstall = await listRepository(false);
+    expect(afterUninstall.find(p => p.id === target!.id)?.installed).toBe(false);
   }, 180000);
-  it('loads the legacy API3 CTMF plugin on the pinned R79 core', async () => {
-    const rows = await listRepository(true);
-    const target = rows.find(p => p.namespace === 'ctmf' && p.compatible && !p.installed);
-    expect(target).toBeDefined();
-    expect(target!.api).toBe(3);
-    await installRepositoryPackage(target!.id);
-    expect((await listRepository(false)).find(p => p.id === target!.id)?.installed).toBe(true);
-  }, 180000);
-
 });

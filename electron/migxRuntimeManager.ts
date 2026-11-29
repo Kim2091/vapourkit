@@ -22,6 +22,7 @@ import * as _7z from '7zip-min';
 import { downloadToFile } from './download';
 import { logger } from './logger';
 import { PATHS, VS_MLRT_MIGX_WINDOWS_RELEASE } from './constants';
+import { syncExternalApi3Plugin } from './api3Bridge';
 
 interface RuntimeArchive {
   name: string;
@@ -154,6 +155,10 @@ export class MigxRuntimeManager {
 
       await fs.remove(PATHS.MIGX_PLUGIN_DIR);
       await fs.move(stagingDir, PATHS.MIGX_PLUGIN_DIR);
+      const bridgeStatus = await syncExternalApi3Plugin(PATHS.PLUGINS, PATHS.MIGX_PLUGIN_DLL, 'vsmigx');
+      if (bridgeStatus === 'bridged') {
+        await fs.writeFile(path.join(PATHS.MIGX_PLUGIN_DIR, 'manifest.vs'), '[VapourSynth Manifest V1]\n', 'utf8');
+      }
       logger.info(`MIGraphX runtime installed to ${PATHS.MIGX_PLUGIN_DIR}`);
     } finally {
       await fs.remove(stagingDir).catch(() => {});
@@ -169,5 +174,6 @@ export class MigxRuntimeManager {
       await fs.remove(PATHS.MIGX_PLUGIN_DIR);
       logger.info(`Removed the MIGraphX runtime from ${PATHS.MIGX_PLUGIN_DIR}`);
     }
+    await syncExternalApi3Plugin(PATHS.PLUGINS, PATHS.MIGX_PLUGIN_DLL, 'vsmigx');
   }
 }

@@ -28,8 +28,8 @@ import {
 
 describe('the pin itself', () => {
   it('is a bare == spec on the pinned version', () => {
-    expect(VAPOURSYNTH_VERSION).toBe('79');
-    expect(VAPOURSYNTH_PIP_SPEC).toBe('vapoursynth==79');
+    expect(VAPOURSYNTH_VERSION).toBe('82');
+    expect(VAPOURSYNTH_PIP_SPEC).toBe('vapoursynth==82');
   });
 });
 
@@ -70,10 +70,10 @@ describe('compareReleaseVersions', () => {
 
 describe('isNewerThanPin', () => {
   it('flags only cores above the pin', () => {
-    expect(isNewerThanPin('80')).toBe(true);
-    expect(isNewerThanPin('79.1')).toBe(true);
+    expect(isNewerThanPin('83')).toBe(true);
+    expect(isNewerThanPin('82.1')).toBe(true);
+    expect(isNewerThanPin('82')).toBe(false);
     expect(isNewerThanPin('79')).toBe(false);
-    expect(isNewerThanPin('72')).toBe(false);
   });
 
   it('leaves an unreadable version alone rather than reinstalling every launch', () => {

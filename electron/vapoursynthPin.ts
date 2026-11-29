@@ -18,41 +18,10 @@
 import { promises as fs } from 'fs';
 import * as path from 'path';
 import { VAPOURSYNTH_VERSION } from './constants';
+import { compareReleaseVersions, releaseSegments } from './vapoursynthCore';
 import { projectNameFromDistInfo } from './pythonEnvIntegrity';
 
-/**
- * The numeric release segments of a PEP 440 version ("79" → [79], "79.1.post2"
- * → [79, 1]). Anything after the release — pre/post/dev markers, a local
- * `+cu130` tag — is dropped: it never makes a core newer in the sense that
- * matters here, which is "a release the filters were not checked against".
- */
-export function releaseSegments(version: string): number[] | null {
-  const release = version.trim().replace(/^v/i, '').match(/^\d+(?:\.\d+)*/);
-  if (!release) {
-    return null;
-  }
-  return release[0].split('.').map(segment => parseInt(segment, 10));
-}
-
-/**
- * Compares two versions by release segments: positive when `a` is newer,
- * negative when older, 0 when equal, and null when either is unparseable.
- */
-export function compareReleaseVersions(a: string, b: string): number | null {
-  const left = releaseSegments(a);
-  const right = releaseSegments(b);
-  if (!left || !right) {
-    return null;
-  }
-
-  for (let i = 0; i < Math.max(left.length, right.length); i++) {
-    const difference = (left[i] ?? 0) - (right[i] ?? 0);
-    if (difference !== 0) {
-      return difference;
-    }
-  }
-  return 0;
-}
+export { compareReleaseVersions, releaseSegments };
 
 /** True when an installed core is newer than the pin and has to be put back. */
 export function isNewerThanPin(installed: string, pin: string = VAPOURSYNTH_VERSION): boolean {

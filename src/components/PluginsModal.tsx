@@ -6,10 +6,13 @@ import {
   ChevronUp,
   Download,
   ExternalLink,
+  FolderOpen,
   Loader2,
   Package,
+  Plus,
   RefreshCw,
   Terminal,
+  Trash2,
   X,
   XCircle,
   RotateCcw,
@@ -18,6 +21,7 @@ import { useConsoleLog } from '../hooks/useConsoleLog';
 import { ModalSectionHeader as SectionHeader } from './ModalSectionHeader';
 import { InstallFailureDetails, InstallWarnings } from './InstallFailureDetails';
 import type { InstallFailureInfo, InstallResult, PluginDependencyProgress } from '../electron.d';
+import type { AvsPluginsState } from '../../electron/avsPluginsTypes';
 import { ModalShell } from './ModalShell';
 
 interface PluginsModalProps {
@@ -36,7 +40,18 @@ export const PluginsModal = memo<PluginsModalProps>(({ show, onClose, onInstalla
   const [showConsole, setShowConsole] = useState(false);
   const [isInstalled, setIsInstalled] = useState(false);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
+  const [avsState, setAvsState] = useState<AvsPluginsState | null>(null);
+  const [avsBusy, setAvsBusy] = useState(false);
+  const [avsMessage, setAvsMessage] = useState<{ text: string; tone: 'info' | 'error' } | null>(null);
   const { consoleOutput, consoleEndRef } = useConsoleLog();
+
+  const refreshAvsPlugins = async () => {
+    try {
+      setAvsState(await window.electronAPI.listAvsPlugins());
+    } catch {
+      setAvsState(null);
+    }
+  };
 
   const checkInstallationStatus = async () => {
     setIsCheckingStatus(true);
@@ -54,6 +69,7 @@ export const PluginsModal = memo<PluginsModalProps>(({ show, onClose, onInstalla
   useEffect(() => {
     if (show) {
       checkInstallationStatus();
+      void refreshAvsPlugins();
     }
   }, [show]);
 
@@ -165,6 +181,48 @@ export const PluginsModal = memo<PluginsModalProps>(({ show, onClose, onInstalla
   const handleRetry = () => {
     setInstallError(null);
     void handleInstallDependencies(lastMode);
+  };
+
+  const handleImportAvs = async () => {
+    if (avsBusy) return;
+    setAvsBusy(true);
+    setAvsMessage(null);
+    try {
+      const dllPath = await window.electronAPI.pickAvsPluginDll();
+      if (!dllPath) return;
+      const res = await window.electronAPI.importAvsPlugin(dllPath);
+      setAvsMessage({ text: res.message, tone: 'info' });
+      await refreshAvsPlugins();
+      onInstallationComplete?.();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      setAvsMessage({ text: msg.replace(/^Error invoking remote method '[^']*': /, ''), tone: 'error' });
+    } finally {
+      setAvsBusy(false);
+    }
+  };
+
+  const handleRemoveAvs = async (filename: string) => {
+    if (avsBusy) return;
+    if (!(await ask({
+      title: 'Remove AviSynth plugin',
+      message: `Remove ${filename} and any filter templates generated for it?`,
+      confirmLabel: 'Remove',
+      tone: 'danger',
+    }))) return;
+    setAvsBusy(true);
+    setAvsMessage(null);
+    try {
+      const res = await window.electronAPI.removeAvsPlugin(filename);
+      setAvsMessage({ text: res.message, tone: 'info' });
+      await refreshAvsPlugins();
+      onInstallationComplete?.();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      setAvsMessage({ text: msg.replace(/^Error invoking remote method '[^']*': /, ''), tone: 'error' });
+    } finally {
+      setAvsBusy(false);
+    }
   };
 
   if (!show) return null;
@@ -318,6 +376,60 @@ export const PluginsModal = memo<PluginsModalProps>(({ show, onClose, onInstalla
             </div>
           )}
         </section>
+
+        {avsState?.supported && (
+          <section className="mt-2 border-t border-ink-700">
+            <SectionHeader icon={Package} title="AviSynth Plugins (Windows)" />
+            <div className="px-4 py-3 border-b border-ink-900 space-y-2.5">
+              <p className="text-[11px] leading-relaxed text-ink-400">
+                Load 64-bit AviSynth / AviSynth+ <span className="font-mono text-ink-300">.dll</span> plugins via VapourSynth&apos;s built-in <span className="font-mono text-ink-300">core.avs</span> layer (standalone <span className="font-mono text-ink-300">.avs</span> scripts are not supported).
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  onClick={() => void handleImportAvs()}
+                  disabled={avsBusy || isInstalling}
+                  className="h-7 px-2.5 rounded inline-flex items-center gap-1.5 text-[11.5px] font-semibold bg-ink-850 border border-ink-750 text-ink-200 hover:bg-ink-800 hover:border-ink-700 transition-colors disabled:opacity-50"
+                >
+                  {avsBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
+                  Import .dll
+                </button>
+                <button
+                  onClick={() => void window.electronAPI.openAvsPluginsFolder()}
+                  disabled={avsBusy}
+                  className="h-7 px-2.5 rounded inline-flex items-center gap-1.5 text-[11.5px] font-semibold bg-ink-850 border border-ink-750 text-ink-300 hover:bg-ink-800 hover:border-ink-700 transition-colors disabled:opacity-50"
+                >
+                  <FolderOpen className="w-3.5 h-3.5" />
+                  Open folder
+                </button>
+              </div>
+              {avsMessage && (
+                <p className={`text-[11px] whitespace-pre-wrap ${avsMessage.tone === 'error' ? 'text-bad-400' : 'text-ink-300'}`}>
+                  {avsMessage.text}
+                </p>
+              )}
+              {avsState.plugins.length > 0 && (
+                <ul className="divide-y divide-ink-900 border border-ink-850 rounded bg-ink-950/60">
+                  {avsState.plugins.map(plugin => (
+                    <li key={plugin.filename} className="flex items-center gap-2 px-3 py-1.5 text-[11.5px]">
+                      <span className="font-mono text-ink-200 truncate flex-1">{plugin.filename}</span>
+                      <span className="text-[10.5px] text-ink-500 tabular-nums">{(plugin.sizeBytes / 1024).toFixed(0)} KB</span>
+                      <button
+                        type="button"
+                        onClick={() => void handleRemoveAvs(plugin.filename)}
+                        disabled={avsBusy}
+                        title={`Remove ${plugin.filename}`}
+                        aria-label={`Remove ${plugin.filename}`}
+                        className="p-1 rounded text-ink-500 hover:text-bad-400 hover:bg-bad-500/10 disabled:opacity-40"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          </section>
+        )}
 
         <section className="mt-2 border-t border-ink-700">
           <SectionHeader icon={ExternalLink} title="Resources" />

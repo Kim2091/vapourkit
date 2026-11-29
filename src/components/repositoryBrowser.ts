@@ -1,15 +1,15 @@
-// Filtering, sorting and labels for the VSRepo package browser.
+// Filtering, sorting and labels for the PyPI / vs-wheels package browser.
 import type { RepositoryBlocker, RepositoryEntry } from '../../electron/filterRepositoryTypes';
 import { matchesQuery } from './pickerFilters';
 
 export type RepositoryStatus = 'installed' | 'available' | 'incompatible';
 export type RepositoryKind = 'plugins' | 'scripts';
-export type RepositorySort = 'compatible' | 'name' | 'updated' | 'installed';
+export type RepositorySort = 'compatible' | 'newest' | 'name' | 'updated' | 'installed';
 
 export interface RepositoryFilters {
   status: 'all' | RepositoryStatus;
   kind: 'all' | RepositoryKind;
-  /** A VSRepo category, or 'all'. */
+  /** A repository category, or 'all'. */
   category: string;
   /** Search text as typed. */
   query: string;
@@ -21,6 +21,7 @@ export const SORT_STORAGE_KEY = 'vapourkit_repository_sort';
 
 export const SORT_OPTIONS: { key: RepositorySort; label: string }[] = [
   { key: 'compatible', label: 'Compatible first' },
+  { key: 'newest', label: 'Newest packages' },
   { key: 'name', label: 'Name (A-Z)' },
   { key: 'updated', label: 'Recently updated' },
   { key: 'installed', label: 'Installed first' },
@@ -109,8 +110,8 @@ const byName = (a: RepositoryEntry, b: RepositoryEntry) => a.name.localeCompare(
 const STATUS_RANK: Record<RepositoryStatus, number> = { available: 0, installed: 1, incompatible: 2 };
 
 /** Milliseconds since the epoch, or -Infinity for a missing or unreadable date. */
-function updatedTime(entry: RepositoryEntry): number {
-  const time = entry.updated ? Date.parse(entry.updated) : NaN;
+function isoTime(value: string | undefined): number {
+  const time = value ? Date.parse(value) : NaN;
   return Number.isNaN(time) ? -Infinity : time;
 }
 
@@ -118,8 +119,9 @@ function updatedTime(entry: RepositoryEntry): number {
 export function sortEntries(entries: RepositoryEntry[], sort: RepositorySort): RepositoryEntry[] {
   const compare: (a: RepositoryEntry, b: RepositoryEntry) => number = {
     name: byName,
+    newest: (a: RepositoryEntry, b: RepositoryEntry) => (isoTime(b.created ?? b.updated) - isoTime(a.created ?? a.updated)) || byName(a, b),
     // Two missing dates give NaN, which falls through to the name.
-    updated: (a: RepositoryEntry, b: RepositoryEntry) => (updatedTime(b) - updatedTime(a)) || byName(a, b),
+    updated: (a: RepositoryEntry, b: RepositoryEntry) => (isoTime(b.updated) - isoTime(a.updated)) || byName(a, b),
     installed: (a: RepositoryEntry, b: RepositoryEntry) => Number(b.installed) - Number(a.installed) || byName(a, b),
     compatible: (a: RepositoryEntry, b: RepositoryEntry) => STATUS_RANK[statusOf(a)] - STATUS_RANK[statusOf(b)] || byName(a, b),
   }[sort];
@@ -146,7 +148,7 @@ export function saveSort(storage: Pick<Storage, 'setItem'> | undefined, sort: Re
 
 /** A release date as YYYY-MM-DD, or '' when there is none. */
 export function formatUpdated(entry: RepositoryEntry): string {
-  const time = updatedTime(entry);
+  const time = isoTime(entry.updated);
   return Number.isFinite(time) ? new Date(time).toISOString().slice(0, 10) : '';
 }
 

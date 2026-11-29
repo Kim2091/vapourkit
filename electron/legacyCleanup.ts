@@ -3,6 +3,7 @@ import * as path from 'path';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
 import { IS_WINDOWS, PATHS } from './constants';
+import { inspectPeVapourSynthApiFile, syncApi3Bridge, syncExternalApi3Plugin } from './api3Bridge';
 import type { GpuVendor } from './gpuDetection';
 
 /**
@@ -44,6 +45,8 @@ export const SUPERSEDED_PLUGIN_FILES: string[] = [
   'EEDI3m.dll',
   'libmvtools.dll',
   'libscxvid.dll',
+  // Replaced by PyPI vs-grain (which uses vszipcu)
+  'fgrain_cuda.dll',
 ];
 
 // Defined beside the script sources, which must never install these either.
@@ -207,16 +210,35 @@ export async function applyPluginCompatibilityFixes(
         logger.warn('Failed to remove duplicate ort plugin folder:', error);
       }
     }
-    return;
+  } else {
+    if (await fs.pathExists(ortCudaDir)) {
+      try {
+        await fs.remove(ortCudaDir);
+        logger.info(`Removed leftover CUDA ort plugin folder (GPU vendor: ${vendor}; the DirectML "ort" build takes precedence)`);
+      } catch (error) {
+        logger.warn('Failed to remove leftover ort-cuda plugin folder:', error);
+      }
+    }
+
+    // Off NVIDIA, vapoursynth-nlm-cuda is not installed to overwrite the bundled
+    // API 3 vsnlm_cuda.dll from plugins.7z; drop it rather than bridging a CUDA DLL.
+    if (platform === 'win32') {
+      const nlmCuda = path.join(pluginsDir, 'vsnlm_cuda.dll');
+      if (await fs.pathExists(nlmCuda) && await inspectPeVapourSynthApiFile(nlmCuda) === 'api3') {
+        await fs.remove(nlmCuda).catch(() => {});
+      }
+    }
   }
 
-  if (await fs.pathExists(ortCudaDir)) {
-    try {
-      await fs.remove(ortCudaDir);
-      logger.info(`Removed leftover CUDA ort plugin folder (GPU vendor: ${vendor}; the DirectML "ort" build takes precedence)`);
-    } catch (error) {
-      logger.warn('Failed to remove leftover ort-cuda plugin folder:', error);
+  if (platform === 'win32') {
+    const migxDll = path.join(pluginsDir, 'migx', 'vsmigx.dll');
+    if (await fs.pathExists(migxDll)) {
+      const status = await syncExternalApi3Plugin(pluginsDir, migxDll, 'vsmigx', { platform });
+      if (status === 'bridged') {
+        await fs.writeFile(path.join(pluginsDir, 'migx', 'manifest.vs'), '[VapourSynth Manifest V1]\n', 'utf8');
+      }
     }
+    await syncApi3Bridge(pluginsDir, { platform, crashingFiles: CRASHING_PLUGIN_FILES });
   }
 }
 

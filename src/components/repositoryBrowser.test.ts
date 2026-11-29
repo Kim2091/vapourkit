@@ -11,9 +11,9 @@ const entry = (id: string, extra: Partial<RepositoryEntry> = {}): RepositoryEntr
 });
 
 const entries = [
-  entry('Bravo', { updated: '2024-01-01T00:00:00Z', category: 'Denoising' }),
-  entry('alpha', { installed: true, updated: '2025-06-01T00:00:00Z', category: 'Denoising' }),
-  entry('charlie', { compatible: false, reason: 'x', blocker: 'platform', updated: '2026-01-01T00:00:00Z' }),
+  entry('Bravo', { created: '2023-01-01T00:00:00Z', updated: '2024-01-01T00:00:00Z', category: 'Denoising' }),
+  entry('alpha', { installed: true, created: '2025-05-01T00:00:00Z', updated: '2025-06-01T00:00:00Z', category: 'Denoising' }),
+  entry('charlie', { compatible: false, reason: 'x', blocker: 'platform', created: '2024-06-01T00:00:00Z', updated: '2026-01-01T00:00:00Z' }),
   entry('delta', { kind: 'PyScript', api: null, description: 'Deband helper', category: 'Scripts' }),
   entry('echo', { kind: 'PyWheel', api: null, compatible: false, blocker: 'type', reason: 'wheel', installed: true }),
 ];
@@ -64,6 +64,9 @@ describe('sortEntries', () => {
   });
   it('sorts newest releases first and undated packages last', () => {
     expect(ids(sortEntries(entries, 'updated'))).toEqual(['charlie', 'alpha', 'Bravo', 'delta', 'echo']);
+  });
+  it('sorts newest created packages first and undated packages last', () => {
+    expect(ids(sortEntries(entries, 'newest'))).toEqual(['alpha', 'charlie', 'Bravo', 'delta', 'echo']);
   });
   it('puts installed packages first', () => {
     expect(ids(sortEntries(entries, 'installed'))).toEqual(['alpha', 'echo', 'Bravo', 'charlie', 'delta']);

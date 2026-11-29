@@ -60,7 +60,7 @@ const RUNTIME_FILES = ['vk_runtime.py', 'vk_gpus.py'];
 const RUNTIME_HELPERS = [
   'vk_backend', 'vk_device_id', 'vk_migx_model', 'vk_paired_by_time', 'vk_reference_video',
   'vk_open_video', 'vk_conform', 'vk_stage_missing', 'vk_interpolated_timing',
-  'vk_timed_output',
+  'vk_timed_output', 'vk_avs_load', 'vk_avs_call',
 ];
 
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { formatVapourSynthValidationError } from './vapourSynthErrorFormatter';
-import { describeCoreTooNew } from './vapoursynthCore';
+import { describeApi3PluginError } from './vapoursynthCore';
 
 describe('formatVapourSynthValidationError', () => {
   it('removes API3 plugin deprecation notices while preserving the actual error', () => {
@@ -44,7 +44,7 @@ describe('formatVapourSynthValidationError', () => {
     );
   });
 
-  it('explains a core past the pin instead of the misleading missing-namespace error', () => {
+  it('explains unbridged API 3 plugins instead of the misleading missing-namespace error', () => {
     const output = [
       'Warning: Plugin c:\\vk\\plugins\\EEDI2.dll uses API 3, which is no longer supported.',
       'Critical: Plugin c:\\vk\\plugins\\ort\\vsort.dll uses API 3, which is no longer supported.',
@@ -53,7 +53,7 @@ describe('formatVapourSynthValidationError', () => {
     ].join('\r\n');
 
     expect(formatVapourSynthValidationError(output)).toBe(
-      `${describeCoreTooNew()}\n\nScript evaluation failed:\n` +
+      `${describeApi3PluginError(output)}\n\nScript evaluation failed:\n` +
       'Python exception: No attribute with the name ort exists. Did you mistype a plugin namespace or forget to install a plugin?',
     );
   });

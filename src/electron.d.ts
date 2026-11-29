@@ -53,7 +53,14 @@ export interface RocmSettingResult {
 
 export interface ElectronAPI {
   listFilterRepository: (refresh: boolean) => Promise<import('../electron/filterRepositoryTypes').RepositoryEntry[]>;
+  lookupRepositoryFilter: (name: string) => Promise<import('../electron/filterRepositoryTypes').RepositoryEntry>;
   installRepositoryFilter: (id: string) => Promise<{ message: string }>;
+  uninstallRepositoryFilter: (id: string) => Promise<{ message: string }>;
+  listAvsPlugins: () => Promise<import('../electron/avsPluginsTypes').AvsPluginsState>;
+  pickAvsPluginDll: () => Promise<string | null>;
+  importAvsPlugin: (dllPath: string) => Promise<{ filename: string; functions: number; templates: string[]; message: string }>;
+  removeAvsPlugin: (filename: string) => Promise<{ message: string }>;
+  openAvsPluginsFolder: () => Promise<string>;
   checkEncodingSupport: (request: { encoder: import('../electron/encodingSupportTypes').NvencEncoder; pixelFormat: string }) => Promise<import('../electron/encodingSupportTypes').EncodingSupport>;
   getPipelineSettings: () => Promise<import('../electron/pipelineSettings').PipelineSettings>;
   setPipelineSettings: (settings: import('../electron/pipelineSettings').PipelineSettings) => Promise<void>;

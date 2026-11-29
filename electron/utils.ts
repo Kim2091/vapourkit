@@ -144,6 +144,9 @@ export function setupVSEnvironment(pythonPath?: string): NodeJS.ProcessEnv {
   // Setup VapourSynth plugin paths
   env['VS_PLUGINS_PATH'] = PATHS.PLUGINS;
   env['VAPOURSYNTH_PLUGINS_PATH'] = PATHS.PLUGINS;
+  if (IS_WINDOWS && PATHS.AVS_PLUGINS) {
+    env['VK_AVS_PLUGINS_DIR'] = PATHS.AVS_PLUGINS;
+  }
 
   // The ROCm install the MIGraphX backend runs against (Settings, Linux only)
   applyRocmEnvironment(env);
