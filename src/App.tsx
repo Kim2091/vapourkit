@@ -1268,7 +1268,14 @@ function App() {
                     onBenchmarkModeChange={setBenchmarkMode}
                   />
 
-                  <MediaTracksPanel video={videoInfo} encoding={encoding} onChange={handleUpdateEncoding} disabled={isProcessing} outputFormat={outputFormat} />
+                  <MediaTracksPanel
+                    video={videoInfo}
+                    encoding={encoding}
+                    onChange={handleUpdateEncoding}
+                    disabled={isProcessing}
+                    outputFormat={outputFormat}
+                    isBatch={queueStore.showQueue || queue.length > 0}
+                  />
 
                   {/* Video Info */}
                   <VideoInfoPanel

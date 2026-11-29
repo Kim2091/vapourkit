@@ -12,6 +12,7 @@ import { setupVSEnvironment, pollGpuStats, GpuStats } from './utils';
 import { FFmpegManager } from './ffmpegManager';
 import { ErrorMessageHandler, ReportedRunError } from './errorMessageHandler';
 import type { VideoMetadata } from './videoMetadataExtractor';
+import type { ContainerTrack } from './mediaTracks';
 import { VapourSynthInfoExtractor, OutputInfo } from './vapourSynthInfoExtractor';
 import { FFmpegSettingsManager, FFmpegConfig } from './ffmpegSettingsManager';
 import { configManager } from './configManager';
@@ -30,6 +31,8 @@ export interface SegmentSelection {
 export interface RunProbes {
   /** Stream layout from the source's ffmpeg probe; null when ffmpeg could not read it. */
   source: VideoMetadata | null;
+  /** Parsed audio/subtitle container tracks from ffprobe/ffmpeg. */
+  sourceTracks?: ContainerTrack[];
   /** The script's output clip, from getOutputInfo(). */
   output: OutputInfo;
 }
@@ -205,7 +208,7 @@ export class UpscaleExecutor {
 
     const env = this.setupEnvironment();
 
-    const ffmpegArgs = await this.buildFFmpegArgs(scriptPath, inputPath, outputPath, metadata, outputInfo, segment, fps, benchmarkMode);
+    const ffmpegArgs = await this.buildFFmpegArgs(scriptPath, inputPath, outputPath, metadata, probes.sourceTracks, outputInfo, segment, fps, benchmarkMode);
 
     // Nothing is awaited from here until both processes are tracked, so a stop
     // either lands before this check or finds them in this.process and
@@ -342,14 +345,14 @@ export class UpscaleExecutor {
     return trim;
   }
 
-  private async buildFFmpegArgs(scriptPath: string, inputPath: string, outputPath: string, metadata: VideoMetadata, outputInfo: OutputInfo, segment?: SegmentSelection, fps?: number, benchmarkMode: boolean = false): Promise<string[]> {
+  private async buildFFmpegArgs(scriptPath: string, inputPath: string, outputPath: string, metadata: VideoMetadata, sourceTracks: ContainerTrack[] | undefined, outputInfo: OutputInfo, segment?: SegmentSelection, fps?: number, benchmarkMode: boolean = false): Promise<string[]> {
     if (outputInfo.variableFrameRate) {
       logger.upscale('Output has a variable frame rate; every frame keeps its source timestamp');
     }
     if (benchmarkMode) {
       logger.upscale('Building FFmpeg command for BENCHMARK MODE (null output)');
       return buildPipeFFmpegArgs({
-        inputPath, outputPath, metadata, outputInfo, ffmpegConfig: {},
+        inputPath, outputPath, metadata, sourceTracks, outputInfo, ffmpegConfig: {},
         audioTrim: { start: null, duration: null, exact: false }, benchmarkMode: true,
       });
     }
@@ -363,7 +366,7 @@ export class UpscaleExecutor {
     if (ffmpegConfig.copyMetadata) logger.upscale('Copying metadata from input');
     const movflags = movflagsFor(outputPath, ffmpegConfig);
     if (movflags.length > 0) logger.upscale(`Adding movflags: ${movflags.join(',')}`);
-    return buildPipeFFmpegArgs({ inputPath, outputPath, metadata, outputInfo, ffmpegConfig, audioTrim, previewEnabled: isPreviewEnabled(), previewHeight: configManager.getPipelineSettings?.().previewHeight, previewFps: configManager.getPipelineSettings?.().previewFps });
+    return buildPipeFFmpegArgs({ inputPath, outputPath, metadata, sourceTracks, outputInfo, ffmpegConfig, audioTrim, previewEnabled: isPreviewEnabled(), previewHeight: configManager.getPipelineSettings?.().previewHeight, previewFps: configManager.getPipelineSettings?.().previewFps });
   }
 
   private spawnFFmpeg(ffmpegArgs: string[]) {

@@ -3,6 +3,14 @@ import * as path from 'path';
 import type { VideoMetadata } from './videoMetadataExtractor';
 import type { OutputInfo } from './vspipeInfo';
 import type { FFmpegConfig } from './ffmpegSettingsManager';
+import {
+  hasCustomTrackConfig,
+  LOSSY_TRACK_AUDIO_CODECS,
+  resolveAudioTrackPlan,
+  resolveSubtitleTrackPlan,
+  type ContainerTrack,
+  type TrackAudioCodec,
+} from './mediaTracks';
 import { videoTimescaleFor, type AudioTrim } from './sourceTiming';
 
 /**
@@ -26,6 +34,7 @@ export interface PipeArgsInput {
   inputPath: string;
   outputPath: string;
   metadata: VideoMetadata;
+  sourceTracks?: ContainerTrack[];
   outputInfo: OutputInfo;
   ffmpegConfig: FFmpegConfig;
   /** How the source's audio and subtitles are cut to line up with the output video. */
@@ -50,6 +59,33 @@ function pipeInputArgs(outputInfo: OutputInfo): string[] {
   return args;
 }
 
+const GLOBAL_AUDIO_VALUE_FLAGS = new Set([
+  '-c:a', '-codec:a', '-acodec', '-b:a', '-ab', '-ac', '-ar', '-af', '-filter:a',
+]);
+
+function stripGlobalAudioArgs(args: string[]): string[] {
+  const cleaned: string[] = [];
+  for (let i = 0; i < args.length; i++) {
+    const token = args[i];
+    if (token === '-an') continue;
+    if (GLOBAL_AUDIO_VALUE_FLAGS.has(token)) {
+      if (i + 1 < args.length) i++;
+      continue;
+    }
+    cleaned.push(token);
+  }
+  return cleaned;
+}
+
+function ffmpegAudioCodecName(codec: TrackAudioCodec): string {
+  return codec === 'opus' ? 'libopus' : codec;
+}
+
+function pushTrimArgs(args: string[], audioTrim: AudioTrim): void {
+  if (audioTrim.start !== null) args.push('-ss', audioTrim.start.toFixed(6));
+  if (audioTrim.duration !== null) args.push('-t', audioTrim.duration.toFixed(6));
+}
+
 /**
  * ffmpeg's arguments for a run: the encode, with the source's audio,
  * subtitles and metadata, and a 1 fps MJPEG preview on stdout. The video
@@ -57,7 +93,7 @@ function pipeInputArgs(outputInfo: OutputInfo): string[] {
  * of them lands on. Benchmark mode decodes the pipe into the null muxer.
  */
 export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
-  const { inputPath, outputPath, metadata, outputInfo, ffmpegConfig, audioTrim } = input;
+  const { inputPath, outputPath, metadata, sourceTracks, outputInfo, ffmpegConfig, audioTrim } = input;
   const ffmpegArgs: string[] = ['-hide_banner', '-nostats', '-stats_period', '0.5', '-progress', 'pipe:2', ...pipeInputArgs(outputInfo)];
 
   if (input.benchmarkMode) {
@@ -65,25 +101,192 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
     return ffmpegArgs;
   }
 
-  if (audioTrim.start !== null) ffmpegArgs.push('-ss', audioTrim.start.toFixed(6));
-  if (audioTrim.duration !== null) ffmpegArgs.push('-t', audioTrim.duration.toFixed(6));
+  // Input 1 is always the untime-shifted source so -map_metadata 1 and non-delayed source streams work identically.
+  pushTrimArgs(ffmpegArgs, audioTrim);
   ffmpegArgs.push('-i', inputPath);
 
-  // Main output: video from the pipe, audio and subtitles from the source
-  ffmpegArgs.push('-map', '0:v:0');
-  if (metadata.hasAudio) {
-    if (ffmpegConfig.audioTracks === undefined) ffmpegArgs.push('-map', '1:a?');
-    else for (const index of ffmpegConfig.audioTracks) ffmpegArgs.push('-map', `1:a:${index}?`);
-    ffmpegArgs.push('-c:a', 'copy');
-  }
-  if (metadata.hasSubtitles) {
-    if (ffmpegConfig.subtitleTracks === undefined) ffmpegArgs.push('-map', '1:s?');
-    else for (const index of ffmpegConfig.subtitleTracks) ffmpegArgs.push('-map', `1:s:${index}?`);
-    ffmpegArgs.push('-c:s', 'copy');
-  }
+  if (!hasCustomTrackConfig(ffmpegConfig)) {
+    // Main output: video from the pipe, audio and subtitles from the source
+    ffmpegArgs.push('-map', '0:v:0');
+    if (metadata.hasAudio) {
+      if (ffmpegConfig.audioTracks === undefined) ffmpegArgs.push('-map', '1:a?');
+      else for (const index of ffmpegConfig.audioTracks) ffmpegArgs.push('-map', `1:a:${index}?`);
+      ffmpegArgs.push('-c:a', 'copy');
+    }
+    if (metadata.hasSubtitles) {
+      if (ffmpegConfig.subtitleTracks === undefined) ffmpegArgs.push('-map', '1:s?');
+      else for (const index of ffmpegConfig.subtitleTracks) ffmpegArgs.push('-map', `1:s:${index}?`);
+      ffmpegArgs.push('-c:s', 'copy');
+    }
 
-  if (ffmpegConfig.videoArgs) {
-    ffmpegArgs.push(...ffmpegConfig.videoArgs);
+    if (ffmpegConfig.videoArgs) {
+      ffmpegArgs.push(...ffmpegConfig.videoArgs);
+    }
+  } else {
+    const rawVideoArgs = ffmpegConfig.videoArgs ?? [];
+    const customModeHasAn = ffmpegConfig.encodingMode === 'advanced' && rawVideoArgs.includes('-an');
+    const customModeHasSn = ffmpegConfig.encodingMode === 'advanced' && rawVideoArgs.includes('-sn');
+    const defaults = {
+      mode: ffmpegConfig.encodingMode ?? 'simple',
+      ...ffmpegConfig.simpleAudioDefaults,
+    };
+
+    const resolvedAudio = customModeHasAn
+      ? []
+      : resolveAudioTrackPlan({
+          sourceTracks,
+          sourceCount: metadata.audioStreams,
+          audioTracks: ffmpegConfig.audioTracks,
+          audioTrackRules: ffmpegConfig.audioTrackRules,
+          externalTracks: ffmpegConfig.externalTracks,
+          audioTrackOrder: ffmpegConfig.audioTrackOrder,
+          defaults,
+        }).filter(lane => lane.enabled);
+
+    const resolvedSubtitles = customModeHasSn
+      ? []
+      : resolveSubtitleTrackPlan({
+          sourceTracks,
+          sourceCount: metadata.subtitleStreams,
+          subtitleTracks: ffmpegConfig.subtitleTracks,
+          subtitleTrackRules: ffmpegConfig.subtitleTrackRules,
+          externalTracks: ffmpegConfig.externalTracks,
+          subtitleTrackOrder: ffmpegConfig.subtitleTrackOrder,
+        }).filter(lane => lane.enabled);
+
+    let nextInputIdx = 2;
+    const delayedSourceInputs = new Map<number, number>();
+    const externalInputByToken = new Map<string, number>();
+
+    const ensureDelayedSourceInput = (delayMs: number): number => {
+      if (delayMs === 0) return 1;
+      const existing = delayedSourceInputs.get(delayMs);
+      if (existing !== undefined) return existing;
+      const idx = nextInputIdx++;
+      delayedSourceInputs.set(delayMs, idx);
+      pushTrimArgs(ffmpegArgs, audioTrim);
+      ffmpegArgs.push('-itsoffset', (delayMs / 1000).toFixed(3), '-i', inputPath);
+      return idx;
+    };
+
+    for (const lane of resolvedAudio) {
+      if (lane.origin === 'external' && lane.external) {
+        const idx = nextInputIdx++;
+        externalInputByToken.set(lane.token, idx);
+        pushTrimArgs(ffmpegArgs, audioTrim);
+        if (lane.effectiveAction === 'copy' && lane.delayMs !== 0) {
+          ffmpegArgs.push('-itsoffset', (lane.delayMs / 1000).toFixed(3));
+        }
+        ffmpegArgs.push('-i', lane.external.path);
+      } else if (lane.effectiveAction === 'copy' && lane.delayMs !== 0) {
+        ensureDelayedSourceInput(lane.delayMs);
+      }
+    }
+
+    for (const lane of resolvedSubtitles) {
+      if (lane.origin === 'external' && lane.external) {
+        const idx = nextInputIdx++;
+        externalInputByToken.set(lane.token, idx);
+        pushTrimArgs(ffmpegArgs, audioTrim);
+        if (lane.delayMs !== 0) {
+          ffmpegArgs.push('-itsoffset', (lane.delayMs / 1000).toFixed(3));
+        }
+        ffmpegArgs.push('-i', lane.external.path);
+      } else if (lane.delayMs !== 0) {
+        ensureDelayedSourceInput(lane.delayMs);
+      }
+    }
+
+    // Main video + ordered stream mappings
+    ffmpegArgs.push('-map', '0:v:0');
+    for (const lane of resolvedAudio) {
+      const inIdx = lane.origin === 'external'
+        ? externalInputByToken.get(lane.token)!
+        : lane.effectiveAction === 'copy' && lane.delayMs !== 0
+          ? delayedSourceInputs.get(lane.delayMs)!
+          : 1;
+      const streamOrdinal = lane.origin === 'external' ? 0 : (lane.ordinal ?? 0);
+      ffmpegArgs.push('-map', `${inIdx}:a:${streamOrdinal}?`);
+    }
+    for (const lane of resolvedSubtitles) {
+      const inIdx = lane.origin === 'external'
+        ? externalInputByToken.get(lane.token)!
+        : lane.delayMs !== 0
+          ? delayedSourceInputs.get(lane.delayMs)!
+          : 1;
+      const streamOrdinal = lane.origin === 'external' ? 0 : (lane.ordinal ?? 0);
+      ffmpegArgs.push('-map', `${inIdx}:s:${streamOrdinal}?`);
+    }
+
+    const effectiveVideoArgs = ffmpegConfig.encodingMode === 'advanced'
+      ? rawVideoArgs
+      : stripGlobalAudioArgs(rawVideoArgs);
+    if (effectiveVideoArgs.length > 0) {
+      ffmpegArgs.push(...effectiveVideoArgs);
+    }
+
+    if (resolvedAudio.length === 0) {
+      if (!effectiveVideoArgs.includes('-an')) {
+        ffmpegArgs.push('-an');
+      }
+    } else {
+      resolvedAudio.forEach((lane, outIdx) => {
+        if (lane.effectiveAction === 'copy') {
+          ffmpegArgs.push(`-c:a:${outIdx}`, 'copy');
+        } else {
+          const codec = lane.codec ?? 'aac';
+          ffmpegArgs.push(`-c:a:${outIdx}`, ffmpegAudioCodecName(codec));
+          if (LOSSY_TRACK_AUDIO_CODECS.has(codec) && lane.bitrateKbps) {
+            ffmpegArgs.push(`-b:a:${outIdx}`, `${lane.bitrateKbps}k`);
+          }
+          if (lane.channels && lane.channels > 0) {
+            ffmpegArgs.push(`-ac:a:${outIdx}`, `${lane.channels}`);
+          }
+          const filters: string[] = [];
+          if (lane.delayMs > 0) {
+            filters.push(`adelay=${lane.delayMs}:all=1`);
+          } else if (lane.delayMs < 0) {
+            filters.push(`atrim=start=${(Math.abs(lane.delayMs) / 1000).toFixed(3)},asetpts=PTS-STARTPTS`);
+          }
+          if (lane.gainDb !== 0) {
+            filters.push(`volume=${lane.gainDb}dB`);
+          }
+          if (lane.loudnessNorm) {
+            filters.push('loudnorm=I=-16:TP=-1.5:LRA=11');
+          }
+          if (filters.length > 0) {
+            ffmpegArgs.push(`-filter:a:${outIdx}`, filters.join(','));
+          }
+        }
+        if (lane.language) {
+          ffmpegArgs.push(`-metadata:s:a:${outIdx}`, `language=${lane.language}`);
+        }
+        if (lane.title) {
+          ffmpegArgs.push(`-metadata:s:a:${outIdx}`, `title=${lane.title}`);
+        }
+        ffmpegArgs.push(`-disposition:a:${outIdx}`, lane.isDefault ? 'default' : '0');
+      });
+    }
+
+    if (resolvedSubtitles.length === 0) {
+      if (!effectiveVideoArgs.includes('-sn')) {
+        ffmpegArgs.push('-sn');
+      }
+    } else {
+      resolvedSubtitles.forEach((lane, outIdx) => {
+        ffmpegArgs.push(`-c:s:${outIdx}`, 'copy');
+        if (lane.language) {
+          ffmpegArgs.push(`-metadata:s:s:${outIdx}`, `language=${lane.language}`);
+        }
+        if (lane.title) {
+          ffmpegArgs.push(`-metadata:s:s:${outIdx}`, `title=${lane.title}`);
+        }
+        const flags: string[] = [];
+        if (lane.isDefault) flags.push('default');
+        if (lane.forced) flags.push('forced');
+        ffmpegArgs.push(`-disposition:s:${outIdx}`, flags.length > 0 ? flags.join('+') : '0');
+      });
+    }
   }
 
   const timescale = videoTimescaleFor(outputInfo.fpsString, !!outputInfo.variableFrameRate);

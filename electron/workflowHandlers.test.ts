@@ -79,4 +79,37 @@ describe('workflow encoding settings', () => {
     expect(custom.workflow.encodingSettings.encoding)
       .toMatchObject({ mode: 'advanced', simple: { codec: 'h265' }, customArgs: '-c:v libx265 -x265-params aq-mode=3' });
   });
+
+  it('round-trips Core Track Studio rules, external tracks, and track ordering in TOML', async () => {
+    const encoding = {
+      mode: 'simple' as const,
+      simple: { codec: 'h264' as const, encoder: 'software' as const, preset: 'medium' as const, quality: 18 },
+      customArgs: '-c:v libx264 -preset medium -crf 18 -vf setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709 -map_metadata 1',
+      audioTracks: [1],
+      subtitleTracks: [0],
+      audioTrackRules: [
+        { ordinal: 0, enabled: false, action: 'inherit' as const },
+        { ordinal: 1, enabled: true, action: 'encode' as const, codec: 'opus' as const, bitrateKbps: 160, gainDb: 2.5, loudnessNorm: true, delayMs: 120, language: 'jpn', title: 'Main Audio', isDefault: true },
+      ],
+      subtitleTrackRules: [
+        { ordinal: 0, enabled: true, forced: true, delayMs: -80, language: 'eng', title: 'Forced' },
+      ],
+      externalTracks: [
+        { id: 'ext_1', type: 'audio' as const, path: 'C:/comm.mka', enabled: true, action: 'copy' as const, language: 'eng' },
+      ],
+      audioTrackOrder: ['ext:ext_1', 'src:1', 'src:0'],
+      subtitleTrackOrder: ['src:0'],
+    };
+
+    const workflow = {
+      name: 'tracks-test',
+      version: '1.0',
+      filters: [],
+      encodingSettings: { ...encodingSettings, encoding, ffmpegArgs: encoding.customArgs },
+    };
+
+    expect(await invoke('export-workflow', workflow, file)).toEqual({ success: true });
+    const imported = await invoke('import-workflow', file);
+    expect(imported.workflow.encodingSettings.encoding).toEqual(encoding);
+  });
 });

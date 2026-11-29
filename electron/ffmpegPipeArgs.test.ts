@@ -108,3 +108,102 @@ describe('movflags', () => {
     expect(movflagsFor('C:/out.mp4', { videoArgs: ['-c:v', 'libx264', '-movflags', '+frag_keyframe'] })).toEqual([]);
   });
 });
+
+describe('Core Track Studio per-stream muxing', () => {
+  const twoAudioMeta = { hasAudio: true, hasSubtitles: true, dar: '16:9', duration: 10, startTime: 0, audioStreams: 2, subtitleStreams: 1 };
+
+  it('reorders tracks, encodes per-stream with DSP filters, and deduplicates -itsoffset copy inputs', () => {
+    const args = buildPipeFFmpegArgs({
+      inputPath: 'C:/in.mkv',
+      outputPath: 'C:/out.mkv',
+      metadata: twoAudioMeta,
+      sourceTracks: [
+        { type: 'audio', index: 1, ordinal: 0, codec: 'ac3', language: 'eng', isDefault: true, forced: false },
+        { type: 'audio', index: 2, ordinal: 1, codec: 'ac3', language: 'jpn', isDefault: false, forced: false },
+        { type: 'subtitle', index: 3, ordinal: 0, codec: 'subrip', language: 'eng', isDefault: true, forced: false },
+      ],
+      outputInfo: cfr,
+      ffmpegConfig: {
+        encodingMode: 'simple',
+        videoArgs: ['-c:v', 'libx264', '-c:a', 'aac', '-b:a', '128k', '-map_metadata', '1'],
+        simpleAudioDefaults: { audioCodec: 'copy' },
+        audioTrackRules: [
+          { ordinal: 0, enabled: true, action: 'copy', delayMs: -150, title: 'English Delayed', isDefault: false },
+          { ordinal: 1, enabled: true, action: 'encode', codec: 'opus', bitrateKbps: 160, channels: 2, gainDb: 3, loudnessNorm: true, delayMs: 200, isDefault: true },
+        ],
+        subtitleTrackRules: [
+          { ordinal: 0, enabled: true, delayMs: -150, forced: true, isDefault: false },
+        ],
+        audioTrackOrder: ['src:1', 'src:0'],
+        externalTracks: [
+          { id: 's_ext', type: 'subtitle', path: 'C:/signs.ass', enabled: true, language: 'eng', title: 'Signs', isDefault: true, delayMs: 500 },
+        ],
+        subtitleTrackOrder: ['ext:s_ext', 'src:0'],
+      },
+      audioTrim: { start: 1.0, duration: 5.0, exact: true },
+    });
+
+    // Keeps input 1 untime-shifted for transcoded audio & metadata, adds deduplicated -itsoffset -0.150 input 2 for delayed copies, and input 3 for external subtitle
+    const firstInputAt = args.indexOf('C:/in.mkv');
+    expect(firstInputAt).toBeGreaterThan(0);
+    expect(args.slice(firstInputAt - 5, firstInputAt + 1)).toEqual(['-ss', '1.000000', '-t', '5.000000', '-i', 'C:/in.mkv']);
+
+    const joined = args.join(' ');
+    expect(joined).toContain('-ss 1.000000 -t 5.000000 -itsoffset -0.150 -i C:/in.mkv');
+    expect(joined).toContain('-ss 1.000000 -t 5.000000 -itsoffset 0.500 -i C:/signs.ass');
+
+    // Output maps in order: encoded A2 from input 1, delayed copied A1 from input 2, external S from input 3, delayed S from input 2
+    expect(joined).toContain('-map 0:v:0 -map 1:a:1? -map 2:a:0? -map 3:s:0? -map 2:s:0?');
+
+    // Global simple -c:a/-b:a stripped so per-stream options rule cleanly
+    expect(args).not.toContain('-c:a');
+    expect(args).not.toContain('-b:a');
+
+    // Out audio 0 = Opus encode with adelay+volume+loudnorm & default disposition
+    expect(joined).toContain('-c:a:0 libopus -b:a:0 160k -ac:a:0 2 -filter:a:0 adelay=200:all=1,volume=3dB,loudnorm=I=-16:TP=-1.5:LRA=11');
+    expect(joined).toContain('-disposition:a:0 default');
+
+    // Out audio 1 = Copy with cleared default disposition & metadata
+    expect(joined).toContain('-c:a:1 copy');
+    expect(joined).toContain('-disposition:a:1 0');
+
+    // Subtitles dispositions
+    expect(joined).toContain('-c:s:0 copy -metadata:s:s:0 language=eng -metadata:s:s:0 title=Signs -disposition:s:0 default');
+    expect(joined).toContain('-c:s:1 copy -metadata:s:s:1 language=eng -disposition:s:1 forced');
+  });
+
+  it('omits -b:a for lossless per-track codecs and emits -an/-sn when zero lanes remain', () => {
+    const flacArgs = build({
+      ffmpegConfig: {
+        encodingMode: 'simple',
+        videoArgs: ['-c:v', 'libx264'],
+        audioTrackRules: [{ ordinal: 0, enabled: true, action: 'encode', codec: 'flac', delayMs: -250 }],
+      },
+    });
+    expect(flacArgs.join(' ')).toContain('-c:a:0 flac -filter:a:0 atrim=start=0.250,asetpts=PTS-STARTPTS');
+    expect(flacArgs.join(' ')).not.toContain('-b:a:0');
+
+    const mutedAll = build({
+      ffmpegConfig: {
+        encodingMode: 'simple',
+        videoArgs: ['-c:v', 'libx264'],
+        audioTrackRules: [{ ordinal: 0, enabled: false, action: 'inherit' }],
+        subtitleTrackRules: [{ ordinal: 0, enabled: false }],
+      },
+    });
+    expect(mutedAll).toContain('-an');
+    expect(mutedAll).toContain('-sn');
+  });
+
+  it('respects -an in advanced custom arguments mode', () => {
+    const args = build({
+      ffmpegConfig: {
+        encodingMode: 'advanced',
+        videoArgs: ['-c:v', 'libx265', '-an'],
+        audioTrackRules: [{ ordinal: 0, enabled: true, action: 'copy' }],
+      },
+    });
+    expect(args).not.toContain('1:a:0?');
+    expect(args).toContain('-an');
+  });
+});

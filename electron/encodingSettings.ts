@@ -1,4 +1,15 @@
-import { normalizeTrackSelection } from './mediaTracks';
+import {
+  normalizeAudioTrackRules,
+  normalizeExternalTracks,
+  normalizeSubtitleTrackRules,
+  normalizeTrackOrder,
+  normalizeTrackSelection,
+  type AudioTrackRule,
+  type ExternalTrack,
+  type SubtitleTrackRule,
+  type TrackAudioCodec,
+} from './mediaTracks';
+export type { AudioTrackRule, ExternalTrack, SubtitleTrackRule, TrackAudioCodec };
 // electron/encodingSettings.ts - The video encoding settings, and the FFmpeg arguments they resolve to.
 
 import {
@@ -50,6 +61,11 @@ export interface EncodingSettings {
   /** Per-type ordinals, not global container indices. Undefined keeps all; [] removes all. */
   audioTracks?: number[];
   subtitleTracks?: number[];
+  audioTrackRules?: AudioTrackRule[];
+  subtitleTrackRules?: SubtitleTrackRule[];
+  externalTracks?: ExternalTrack[];
+  audioTrackOrder?: string[];
+  subtitleTrackOrder?: string[];
 }
 
 const SIMPLE_CODECS: readonly SimpleCodec[] = ['h264', 'h265', 'av1', 'prores'];
@@ -124,6 +140,19 @@ function normalizeSimple(value: unknown): SimpleEncoding | null {
   return result;
 }
 
+function pickTrackSettings(source: EncodingSettings | null | undefined): Partial<EncodingSettings> {
+  if (!source) return {};
+  return {
+    ...(source.audioTracks !== undefined ? { audioTracks: source.audioTracks } : {}),
+    ...(source.subtitleTracks !== undefined ? { subtitleTracks: source.subtitleTracks } : {}),
+    ...(source.audioTrackRules !== undefined ? { audioTrackRules: source.audioTrackRules } : {}),
+    ...(source.subtitleTrackRules !== undefined ? { subtitleTrackRules: source.subtitleTrackRules } : {}),
+    ...(source.externalTracks !== undefined ? { externalTracks: source.externalTracks } : {}),
+    ...(source.audioTrackOrder !== undefined ? { audioTrackOrder: source.audioTrackOrder } : {}),
+    ...(source.subtitleTrackOrder !== undefined ? { subtitleTrackOrder: source.subtitleTrackOrder } : {}),
+  };
+}
+
 /** Stored encoding settings, made valid, or null when value is not encoding settings. */
 export function normalizeEncodingSettings(value: unknown): EncodingSettings | null {
   if (!value || typeof value !== 'object') return null;
@@ -133,10 +162,30 @@ export function normalizeEncodingSettings(value: unknown): EncodingSettings | nu
   if (!simple) return null;
   const audioTracks = normalizeTrackSelection(encoding.audioTracks);
   const subtitleTracks = normalizeTrackSelection(encoding.subtitleTracks);
-  if (audioTracks === null || subtitleTracks === null) return null;
+  const audioTrackRules = normalizeAudioTrackRules(encoding.audioTrackRules);
+  const subtitleTrackRules = normalizeSubtitleTrackRules(encoding.subtitleTrackRules);
+  const externalTracks = normalizeExternalTracks(encoding.externalTracks);
+  const audioTrackOrder = normalizeTrackOrder(encoding.audioTrackOrder);
+  const subtitleTrackOrder = normalizeTrackOrder(encoding.subtitleTrackOrder);
+  if (
+    audioTracks === null ||
+    subtitleTracks === null ||
+    audioTrackRules === null ||
+    subtitleTrackRules === null ||
+    externalTracks === null ||
+    audioTrackOrder === null ||
+    subtitleTrackOrder === null
+  ) {
+    return null;
+  }
   return {
     ...(audioTracks !== undefined ? { audioTracks } : {}),
     ...(subtitleTracks !== undefined ? { subtitleTracks } : {}),
+    ...(audioTrackRules !== undefined ? { audioTrackRules } : {}),
+    ...(subtitleTrackRules !== undefined ? { subtitleTrackRules } : {}),
+    ...(externalTracks !== undefined ? { externalTracks } : {}),
+    ...(audioTrackOrder !== undefined ? { audioTrackOrder } : {}),
+    ...(subtitleTrackOrder !== undefined ? { subtitleTrackOrder } : {}),
     mode: encoding.mode,
     simple,
     customArgs: typeof encoding.customArgs === 'string' ? encoding.customArgs : '',
@@ -193,8 +242,7 @@ export function encodingFrom(encoding: unknown, ffmpegArgs: unknown): EncodingSe
   if (stored && resolveEncodingArgs(stored) === ffmpegArgs) return stored;
   const migrated = {
     ...migrateLegacyArgs(ffmpegArgs),
-    ...(stored?.audioTracks !== undefined ? { audioTracks: stored.audioTracks } : {}),
-    ...(stored?.subtitleTracks !== undefined ? { subtitleTracks: stored.subtitleTracks } : {}),
+    ...pickTrackSettings(stored),
   };
   if (!stored) return migrated;
   return migrated.mode === 'simple'

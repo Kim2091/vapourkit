@@ -1,4 +1,4 @@
-import { parseContainerTracks, type ContainerTrack } from './mediaTracks';
+import { parseContainerTracks, tryParseFfprobeTracks, type ContainerTrack } from './mediaTracks';
 import { logger } from './logger';
 import { FFmpegManager } from './ffmpegManager';
 import { PATHS } from './constants';
@@ -68,15 +68,59 @@ async function runFfmpegProbe(filePath: string): Promise<string | null> {
   return stderr + stdout;
 }
 
+async function runFfprobeTracks(filePath: string): Promise<ContainerTrack[] | null> {
+  const ffprobePath = FFmpegManager.getFFprobePath?.();
+  if (!ffprobePath) return null;
+
+  try {
+    const result = await execFileAsync(ffprobePath, [
+      '-v', 'quiet',
+      '-print_format', 'json',
+      '-show_streams',
+      filePath,
+    ], {
+      encoding: 'utf8',
+      maxBuffer: 1024 * 1024 * 10,
+    });
+    const stdout = typeof result === 'string' ? result : result?.stdout ?? '';
+    const parsed = tryParseFfprobeTracks(stdout);
+    if (!parsed) {
+      logger.warn(`ffprobe returned unexpected JSON for ${filePath}; falling back to ffmpeg parser`);
+    }
+    return parsed;
+  } catch (error) {
+    logger.debug(`ffprobe track extraction failed for ${filePath}, falling back to ffmpeg parser:`, error);
+    return null;
+  }
+}
+
 /**
- * Probes a source once with ffmpeg and returns both the display metadata and
- * the stream layout an encode needs.
+ * Probes a single external audio or subtitle file and returns its first track, or null.
+ */
+export async function probeExternalTrackFile(filePath: string): Promise<ContainerTrack | null> {
+  const ffprobeTracks = await runFfprobeTracks(filePath);
+  if (ffprobeTracks && ffprobeTracks.length > 0) {
+    return ffprobeTracks[0];
+  }
+  const output = await runFfmpegProbe(filePath);
+  if (!output) return null;
+  const fallback = parseContainerTracks(output);
+  return fallback[0] ?? null;
+}
+
+/**
+ * Probes a source once with ffmpeg (and ffprobe for rich track details when
+ * available) and returns both the display metadata and the stream layout an encode needs.
  */
 export async function probeVideo(filePath: string): Promise<VideoProbe> {
   try {
-    const output = await runFfmpegProbe(filePath);
+    const [output, ffprobeTracks] = await Promise.all([
+      runFfmpegProbe(filePath),
+      runFfprobeTracks(filePath),
+    ]);
     if (output === null) return { display: {}, streams: null };
-    return { display: { ...parseDisplayMetadata(output), tracks: parseContainerTracks(output) }, streams: parseVideoMetadata(output) };
+    const tracks = ffprobeTracks ?? parseContainerTracks(output);
+    return { display: { ...parseDisplayMetadata(output), tracks }, streams: parseVideoMetadata(output) };
   } catch (probeError) {
     logger.error('Error extracting video metadata with ffmpeg:', probeError);
     return { display: {}, streams: null };

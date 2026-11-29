@@ -62,6 +62,13 @@ export function registerWorkflowHandlers() {
           tomlData.encoding_settings.encoding_mode = encoding.mode;
           tomlData.encoding_settings.custom_args = encoding.customArgs;
           tomlData.encoding_settings.simple_encoding = { ...encoding.simple };
+          if (encoding.audioTracks !== undefined) tomlData.encoding_settings.audio_tracks = encoding.audioTracks;
+          if (encoding.subtitleTracks !== undefined) tomlData.encoding_settings.subtitle_tracks = encoding.subtitleTracks;
+          if (encoding.audioTrackRules?.length) tomlData.encoding_settings.audio_track_rules = encoding.audioTrackRules;
+          if (encoding.subtitleTrackRules?.length) tomlData.encoding_settings.subtitle_track_rules = encoding.subtitleTrackRules;
+          if (encoding.externalTracks?.length) tomlData.encoding_settings.external_tracks = encoding.externalTracks;
+          if (encoding.audioTrackOrder?.length) tomlData.encoding_settings.audio_track_order = encoding.audioTrackOrder;
+          if (encoding.subtitleTrackOrder?.length) tomlData.encoding_settings.subtitle_track_order = encoding.subtitleTrackOrder;
         }
         // Optional: workflows written before it was saved load with the
         // backend the app already has.
@@ -147,7 +154,18 @@ export function registerWorkflowHandlers() {
         // Files written before the mode was stored carry only ffmpeg_args.
         const encoding: EncodingSettings | null = encodingFrom(
           typeof stored.encoding_mode === 'string'
-            ? { mode: stored.encoding_mode, simple: stored.simple_encoding, customArgs: stored.custom_args }
+            ? {
+                mode: stored.encoding_mode,
+                simple: stored.simple_encoding,
+                customArgs: stored.custom_args,
+                audioTracks: stored.audio_tracks,
+                subtitleTracks: stored.subtitle_tracks,
+                audioTrackRules: stored.audio_track_rules,
+                subtitleTrackRules: stored.subtitle_track_rules,
+                externalTracks: stored.external_tracks,
+                audioTrackOrder: stored.audio_track_order,
+                subtitleTrackOrder: stored.subtitle_track_order,
+              }
             : undefined,
           stored.ffmpeg_args,
         );

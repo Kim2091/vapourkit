@@ -5,6 +5,10 @@ import { logger } from './logger';
 import { PATHS } from './constants';
 import { handleDialogResult } from './ipcUtilities';
 import { configManager } from './configManager';
+import { probeExternalTrackFile } from './videoUtils';
+
+const AUDIO_EXTENSIONS = ['mka', 'flac', 'aac', 'm4a', 'opus', 'ac3', 'eac3', 'wav', 'mp3', 'ogg', 'oga', 'dts', 'thd', 'wma'];
+const SUBTITLE_EXTENSIONS = ['srt', 'ass', 'ssa', 'sup', 'vtt', 'sub', 'idx', 'mks'];
 
 /**
  * Registers all dialog-related IPC handlers
@@ -69,6 +73,64 @@ export function registerDialogHandlers() {
     });
 
     return handleDialogResult<string>(result, 'Template file selection');
+  });
+
+  ipcMain.handle('select-external-track', async (_event, options?: { kind?: 'audio' | 'subtitle' | 'any' }) => {
+    const kind = options?.kind === 'audio' || options?.kind === 'subtitle' ? options.kind : 'any';
+    logger.info(`Opening external ${kind} track selection dialog`);
+    const audioFilter = { name: 'Audio Tracks', extensions: AUDIO_EXTENSIONS };
+    const subtitleFilter = { name: 'Subtitle Tracks', extensions: SUBTITLE_EXTENSIONS };
+    const filters = kind === 'audio'
+      ? [audioFilter, subtitleFilter, { name: 'All Files', extensions: ['*'] }]
+      : kind === 'subtitle'
+        ? [subtitleFilter, audioFilter, { name: 'All Files', extensions: ['*'] }]
+        : [
+            { name: 'Audio & Subtitles', extensions: [...AUDIO_EXTENSIONS, ...SUBTITLE_EXTENSIONS] },
+            audioFilter,
+            subtitleFilter,
+            { name: 'All Files', extensions: ['*'] },
+          ];
+
+    const result = await dialog.showOpenDialog({
+      title: kind === 'audio' ? 'Add external audio track' : kind === 'subtitle' ? 'Add external subtitle track' : 'Add external track',
+      properties: ['openFile'],
+      filters,
+    });
+    if (result.canceled || result.filePaths.length === 0) {
+      return null;
+    }
+
+    const filePath = result.filePaths[0];
+    const ext = path.extname(filePath).slice(1).toLowerCase();
+    const probedTrack = await probeExternalTrackFile(filePath);
+    const inferredType: 'audio' | 'subtitle' =
+      probedTrack?.type === 'audio' || probedTrack?.type === 'subtitle'
+        ? probedTrack.type
+        : SUBTITLE_EXTENSIONS.includes(ext)
+          ? 'subtitle'
+          : AUDIO_EXTENSIONS.includes(ext)
+            ? 'audio'
+            : kind === 'subtitle'
+              ? 'subtitle'
+              : 'audio';
+
+    const probed = probedTrack
+      ? {
+          codec: probedTrack.codec,
+          ...(probedTrack.channels !== undefined ? { channels: probedTrack.channels } : {}),
+          ...(probedTrack.channelLayout ? { channelLayout: probedTrack.channelLayout } : {}),
+          ...(probedTrack.sampleRate !== undefined ? { sampleRate: probedTrack.sampleRate } : {}),
+          ...(probedTrack.bitrateKbps !== undefined ? { bitrateKbps: probedTrack.bitrateKbps } : {}),
+          ...(probedTrack.language ? { language: probedTrack.language } : {}),
+          ...(probedTrack.title ? { title: probedTrack.title } : {}),
+        }
+      : undefined;
+
+    return {
+      path: filePath,
+      type: inferredType,
+      ...(probed ? { probed } : {}),
+    };
   });
 
   ipcMain.handle('select-output-file', async (event, defaultName: string) => {

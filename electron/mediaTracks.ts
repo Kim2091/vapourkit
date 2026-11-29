@@ -8,6 +8,116 @@ export interface ContainerTrack {
   title?: string;
   isDefault: boolean;
   forced: boolean;
+  channels?: number;
+  channelLayout?: string;
+  sampleRate?: number;
+  bitrateKbps?: number;
+}
+
+function findTagIgnoreCase(tags: Record<string, unknown>, name: string): string | undefined {
+  const target = name.toLowerCase();
+  for (const [k, v] of Object.entries(tags)) {
+    if (k.toLowerCase() === target && typeof v === 'string') {
+      const trimmed = v.trim();
+      if (trimmed) return trimmed;
+    }
+  }
+  return undefined;
+}
+
+function findBpsTag(tags: Record<string, unknown>): number | undefined {
+  const exact = findTagIgnoreCase(tags, 'bps');
+  if (exact) {
+    const parsed = Number(exact);
+    if (Number.isFinite(parsed) && parsed > 0) return parsed;
+  }
+  for (const [k, v] of Object.entries(tags)) {
+    if (/^bps[-_]/i.test(k) && (typeof v === 'string' || typeof v === 'number')) {
+      const parsed = Number(v);
+      if (Number.isFinite(parsed) && parsed > 0) return parsed;
+    }
+  }
+  return undefined;
+}
+
+function parsePositiveInt(value: unknown): number | undefined {
+  if (typeof value !== 'number' && typeof value !== 'string') return undefined;
+  const num = Number(value);
+  return Number.isFinite(num) && num > 0 ? Math.round(num) : undefined;
+}
+
+/**
+ * Parses tracks from `ffprobe -v quiet -print_format json -show_streams` output.
+ * Returns null when the input is not valid ffprobe stream JSON, or the parsed tracks.
+ */
+export function tryParseFfprobeTracks(jsonOutput: string): ContainerTrack[] | null {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(jsonOutput);
+  } catch {
+    return null;
+  }
+  if (!parsed || typeof parsed !== 'object' || !Array.isArray((parsed as { streams?: unknown }).streams)) {
+    return null;
+  }
+
+  const streams = (parsed as { streams: unknown[] }).streams;
+  const tracks: ContainerTrack[] = [];
+  let audioOrdinal = 0;
+  let subtitleOrdinal = 0;
+
+  for (const raw of streams) {
+    if (!raw || typeof raw !== 'object') continue;
+    const stream = raw as Record<string, unknown>;
+    if (stream.codec_type !== 'audio' && stream.codec_type !== 'subtitle') continue;
+
+    const type: 'audio' | 'subtitle' = stream.codec_type;
+    const ordinal = type === 'audio' ? audioOrdinal++ : subtitleOrdinal++;
+    const index = typeof stream.index === 'number' && Number.isInteger(stream.index) && stream.index >= 0
+      ? stream.index
+      : tracks.length;
+    const codec = typeof stream.codec_name === 'string' && stream.codec_name.trim()
+      ? stream.codec_name.trim()
+      : 'unknown';
+
+    const tags = stream.tags && typeof stream.tags === 'object'
+      ? stream.tags as Record<string, unknown>
+      : {};
+    const disposition = stream.disposition && typeof stream.disposition === 'object'
+      ? stream.disposition as Record<string, unknown>
+      : {};
+
+    const language = findTagIgnoreCase(tags, 'language');
+    const title = findTagIgnoreCase(tags, 'title');
+    const channels = type === 'audio' ? parsePositiveInt(stream.channels) : undefined;
+    const channelLayout = type === 'audio' && typeof stream.channel_layout === 'string' && stream.channel_layout.trim()
+      ? stream.channel_layout.trim()
+      : undefined;
+    const sampleRate = type === 'audio' ? parsePositiveInt(stream.sample_rate) : undefined;
+    const rawBps = parsePositiveInt(stream.bit_rate) ?? findBpsTag(tags);
+    const bitrateKbps = rawBps !== undefined ? Math.max(1, Math.round(rawBps / 1000)) : undefined;
+
+    tracks.push({
+      type,
+      index,
+      ordinal,
+      codec,
+      ...(language ? { language } : {}),
+      ...(title ? { title } : {}),
+      isDefault: disposition.default === 1 || disposition.default === true,
+      forced: disposition.forced === 1 || disposition.forced === true,
+      ...(channels !== undefined ? { channels } : {}),
+      ...(channelLayout ? { channelLayout } : {}),
+      ...(sampleRate !== undefined ? { sampleRate } : {}),
+      ...(bitrateKbps !== undefined ? { bitrateKbps } : {}),
+    });
+  }
+
+  return tracks;
+}
+
+export function parseFfprobeTracks(jsonOutput: string): ContainerTrack[] {
+  return tryParseFfprobeTracks(jsonOutput) ?? [];
 }
 export function parseContainerTracks(output: string): ContainerTrack[] {
   const tracks: ContainerTrack[] = [];
@@ -35,4 +145,580 @@ export function normalizeTrackSelection(value: unknown): number[] | undefined | 
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.length > 64 || !value.every(n => Number.isInteger(n) && n >= 0 && n < 1024)) return null;
   return [...new Set<number>(value)].sort((a, b) => a - b);
+}
+
+export type TrackAudioCodec = 'aac' | 'opus' | 'flac' | 'ac3' | 'pcm_s16le';
+export const TRACK_AUDIO_CODECS: readonly TrackAudioCodec[] = ['aac', 'opus', 'flac', 'ac3', 'pcm_s16le'];
+export const LOSSY_TRACK_AUDIO_CODECS: ReadonlySet<TrackAudioCodec> = new Set(['aac', 'opus', 'ac3']);
+export const VALID_TRACK_CHANNELS: readonly number[] = [0, 1, 2, 6, 8];
+
+export interface AudioTrackRule {
+  ordinal: number;
+  enabled: boolean;
+  action: 'inherit' | 'copy' | 'encode';
+  codec?: TrackAudioCodec;
+  bitrateKbps?: number;
+  channels?: number;
+  gainDb?: number;
+  loudnessNorm?: boolean;
+  delayMs?: number;
+  language?: string;
+  title?: string;
+  isDefault?: boolean;
+}
+
+export interface SubtitleTrackRule {
+  ordinal: number;
+  enabled: boolean;
+  delayMs?: number;
+  language?: string;
+  title?: string;
+  isDefault?: boolean;
+  forced?: boolean;
+}
+
+export type ExternalTrackProbed = Pick<
+  ContainerTrack,
+  'codec' | 'channels' | 'channelLayout' | 'sampleRate' | 'bitrateKbps' | 'language' | 'title'
+>;
+
+export interface ExternalTrack {
+  id: string;
+  type: 'audio' | 'subtitle';
+  path: string;
+  enabled: boolean;
+  action?: 'copy' | 'encode';
+  codec?: TrackAudioCodec;
+  bitrateKbps?: number;
+  channels?: number;
+  gainDb?: number;
+  loudnessNorm?: boolean;
+  delayMs?: number;
+  language?: string;
+  title?: string;
+  isDefault?: boolean;
+  forced?: boolean;
+  probed?: ExternalTrackProbed;
+}
+
+export interface TrackEncodingDefaults {
+  mode: 'simple' | 'advanced';
+  audioCodec?: 'copy' | 'aac' | 'ac3' | 'flac' | 'none';
+  audioBitrateKbps?: number;
+  audioChannels?: number;
+}
+
+export interface ResolvedAudioLane {
+  token: string;
+  origin: 'source' | 'external';
+  ordinal?: number;
+  external?: ExternalTrack;
+  sourceTrack?: ContainerTrack;
+  enabled: boolean;
+  inheritMutedByGlobal: boolean;
+  configuredAction: 'inherit' | 'copy' | 'encode';
+  effectiveAction: 'copy' | 'encode';
+  autoEncodedForDsp: boolean;
+  codec?: TrackAudioCodec;
+  bitrateKbps?: number;
+  channels?: number;
+  gainDb: number;
+  loudnessNorm: boolean;
+  delayMs: number;
+  language?: string;
+  title?: string;
+  isDefault: boolean;
+}
+
+export interface ResolvedSubtitleLane {
+  token: string;
+  origin: 'source' | 'external';
+  ordinal?: number;
+  external?: ExternalTrack;
+  sourceTrack?: ContainerTrack;
+  enabled: boolean;
+  delayMs: number;
+  language?: string;
+  title?: string;
+  isDefault: boolean;
+  forced: boolean;
+}
+
+const TRACK_LANGUAGE_RE = /^[a-zA-Z0-9_-]{1,16}$/;
+const TRACK_ORDER_TOKEN_RE = /^(?:src:\d+|ext:.+)$/;
+
+export function sanitizeTrackLanguage(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const trimmed = value.trim();
+  return TRACK_LANGUAGE_RE.test(trimmed) ? trimmed : undefined;
+}
+
+export function sanitizeTrackTitle(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const cleaned = value.replace(/[\r\n\0]/g, ' ').trim().slice(0, 120);
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function clampGainDb(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  const clamped = Math.max(-24, Math.min(24, value));
+  return Math.round(clamped * 10) / 10;
+}
+
+function clampDelayMs(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.max(-60000, Math.min(60000, Math.round(value)));
+}
+
+function clampBitrateKbps(value: unknown): number | undefined {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return undefined;
+  return Math.max(32, Math.min(1536, Math.round(value)));
+}
+
+function normalizeAudioCommon(raw: Record<string, unknown>): {
+  codec?: TrackAudioCodec;
+  bitrateKbps?: number;
+  channels?: number;
+  gainDb?: number;
+  loudnessNorm?: boolean;
+  delayMs?: number;
+  language?: string;
+  title?: string;
+  isDefault?: boolean;
+} {
+  const codec = TRACK_AUDIO_CODECS.includes(raw.codec as TrackAudioCodec)
+    ? raw.codec as TrackAudioCodec
+    : undefined;
+  const bitrateKbps = clampBitrateKbps(raw.bitrateKbps);
+  const channels = typeof raw.channels === 'number' && VALID_TRACK_CHANNELS.includes(raw.channels)
+    ? raw.channels
+    : undefined;
+  const gainDb = clampGainDb(raw.gainDb);
+  const loudnessNorm = typeof raw.loudnessNorm === 'boolean' ? raw.loudnessNorm : undefined;
+  const delayMs = clampDelayMs(raw.delayMs);
+  const language = sanitizeTrackLanguage(raw.language);
+  const title = sanitizeTrackTitle(raw.title);
+  const isDefault = typeof raw.isDefault === 'boolean' ? raw.isDefault : undefined;
+  return {
+    ...(codec !== undefined ? { codec } : {}),
+    ...(bitrateKbps !== undefined ? { bitrateKbps } : {}),
+    ...(channels !== undefined ? { channels } : {}),
+    ...(gainDb !== undefined ? { gainDb } : {}),
+    ...(loudnessNorm !== undefined ? { loudnessNorm } : {}),
+    ...(delayMs !== undefined ? { delayMs } : {}),
+    ...(language !== undefined ? { language } : {}),
+    ...(title !== undefined ? { title } : {}),
+    ...(isDefault !== undefined ? { isDefault } : {}),
+  };
+}
+
+export function normalizeAudioTrackRules(value: unknown): AudioTrackRule[] | undefined | null {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > 64) return null;
+  const byOrdinal = new Map<number, AudioTrackRule>();
+  for (const item of value) {
+    if (!item || typeof item !== 'object') return null;
+    const raw = item as Record<string, unknown>;
+    if (typeof raw.ordinal !== 'number' || !Number.isInteger(raw.ordinal) || raw.ordinal < 0 || raw.ordinal >= 1024) {
+      return null;
+    }
+    const action = raw.action === 'copy' || raw.action === 'encode' || raw.action === 'inherit'
+      ? raw.action
+      : 'inherit';
+    byOrdinal.set(raw.ordinal, {
+      ordinal: raw.ordinal,
+      enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
+      action,
+      ...normalizeAudioCommon(raw),
+    });
+  }
+  return [...byOrdinal.values()].sort((a, b) => a.ordinal - b.ordinal);
+}
+
+export function normalizeSubtitleTrackRules(value: unknown): SubtitleTrackRule[] | undefined | null {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > 64) return null;
+  const byOrdinal = new Map<number, SubtitleTrackRule>();
+  for (const item of value) {
+    if (!item || typeof item !== 'object') return null;
+    const raw = item as Record<string, unknown>;
+    if (typeof raw.ordinal !== 'number' || !Number.isInteger(raw.ordinal) || raw.ordinal < 0 || raw.ordinal >= 1024) {
+      return null;
+    }
+    const delayMs = clampDelayMs(raw.delayMs);
+    const language = sanitizeTrackLanguage(raw.language);
+    const title = sanitizeTrackTitle(raw.title);
+    byOrdinal.set(raw.ordinal, {
+      ordinal: raw.ordinal,
+      enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
+      ...(delayMs !== undefined ? { delayMs } : {}),
+      ...(language !== undefined ? { language } : {}),
+      ...(title !== undefined ? { title } : {}),
+      ...(typeof raw.isDefault === 'boolean' ? { isDefault: raw.isDefault } : {}),
+      ...(typeof raw.forced === 'boolean' ? { forced: raw.forced } : {}),
+    });
+  }
+  return [...byOrdinal.values()].sort((a, b) => a.ordinal - b.ordinal);
+}
+
+function normalizeExternalProbed(value: unknown): ExternalTrackProbed | undefined {
+  if (!value || typeof value !== 'object') return undefined;
+  const raw = value as Record<string, unknown>;
+  if (typeof raw.codec !== 'string' || !raw.codec.trim()) return undefined;
+  const channels = parsePositiveInt(raw.channels);
+  const channelLayout = typeof raw.channelLayout === 'string' && raw.channelLayout.trim()
+    ? raw.channelLayout.trim()
+    : undefined;
+  const sampleRate = parsePositiveInt(raw.sampleRate);
+  const bitrateKbps = parsePositiveInt(raw.bitrateKbps);
+  const language = sanitizeTrackLanguage(raw.language);
+  const title = sanitizeTrackTitle(raw.title);
+  return {
+    codec: raw.codec.trim(),
+    ...(channels !== undefined ? { channels } : {}),
+    ...(channelLayout !== undefined ? { channelLayout } : {}),
+    ...(sampleRate !== undefined ? { sampleRate } : {}),
+    ...(bitrateKbps !== undefined ? { bitrateKbps } : {}),
+    ...(language !== undefined ? { language } : {}),
+    ...(title !== undefined ? { title } : {}),
+  };
+}
+
+export function normalizeExternalTracks(value: unknown): ExternalTrack[] | undefined | null {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > 64) return null;
+  const byId = new Map<string, ExternalTrack>();
+  for (const item of value) {
+    if (!item || typeof item !== 'object') return null;
+    const raw = item as Record<string, unknown>;
+    if (typeof raw.id !== 'string' || !raw.id.trim() || typeof raw.path !== 'string' || !raw.path.trim()) {
+      return null;
+    }
+    if (raw.type !== 'audio' && raw.type !== 'subtitle') return null;
+    const id = raw.id.trim().slice(0, 80);
+    const trackPath = raw.path.replace(/\0/g, '').trim();
+    if (!trackPath) return null;
+    const probed = normalizeExternalProbed(raw.probed);
+    if (raw.type === 'audio') {
+      const action = raw.action === 'encode' ? 'encode' : 'copy';
+      byId.set(id, {
+        id,
+        type: 'audio',
+        path: trackPath,
+        enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
+        action,
+        ...normalizeAudioCommon(raw),
+        ...(probed ? { probed } : {}),
+      });
+    } else {
+      const delayMs = clampDelayMs(raw.delayMs);
+      const language = sanitizeTrackLanguage(raw.language);
+      const title = sanitizeTrackTitle(raw.title);
+      byId.set(id, {
+        id,
+        type: 'subtitle',
+        path: trackPath,
+        enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
+        ...(delayMs !== undefined ? { delayMs } : {}),
+        ...(language !== undefined ? { language } : {}),
+        ...(title !== undefined ? { title } : {}),
+        ...(typeof raw.isDefault === 'boolean' ? { isDefault: raw.isDefault } : {}),
+        ...(typeof raw.forced === 'boolean' ? { forced: raw.forced } : {}),
+        ...(probed ? { probed } : {}),
+      });
+    }
+  }
+  return [...byId.values()];
+}
+
+export function normalizeTrackOrder(value: unknown): string[] | undefined | null {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value) || value.length > 128) return null;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of value) {
+    if (typeof item !== 'string' || !TRACK_ORDER_TOKEN_RE.test(item)) return null;
+    if (!seen.has(item)) {
+      seen.add(item);
+      out.push(item);
+    }
+  }
+  return out;
+}
+
+export function hasCustomTrackConfig(config: {
+  audioTrackRules?: AudioTrackRule[];
+  subtitleTrackRules?: SubtitleTrackRule[];
+  externalTracks?: ExternalTrack[];
+  audioTrackOrder?: string[];
+  subtitleTrackOrder?: string[];
+}): boolean {
+  return Boolean(
+    (config.audioTrackRules && config.audioTrackRules.length > 0) ||
+    (config.subtitleTrackRules && config.subtitleTrackRules.length > 0) ||
+    (config.externalTracks && config.externalTracks.length > 0) ||
+    (config.audioTrackOrder && config.audioTrackOrder.length > 0) ||
+    (config.subtitleTrackOrder && config.subtitleTrackOrder.length > 0)
+  );
+}
+
+function resolveOrderedTokens(
+  sourceCount: number,
+  externalIds: string[],
+  order: string[] | undefined,
+): string[] {
+  const knownSource = new Set<number>();
+  for (let i = 0; i < sourceCount; i++) knownSource.add(i);
+  const knownExternal = new Set(externalIds);
+  const result: string[] = [];
+  const added = new Set<string>();
+
+  if (order) {
+    for (const token of order) {
+      if (added.has(token)) continue;
+      if (token.startsWith('src:')) {
+        const ord = Number(token.slice(4));
+        if (knownSource.has(ord)) {
+          added.add(token);
+          result.push(token);
+        }
+      } else if (token.startsWith('ext:')) {
+        const id = token.slice(4);
+        if (knownExternal.has(id)) {
+          added.add(token);
+          result.push(token);
+        }
+      }
+    }
+  }
+
+  for (let i = 0; i < sourceCount; i++) {
+    const token = `src:${i}`;
+    if (!added.has(token)) {
+      added.add(token);
+      result.push(token);
+    }
+  }
+
+  for (const id of externalIds) {
+    const token = `ext:${id}`;
+    if (!added.has(token)) {
+      added.add(token);
+      result.push(token);
+    }
+  }
+
+  return result;
+}
+
+function defaultTranscodeCodec(defaults: TrackEncodingDefaults): TrackAudioCodec {
+  if (defaults.mode === 'simple') {
+    if (defaults.audioCodec === 'ac3') return 'ac3';
+    if (defaults.audioCodec === 'flac') return 'flac';
+  }
+  return 'aac';
+}
+
+function resolveAudioEncodingFields(
+  action: 'inherit' | 'copy' | 'encode',
+  rule: {
+    codec?: TrackAudioCodec;
+    bitrateKbps?: number;
+    channels?: number;
+    gainDb?: number;
+    loudnessNorm?: boolean;
+  },
+  defaults: TrackEncodingDefaults,
+): {
+  inheritMutedByGlobal: boolean;
+  effectiveAction: 'copy' | 'encode';
+  autoEncodedForDsp: boolean;
+  codec?: TrackAudioCodec;
+  bitrateKbps?: number;
+  channels?: number;
+  gainDb: number;
+  loudnessNorm: boolean;
+} {
+  const gainDb = rule.gainDb ?? 0;
+  const loudnessNorm = rule.loudnessNorm ?? false;
+  const inheritMutedByGlobal = action === 'inherit' && defaults.mode === 'simple' && defaults.audioCodec === 'none';
+
+  let baseAction: 'copy' | 'encode' = 'copy';
+  let inheritedCodec: TrackAudioCodec | undefined;
+  let inheritedBitrate: number | undefined;
+  let inheritedChannels: number | undefined;
+
+  if (action === 'encode') {
+    baseAction = 'encode';
+    inheritedCodec = defaultTranscodeCodec(defaults);
+    inheritedBitrate = defaults.mode === 'simple' ? (defaults.audioBitrateKbps ?? 192) : 192;
+    inheritedChannels = defaults.mode === 'simple' ? (defaults.audioChannels ?? 0) : 0;
+  } else if (action === 'inherit' && defaults.mode === 'simple' && defaults.audioCodec && defaults.audioCodec !== 'copy' && defaults.audioCodec !== 'none') {
+    baseAction = 'encode';
+    inheritedCodec = defaults.audioCodec;
+    inheritedBitrate = defaults.audioBitrateKbps ?? 192;
+    inheritedChannels = defaults.audioChannels ?? 0;
+  }
+
+  const effectiveChannels = rule.channels !== undefined ? rule.channels : (inheritedChannels ?? 0);
+  const needsDspEncode = gainDb !== 0 || loudnessNorm || effectiveChannels > 0;
+
+  let effectiveAction: 'copy' | 'encode' = baseAction;
+  let autoEncodedForDsp = false;
+  if (baseAction === 'copy' && needsDspEncode) {
+    effectiveAction = 'encode';
+    autoEncodedForDsp = true;
+  }
+
+  if (effectiveAction === 'copy') {
+    return {
+      inheritMutedByGlobal,
+      effectiveAction: 'copy',
+      autoEncodedForDsp: false,
+      gainDb,
+      loudnessNorm,
+    };
+  }
+
+  const codec = rule.codec ?? inheritedCodec ?? defaultTranscodeCodec(defaults);
+  const bitrateKbps = LOSSY_TRACK_AUDIO_CODECS.has(codec)
+    ? (rule.bitrateKbps ?? inheritedBitrate ?? (codec === 'opus' ? 160 : 192))
+    : undefined;
+
+  return {
+    inheritMutedByGlobal,
+    effectiveAction: 'encode',
+    autoEncodedForDsp,
+    codec,
+    ...(bitrateKbps !== undefined ? { bitrateKbps } : {}),
+    ...(effectiveChannels > 0 ? { channels: effectiveChannels } : {}),
+    gainDb,
+    loudnessNorm,
+  };
+}
+
+export function resolveAudioTrackPlan(params: {
+  sourceTracks?: ContainerTrack[];
+  sourceCount?: number;
+  audioTracks?: number[];
+  audioTrackRules?: AudioTrackRule[];
+  externalTracks?: ExternalTrack[];
+  audioTrackOrder?: string[];
+  defaults: TrackEncodingDefaults;
+}): ResolvedAudioLane[] {
+  const srcAudioTracks = (params.sourceTracks ?? []).filter(t => t.type === 'audio');
+  const sourceCount = params.sourceTracks ? srcAudioTracks.length : Math.max(0, params.sourceCount ?? 0);
+  const srcByOrdinal = new Map<number, ContainerTrack>(srcAudioTracks.map(t => [t.ordinal, t]));
+  const ruleByOrdinal = new Map<number, AudioTrackRule>((params.audioTrackRules ?? []).map(r => [r.ordinal, r]));
+  const extAudio = (params.externalTracks ?? []).filter(t => t.type === 'audio');
+  const extById = new Map<string, ExternalTrack>(extAudio.map(t => [t.id, t]));
+
+  const tokens = resolveOrderedTokens(sourceCount, extAudio.map(t => t.id), params.audioTrackOrder);
+  return tokens.map(token => {
+    if (token.startsWith('src:')) {
+      const ordinal = Number(token.slice(4));
+      const sourceTrack = srcByOrdinal.get(ordinal);
+      const rule = ruleByOrdinal.get(ordinal);
+      const legacyEnabled = params.audioTracks === undefined || params.audioTracks.includes(ordinal);
+      const ruleEnabled = rule ? rule.enabled : legacyEnabled;
+      const action = rule?.action ?? 'inherit';
+      const resolved = resolveAudioEncodingFields(action, rule ?? {}, params.defaults);
+      return {
+        token,
+        origin: 'source',
+        ordinal,
+        sourceTrack,
+        enabled: ruleEnabled && !resolved.inheritMutedByGlobal,
+        inheritMutedByGlobal: resolved.inheritMutedByGlobal,
+        configuredAction: action,
+        effectiveAction: resolved.effectiveAction,
+        autoEncodedForDsp: resolved.autoEncodedForDsp,
+        ...(resolved.codec !== undefined ? { codec: resolved.codec } : {}),
+        ...(resolved.bitrateKbps !== undefined ? { bitrateKbps: resolved.bitrateKbps } : {}),
+        ...(resolved.channels !== undefined ? { channels: resolved.channels } : {}),
+        gainDb: resolved.gainDb,
+        loudnessNorm: resolved.loudnessNorm,
+        delayMs: rule?.delayMs ?? 0,
+        ...(rule?.language !== undefined ? { language: rule.language } : (sourceTrack?.language ? { language: sourceTrack.language } : {})),
+        ...(rule?.title !== undefined ? { title: rule.title } : (sourceTrack?.title ? { title: sourceTrack.title } : {})),
+        isDefault: rule?.isDefault !== undefined ? rule.isDefault : (sourceTrack?.isDefault ?? false),
+      };
+    }
+
+    const id = token.slice(4);
+    const ext = extById.get(id)!;
+    const action = ext.action === 'encode' ? 'encode' : 'copy';
+    const resolved = resolveAudioEncodingFields(action, ext, params.defaults);
+    return {
+      token,
+      origin: 'external',
+      external: ext,
+      enabled: ext.enabled,
+      inheritMutedByGlobal: false,
+      configuredAction: action,
+      effectiveAction: resolved.effectiveAction,
+      autoEncodedForDsp: resolved.autoEncodedForDsp,
+      ...(resolved.codec !== undefined ? { codec: resolved.codec } : {}),
+      ...(resolved.bitrateKbps !== undefined ? { bitrateKbps: resolved.bitrateKbps } : {}),
+      ...(resolved.channels !== undefined ? { channels: resolved.channels } : {}),
+      gainDb: resolved.gainDb,
+      loudnessNorm: resolved.loudnessNorm,
+      delayMs: ext.delayMs ?? 0,
+      ...(ext.language !== undefined ? { language: ext.language } : (ext.probed?.language ? { language: ext.probed.language } : {})),
+      ...(ext.title !== undefined ? { title: ext.title } : (ext.probed?.title ? { title: ext.probed.title } : {})),
+      isDefault: ext.isDefault ?? false,
+    };
+  });
+}
+
+export function resolveSubtitleTrackPlan(params: {
+  sourceTracks?: ContainerTrack[];
+  sourceCount?: number;
+  subtitleTracks?: number[];
+  subtitleTrackRules?: SubtitleTrackRule[];
+  externalTracks?: ExternalTrack[];
+  subtitleTrackOrder?: string[];
+}): ResolvedSubtitleLane[] {
+  const srcSubTracks = (params.sourceTracks ?? []).filter(t => t.type === 'subtitle');
+  const sourceCount = params.sourceTracks ? srcSubTracks.length : Math.max(0, params.sourceCount ?? 0);
+  const srcByOrdinal = new Map<number, ContainerTrack>(srcSubTracks.map(t => [t.ordinal, t]));
+  const ruleByOrdinal = new Map<number, SubtitleTrackRule>((params.subtitleTrackRules ?? []).map(r => [r.ordinal, r]));
+  const extSubs = (params.externalTracks ?? []).filter(t => t.type === 'subtitle');
+  const extById = new Map<string, ExternalTrack>(extSubs.map(t => [t.id, t]));
+
+  const tokens = resolveOrderedTokens(sourceCount, extSubs.map(t => t.id), params.subtitleTrackOrder);
+  return tokens.map(token => {
+    if (token.startsWith('src:')) {
+      const ordinal = Number(token.slice(4));
+      const sourceTrack = srcByOrdinal.get(ordinal);
+      const rule = ruleByOrdinal.get(ordinal);
+      const legacyEnabled = params.subtitleTracks === undefined || params.subtitleTracks.includes(ordinal);
+      return {
+        token,
+        origin: 'source',
+        ordinal,
+        sourceTrack,
+        enabled: rule ? rule.enabled : legacyEnabled,
+        delayMs: rule?.delayMs ?? 0,
+        ...(rule?.language !== undefined ? { language: rule.language } : (sourceTrack?.language ? { language: sourceTrack.language } : {})),
+        ...(rule?.title !== undefined ? { title: rule.title } : (sourceTrack?.title ? { title: sourceTrack.title } : {})),
+        isDefault: rule?.isDefault !== undefined ? rule.isDefault : (sourceTrack?.isDefault ?? false),
+        forced: rule?.forced !== undefined ? rule.forced : (sourceTrack?.forced ?? false),
+      };
+    }
+
+    const id = token.slice(4);
+    const ext = extById.get(id)!;
+    return {
+      token,
+      origin: 'external',
+      external: ext,
+      enabled: ext.enabled,
+      delayMs: ext.delayMs ?? 0,
+      ...(ext.language !== undefined ? { language: ext.language } : (ext.probed?.language ? { language: ext.probed.language } : {})),
+      ...(ext.title !== undefined ? { title: ext.title } : (ext.probed?.title ? { title: ext.probed.title } : {})),
+      isDefault: ext.isDefault ?? false,
+      forced: ext.forced ?? false,
+    };
+  });
 }

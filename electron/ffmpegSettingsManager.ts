@@ -2,7 +2,8 @@
 import { logger } from './logger';
 import type { ConfigManager } from './configManager';
 import { DEFAULT_FFMPEG_ARGS } from './configManager';
-import { splitArgs } from './encodingSettings';
+import { splitArgs, type EncodingMode, type SimpleEncoding } from './encodingSettings';
+import type { AudioTrackRule, ExternalTrack, SubtitleTrackRule } from './mediaTracks';
 
 export interface FFmpegConfig {
   /** Video encoding arguments (e.g., codec, preset, quality) */
@@ -16,6 +17,13 @@ export interface FFmpegConfig {
   audioTracks?: number[];
   subtitleTracks?: number[];
   fastStart?: boolean;
+  encodingMode?: EncodingMode;
+  simpleAudioDefaults?: Pick<SimpleEncoding, 'audioCodec' | 'audioBitrateKbps' | 'audioChannels'>;
+  audioTrackRules?: AudioTrackRule[];
+  subtitleTrackRules?: SubtitleTrackRule[];
+  externalTracks?: ExternalTrack[];
+  audioTrackOrder?: string[];
+  subtitleTrackOrder?: string[];
 }
 
 /**
@@ -46,6 +54,21 @@ export class FFmpegSettingsManager {
         audioTracks: encoding.audioTracks,
         subtitleTracks: encoding.subtitleTracks,
         fastStart: encoding.mode === 'simple' ? encoding.simple.fastStart : true,
+        encodingMode: encoding.mode,
+        ...(encoding.mode === 'simple'
+          ? {
+              simpleAudioDefaults: {
+                audioCodec: encoding.simple.audioCodec,
+                audioBitrateKbps: encoding.simple.audioBitrateKbps,
+                audioChannels: encoding.simple.audioChannels,
+              },
+            }
+          : {}),
+        ...(encoding.audioTrackRules ? { audioTrackRules: encoding.audioTrackRules } : {}),
+        ...(encoding.subtitleTrackRules ? { subtitleTrackRules: encoding.subtitleTrackRules } : {}),
+        ...(encoding.externalTracks ? { externalTracks: encoding.externalTracks } : {}),
+        ...(encoding.audioTrackOrder ? { audioTrackOrder: encoding.audioTrackOrder } : {}),
+        ...(encoding.subtitleTrackOrder ? { subtitleTrackOrder: encoding.subtitleTrackOrder } : {}),
         preserveAspectRatio: false,
         copyMetadata: false,
         movflags: []

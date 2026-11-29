@@ -211,4 +211,24 @@ describe('guided encoding controls and track persistence', () => {
     expect(encodingFrom(encoding, resolveEncodingArgs(encoding))?.audioTracks).toEqual([]);
     expect(normalizeEncodingSettings({ ...DEFAULT_ENCODING, audioTracks: ['bad'] })).toBeNull();
   });
+
+  it('normalizes Core Track Studio rules and preserves them across encodingFrom migrations', () => {
+    const rich = normalizeEncodingSettings({
+      ...DEFAULT_ENCODING,
+      audioTrackRules: [{ ordinal: 0, enabled: true, action: 'encode', codec: 'opus', gainDb: 4.26, delayMs: 250, isDefault: true }],
+      subtitleTrackRules: [{ ordinal: 0, enabled: true, forced: true, delayMs: -120 }],
+      externalTracks: [{ id: 'ext_1', type: 'audio', path: 'C:/audio.mka', enabled: true, action: 'copy' }],
+      audioTrackOrder: ['ext:ext_1', 'src:0'],
+      subtitleTrackOrder: ['src:0'],
+    })!;
+    expect(rich.audioTrackRules?.[0]).toMatchObject({ ordinal: 0, codec: 'opus', gainDb: 4.3, delayMs: 250, isDefault: true });
+    expect(rich.subtitleTrackRules?.[0]).toMatchObject({ ordinal: 0, forced: true, delayMs: -120 });
+    expect(rich.audioTrackOrder).toEqual(['ext:ext_1', 'src:0']);
+
+    const migrated = encodingFrom(rich, '-c:v libx265 -crf 20');
+    expect(migrated?.audioTrackRules).toEqual(rich.audioTrackRules);
+    expect(migrated?.subtitleTrackRules).toEqual(rich.subtitleTrackRules);
+    expect(migrated?.externalTracks).toEqual(rich.externalTracks);
+    expect(migrated?.audioTrackOrder).toEqual(rich.audioTrackOrder);
+  });
 });

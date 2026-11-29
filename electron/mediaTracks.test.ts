@@ -1,5 +1,17 @@
 import { describe, it, expect } from 'vitest';
-import { parseContainerTracks, normalizeTrackSelection } from './mediaTracks';
+import {
+  parseContainerTracks,
+  parseFfprobeTracks,
+  tryParseFfprobeTracks,
+  normalizeTrackSelection,
+  normalizeAudioTrackRules,
+  normalizeSubtitleTrackRules,
+  normalizeExternalTracks,
+  normalizeTrackOrder,
+  resolveAudioTrackPlan,
+  resolveSubtitleTrackPlan,
+  type ContainerTrack,
+} from './mediaTracks';
 
 describe('container tracks', () => {
   it('reads per-type ordinals, language, titles, defaults and forced subtitles', () => {
@@ -24,5 +36,146 @@ describe('container tracks', () => {
     expect(normalizeTrackSelection([])).toEqual([]);
     expect(normalizeTrackSelection([2, 0, 2])).toEqual([0, 2]);
     for (const bad of [[-1], [0.5], ['0'], null, [Infinity], Array(65).fill(0)]) expect(normalizeTrackSelection(bad)).toBeNull();
+  });
+
+  it('parses rich audio/subtitle metadata from ffprobe JSON and handles invalid JSON', () => {
+    expect(tryParseFfprobeTracks('not json')).toBeNull();
+    expect(parseFfprobeTracks('{}')).toEqual([]);
+
+    const tracks = parseFfprobeTracks(JSON.stringify({
+      streams: [
+        { index: 0, codec_type: 'video', codec_name: 'hevc' },
+        {
+          index: 1,
+          codec_type: 'audio',
+          codec_name: 'eac3',
+          channels: 6,
+          channel_layout: '5.1(side)',
+          sample_rate: '48000',
+          bit_rate: '640000',
+          disposition: { default: 1, forced: 0 },
+          tags: { language: 'jpn', title: 'Japanese 5.1' },
+        },
+        {
+          index: 2,
+          codec_type: 'audio',
+          codec_name: 'flac',
+          channels: 2,
+          channel_layout: 'stereo',
+          sample_rate: 96000,
+          disposition: { default: 0 },
+          tags: { LANGUAGE: 'eng', 'BPS-eng': '1536000' },
+        },
+        {
+          index: 3,
+          codec_type: 'subtitle',
+          codec_name: 'ass',
+          disposition: { default: 0, forced: 1 },
+          tags: { language: 'eng', title: 'Signs & Songs' },
+        },
+      ],
+    }));
+
+    expect(tracks).toEqual([
+      {
+        type: 'audio',
+        index: 1,
+        ordinal: 0,
+        codec: 'eac3',
+        language: 'jpn',
+        title: 'Japanese 5.1',
+        isDefault: true,
+        forced: false,
+        channels: 6,
+        channelLayout: '5.1(side)',
+        sampleRate: 48000,
+        bitrateKbps: 640,
+      },
+      {
+        type: 'audio',
+        index: 2,
+        ordinal: 1,
+        codec: 'flac',
+        language: 'eng',
+        isDefault: false,
+        forced: false,
+        channels: 2,
+        channelLayout: 'stereo',
+        sampleRate: 96000,
+        bitrateKbps: 1536,
+      },
+      {
+        type: 'subtitle',
+        index: 3,
+        ordinal: 0,
+        codec: 'ass',
+        language: 'eng',
+        title: 'Signs & Songs',
+        isDefault: false,
+        forced: true,
+      },
+    ]);
+  });
+
+  it('clamps/validates track rules, external tracks and ordering', () => {
+    const audioRules = normalizeAudioTrackRules([
+      { ordinal: 1, enabled: true, action: 'encode', codec: 'opus', bitrateKbps: 9999, channels: 2, gainDb: 33.44, loudnessNorm: true, delayMs: -99999, language: 'en', title: ' Commentary\r\n ' },
+      { ordinal: 0, enabled: false, action: 'copy' },
+    ]);
+    expect(audioRules).toEqual([
+      { ordinal: 0, enabled: false, action: 'copy' },
+      { ordinal: 1, enabled: true, action: 'encode', codec: 'opus', bitrateKbps: 1536, channels: 2, gainDb: 24, loudnessNorm: true, delayMs: -60000, language: 'en', title: 'Commentary' },
+    ]);
+    expect(normalizeSubtitleTrackRules([{ ordinal: -1, enabled: true }])).toBeNull();
+    expect(normalizeExternalTracks([{ id: 'e1', type: 'subtitle', path: 'subs.srt', enabled: true, forced: true }])).toHaveLength(1);
+    expect(normalizeTrackOrder(['ext:e1', 'src:0', 'ext:e1'])).toEqual(['ext:e1', 'src:0']);
+    expect(normalizeTrackOrder(['bad-token'])).toBeNull();
+  });
+
+  it('resolves ordered track plans with DSP auto-encode, global mute override and external tracks', () => {
+    const sourceTracks: ContainerTrack[] = [
+      { type: 'audio', index: 1, ordinal: 0, codec: 'ac3', language: 'eng', isDefault: true, forced: false },
+      { type: 'audio', index: 2, ordinal: 1, codec: 'ac3', language: 'jpn', isDefault: false, forced: false },
+      { type: 'subtitle', index: 3, ordinal: 0, codec: 'subrip', language: 'eng', isDefault: true, forced: false },
+    ];
+
+    const plan = resolveAudioTrackPlan({
+      sourceTracks,
+      audioTrackRules: [
+        { ordinal: 0, enabled: true, action: 'inherit', gainDb: 3.5 },
+        { ordinal: 1, enabled: true, action: 'copy' },
+      ],
+      externalTracks: [
+        { id: 'ext1', type: 'audio', path: '/tmp/comm.mka', enabled: true, action: 'encode', codec: 'opus', bitrateKbps: 128, language: 'eng', title: 'Director' },
+      ],
+      audioTrackOrder: ['src:1', 'ext:ext1', 'src:0'],
+      defaults: { mode: 'simple', audioCodec: 'copy' },
+    });
+
+    expect(plan.map(l => l.token)).toEqual(['src:1', 'ext:ext1', 'src:0']);
+    expect(plan[0]).toMatchObject({ effectiveAction: 'copy', autoEncodedForDsp: false, language: 'jpn' });
+    expect(plan[1]).toMatchObject({ origin: 'external', effectiveAction: 'encode', codec: 'opus', bitrateKbps: 128, title: 'Director' });
+    expect(plan[2]).toMatchObject({ effectiveAction: 'encode', autoEncodedForDsp: true, codec: 'aac', gainDb: 3.5, isDefault: true });
+
+    const mutedByGlobal = resolveAudioTrackPlan({
+      sourceTracks,
+      audioTrackRules: [{ ordinal: 1, enabled: true, action: 'copy' }],
+      defaults: { mode: 'simple', audioCodec: 'none' },
+    });
+    expect(mutedByGlobal.map(l => [l.token, l.enabled, l.inheritMutedByGlobal])).toEqual([
+      ['src:0', false, true],
+      ['src:1', true, false],
+    ]);
+
+    const subPlan = resolveSubtitleTrackPlan({
+      sourceTracks,
+      subtitleTrackRules: [{ ordinal: 0, enabled: true, forced: true, isDefault: false }],
+      externalTracks: [{ id: 's1', type: 'subtitle', path: '/tmp/signs.ass', enabled: true, language: 'eng', isDefault: true }],
+      subtitleTrackOrder: ['ext:s1', 'src:0'],
+    });
+    expect(subPlan.map(s => [s.token, s.isDefault, s.forced])).toEqual([
+      ['ext:s1', true, false],
+      ['src:0', false, true],
+    ]);
   });
 });

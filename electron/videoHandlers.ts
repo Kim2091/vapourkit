@@ -476,7 +476,7 @@ export function registerVideoHandlers(
         }
 
         qlog('Starting execution');
-        await executor.execute(scriptPath, outputPath, videoPath, { source: sourceProbe.streams, output: outputInfo }, segment?.enabled ? segment : undefined, fps, benchmarkMode);
+        await executor.execute(scriptPath, outputPath, videoPath, { source: sourceProbe.streams, sourceTracks: sourceProbe.display.tracks, output: outputInfo }, segment?.enabled ? segment : undefined, fps, benchmarkMode);
 
         qlog('Processing completed successfully');
         return { success: true, outputPath };

@@ -49,4 +49,27 @@ describe('probing a source', () => {
 
     expect(probe).toEqual({ display: {}, streams: null });
   });
+
+  it('prefers rich ffprobe track metadata when ffprobe succeeds', async () => {
+    execFile.mockReset();
+    const mgr = await import('./ffmpegManager');
+    (mgr.FFmpegManager as { getFFprobePath?: () => string }).getFFprobePath = () => '/ffprobe';
+
+    execFile.mockImplementation((cmd, _args, _opts, cb) => {
+      if (cmd === '/ffprobe') {
+        cb(null, JSON.stringify({
+          streams: [
+            { index: 1, codec_type: 'audio', codec_name: 'eac3', channels: 6, channel_layout: '5.1', sample_rate: '48000', bit_rate: '640000', disposition: { default: 1 }, tags: { language: 'eng' } },
+          ],
+        }), '');
+        return;
+      }
+      cb(Object.assign(new Error('exit 1'), { code: 1, stdout: '', stderr: FFMPEG_I }), '', FFMPEG_I);
+    });
+
+    const probe = await probeVideo('a.mkv');
+    expect(probe.display.tracks).toEqual([
+      { type: 'audio', index: 1, ordinal: 0, codec: 'eac3', language: 'eng', isDefault: true, forced: false, channels: 6, channelLayout: '5.1', sampleRate: 48000, bitrateKbps: 640 },
+    ]);
+  });
 });

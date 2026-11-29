@@ -32,6 +32,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   selectOnnxFile: () => ipcRenderer.invoke('select-onnx-file'),
   selectTemplateFile: () => ipcRenderer.invoke('select-template-file'),
+  selectExternalTrack: (options?: { kind?: 'audio' | 'subtitle' | 'any' }) => ipcRenderer.invoke('select-external-track', options),
   getVideoInfo: (filePath: string) => ipcRenderer.invoke('get-video-info', filePath),
   onVideoIndexProgress: (callback: (progress: { percentage: number; complete: boolean }) => void) => {
     const listener = (event: any, progress: { percentage: number; complete: boolean }) => callback(progress);

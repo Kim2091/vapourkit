@@ -1,9 +1,27 @@
 // src/electron.d.ts
 import type { BackendId, FilterBackend } from '../electron/providers/descriptors';
 import type { SideChainAlignment } from '../electron/chainGraph';
-import type { EncodingSettings } from '../electron/encodingSettings';
+import type {
+  AudioTrackRule,
+  EncodingSettings,
+  ExternalTrack,
+  SubtitleTrackRule,
+  TrackAudioCodec,
+} from '../electron/encodingSettings';
+import type { ContainerTrack, ExternalTrackProbed } from '../electron/mediaTracks';
 
-export type { BackendId, EncodingSettings, FilterBackend, SideChainAlignment };
+export type {
+  AudioTrackRule,
+  BackendId,
+  ContainerTrack,
+  EncodingSettings,
+  ExternalTrack,
+  ExternalTrackProbed,
+  FilterBackend,
+  SideChainAlignment,
+  SubtitleTrackRule,
+  TrackAudioCodec,
+};
 
 export type RocmMode = 'auto' | 'environment' | 'custom';
 
@@ -91,6 +109,11 @@ export interface ElectronAPI {
   onAlignProgress: (callback: (progress: { id: string; progress: number; message: string }) => void) => () => void;
   selectOnnxFile: () => Promise<string | null>;
   selectTemplateFile: () => Promise<string | null>;
+  selectExternalTrack: (options?: { kind?: 'audio' | 'subtitle' | 'any' }) => Promise<{
+    path: string;
+    type: 'audio' | 'subtitle';
+    probed?: import('../electron/mediaTracks').ExternalTrackProbed;
+  } | null>;
   getVideoInfo: (filePath: string) => Promise<VideoInfo>;
   onVideoIndexProgress: (callback: (progress: { percentage: number; complete: boolean }) => void) => () => void;
   readVideoFile: (filePath: string) => Promise<ArrayBuffer>;

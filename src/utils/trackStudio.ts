@@ -1,0 +1,569 @@
+import type {
+  AudioTrackRule,
+  ContainerTrack,
+  EncodingSettings,
+  ExternalTrack,
+  ExternalTrackProbed,
+  SubtitleTrackRule,
+  TrackAudioCodec,
+} from '../electron.d';
+import {
+  LOSSY_TRACK_AUDIO_CODECS,
+  resolveAudioTrackPlan,
+  resolveSubtitleTrackPlan,
+  type ResolvedAudioLane,
+  type ResolvedSubtitleLane,
+} from '../../electron/mediaTracks';
+
+export function buildEncodingDefaults(encoding: EncodingSettings) {
+  return {
+    mode: encoding.mode,
+    ...(encoding.mode === 'simple'
+      ? {
+          audioCodec: encoding.simple.audioCodec,
+          audioBitrateKbps: encoding.simple.audioBitrateKbps,
+          audioChannels: encoding.simple.audioChannels,
+        }
+      : {}),
+  };
+}
+
+function getSourceTracksByType(sourceTracks: ContainerTrack[] | undefined, type: 'audio' | 'subtitle'): ContainerTrack[] {
+  return (sourceTracks ?? []).filter(t => t.type === type);
+}
+
+function syncAudioSelection(
+  rules: AudioTrackRule[] | undefined,
+  sourceAudioTracks: ContainerTrack[],
+  previousSelection: number[] | undefined,
+): number[] | undefined {
+  if (sourceAudioTracks.length === 0) return previousSelection;
+  const ruleByOrdinal = new Map((rules ?? []).map(r => [r.ordinal, r]));
+  const enabledOrdinals = sourceAudioTracks
+    .map(t => t.ordinal)
+    .filter(ord => {
+      const rule = ruleByOrdinal.get(ord);
+      if (rule) return rule.enabled;
+      return previousSelection === undefined || previousSelection.includes(ord);
+    });
+  return enabledOrdinals.length === sourceAudioTracks.length ? undefined : enabledOrdinals;
+}
+
+function syncSubtitleSelection(
+  rules: SubtitleTrackRule[] | undefined,
+  sourceSubTracks: ContainerTrack[],
+  previousSelection: number[] | undefined,
+): number[] | undefined {
+  if (sourceSubTracks.length === 0) return previousSelection;
+  const ruleByOrdinal = new Map((rules ?? []).map(r => [r.ordinal, r]));
+  const enabledOrdinals = sourceSubTracks
+    .map(t => t.ordinal)
+    .filter(ord => {
+      const rule = ruleByOrdinal.get(ord);
+      if (rule) return rule.enabled;
+      return previousSelection === undefined || previousSelection.includes(ord);
+    });
+  return enabledOrdinals.length === sourceSubTracks.length ? undefined : enabledOrdinals;
+}
+
+function upsertAudioRule(
+  encoding: EncodingSettings,
+  ordinal: number,
+  sourceTracks: ContainerTrack[] | undefined,
+  patch: Partial<Omit<AudioTrackRule, 'ordinal'>>,
+): AudioTrackRule[] {
+  const existing = [...(encoding.audioTrackRules ?? [])];
+  const idx = existing.findIndex(r => r.ordinal === ordinal);
+  if (idx >= 0) {
+    existing[idx] = { ...existing[idx], ...patch };
+  } else {
+    const legacyEnabled = encoding.audioTracks === undefined || encoding.audioTracks.includes(ordinal);
+    const base: AudioTrackRule = {
+      ordinal,
+      enabled: legacyEnabled,
+      action: 'inherit',
+      ...patch,
+    };
+    existing.push(base);
+  }
+  const sourceAudio = getSourceTracksByType(sourceTracks, 'audio');
+  // Preserve explicit default awareness for any untouched source tracks when needed.
+  void sourceAudio;
+  return existing.sort((a, b) => a.ordinal - b.ordinal);
+}
+
+function upsertSubtitleRule(
+  encoding: EncodingSettings,
+  ordinal: number,
+  patch: Partial<Omit<SubtitleTrackRule, 'ordinal'>>,
+): SubtitleTrackRule[] {
+  const existing = [...(encoding.subtitleTrackRules ?? [])];
+  const idx = existing.findIndex(r => r.ordinal === ordinal);
+  if (idx >= 0) {
+    existing[idx] = { ...existing[idx], ...patch };
+  } else {
+    const legacyEnabled = encoding.subtitleTracks === undefined || encoding.subtitleTracks.includes(ordinal);
+    existing.push({
+      ordinal,
+      enabled: legacyEnabled,
+      ...patch,
+    });
+  }
+  return existing.sort((a, b) => a.ordinal - b.ordinal);
+}
+
+export function patchAudioLane(
+  encoding: EncodingSettings,
+  token: string,
+  sourceTracks: ContainerTrack[] | undefined,
+  patch: Partial<Omit<AudioTrackRule, 'ordinal'>>,
+): EncodingSettings {
+  const sourceAudio = getSourceTracksByType(sourceTracks, 'audio');
+  if (token.startsWith('src:')) {
+    const ordinal = Number(token.slice(4));
+    const audioTrackRules = upsertAudioRule(encoding, ordinal, sourceTracks, patch);
+    return {
+      ...encoding,
+      audioTrackRules,
+      audioTracks: syncAudioSelection(audioTrackRules, sourceAudio, encoding.audioTracks),
+    };
+  }
+  const id = token.slice(4);
+  const externalTracks = (encoding.externalTracks ?? []).map(ext => {
+    if (ext.id !== id || ext.type !== 'audio') return ext;
+    const { action: patchAction, ...restPatch } = patch;
+    const action: 'copy' | 'encode' | undefined =
+      patchAction === 'encode' ? 'encode' : patchAction === 'copy' ? 'copy' : ext.action;
+    return { ...ext, ...restPatch, ...(action ? { action } : {}) };
+  });
+  return { ...encoding, externalTracks };
+}
+
+export function patchSubtitleLane(
+  encoding: EncodingSettings,
+  token: string,
+  sourceTracks: ContainerTrack[] | undefined,
+  patch: Partial<Omit<SubtitleTrackRule, 'ordinal'>>,
+): EncodingSettings {
+  const sourceSubs = getSourceTracksByType(sourceTracks, 'subtitle');
+  if (token.startsWith('src:')) {
+    const ordinal = Number(token.slice(4));
+    const subtitleTrackRules = upsertSubtitleRule(encoding, ordinal, patch);
+    return {
+      ...encoding,
+      subtitleTrackRules,
+      subtitleTracks: syncSubtitleSelection(subtitleTrackRules, sourceSubs, encoding.subtitleTracks),
+    };
+  }
+  const id = token.slice(4);
+  const externalTracks = (encoding.externalTracks ?? []).map(ext =>
+    ext.id === id && ext.type === 'subtitle' ? { ...ext, ...patch } : ext,
+  );
+  return { ...encoding, externalTracks };
+}
+
+export function toggleAudioSolo(
+  encoding: EncodingSettings,
+  targetToken: string,
+  sourceTracks: ContainerTrack[] | undefined,
+): EncodingSettings {
+  const plan = resolveAudioTrackPlan({
+    sourceTracks,
+    audioTracks: encoding.audioTracks,
+    audioTrackRules: encoding.audioTrackRules,
+    externalTracks: encoding.externalTracks,
+    audioTrackOrder: encoding.audioTrackOrder,
+    defaults: buildEncodingDefaults(encoding),
+  });
+  if (plan.length <= 1) {
+    return patchAudioLane(encoding, targetToken, sourceTracks, { enabled: true });
+  }
+  const targetLane = plan.find(l => l.token === targetToken);
+  const enabledCount = plan.filter(l => l.enabled).length;
+  const alreadySoloed = Boolean(targetLane?.enabled) && enabledCount === 1;
+
+  let next = encoding;
+  for (const lane of plan) {
+    const shouldEnable = alreadySoloed ? true : lane.token === targetToken;
+    next = patchAudioLane(next, lane.token, sourceTracks, { enabled: shouldEnable });
+  }
+  return next;
+}
+
+export function toggleExclusiveDefault(
+  encoding: EncodingSettings,
+  type: 'audio' | 'subtitle',
+  targetToken: string,
+  sourceTracks: ContainerTrack[] | undefined,
+): EncodingSettings {
+  if (type === 'audio') {
+    const plan = resolveAudioTrackPlan({
+      sourceTracks,
+      audioTracks: encoding.audioTracks,
+      audioTrackRules: encoding.audioTrackRules,
+      externalTracks: encoding.externalTracks,
+      audioTrackOrder: encoding.audioTrackOrder,
+      defaults: buildEncodingDefaults(encoding),
+    });
+    const current = plan.find(l => l.token === targetToken);
+    const turningOff = Boolean(current?.isDefault);
+    let next = encoding;
+    for (const lane of plan) {
+      next = patchAudioLane(next, lane.token, sourceTracks, {
+        isDefault: turningOff ? false : lane.token === targetToken,
+      });
+    }
+    return next;
+  }
+
+  const plan = resolveSubtitleTrackPlan({
+    sourceTracks,
+    subtitleTracks: encoding.subtitleTracks,
+    subtitleTrackRules: encoding.subtitleTrackRules,
+    externalTracks: encoding.externalTracks,
+    subtitleTrackOrder: encoding.subtitleTrackOrder,
+  });
+  const current = plan.find(l => l.token === targetToken);
+  const turningOff = Boolean(current?.isDefault);
+  let next = encoding;
+  for (const lane of plan) {
+    next = patchSubtitleLane(next, lane.token, sourceTracks, {
+      isDefault: turningOff ? false : lane.token === targetToken,
+    });
+  }
+  return next;
+}
+
+export function setAllTracksEnabled(
+  encoding: EncodingSettings,
+  type: 'audio' | 'subtitle',
+  enabled: boolean,
+  sourceTracks: ContainerTrack[] | undefined,
+): EncodingSettings {
+  const externalTracks = (encoding.externalTracks ?? []).map(ext =>
+    ext.type === type ? { ...ext, enabled } : ext,
+  );
+  const hasExt = (encoding.externalTracks ?? []).some(ext => ext.type === type);
+
+  if (type === 'audio') {
+    const sourceAudio = getSourceTracksByType(sourceTracks, 'audio');
+    const ordinals = new Set<number>(sourceAudio.map(t => t.ordinal));
+    for (const r of encoding.audioTrackRules ?? []) ordinals.add(r.ordinal);
+    const rules: AudioTrackRule[] = [...ordinals]
+      .sort((a, b) => a - b)
+      .map(ordinal => {
+        const prev = (encoding.audioTrackRules ?? []).find(r => r.ordinal === ordinal);
+        return { ...(prev ?? { ordinal, action: 'inherit' as const }), ordinal, enabled };
+      });
+    return {
+      ...encoding,
+      audioTracks: enabled ? undefined : [],
+      ...(rules.length > 0 ? { audioTrackRules: rules } : {}),
+      ...(hasExt ? { externalTracks } : {}),
+    };
+  }
+
+  const sourceSubs = getSourceTracksByType(sourceTracks, 'subtitle');
+  const ordinals = new Set<number>(sourceSubs.map(t => t.ordinal));
+  for (const r of encoding.subtitleTrackRules ?? []) ordinals.add(r.ordinal);
+  const rules: SubtitleTrackRule[] = [...ordinals]
+    .sort((a, b) => a - b)
+    .map(ordinal => {
+      const prev = (encoding.subtitleTrackRules ?? []).find(r => r.ordinal === ordinal);
+      return { ...(prev ?? { ordinal }), ordinal, enabled };
+    });
+  return {
+    ...encoding,
+    subtitleTracks: enabled ? undefined : [],
+    ...(rules.length > 0 ? { subtitleTrackRules: rules } : {}),
+    ...(hasExt ? { externalTracks } : {}),
+  };
+}
+
+export function reorderTrackOrder(
+  tokens: string[],
+  draggedToken: string,
+  targetToken: string,
+): string[] | null {
+  if (draggedToken === targetToken) return null;
+  const from = tokens.indexOf(draggedToken);
+  const to = tokens.indexOf(targetToken);
+  if (from === -1 || to === -1) return null;
+  const next = [...tokens];
+  const [moved] = next.splice(from, 1);
+  next.splice(to, 0, moved);
+  return next;
+}
+
+export function moveTrackInOrder(tokens: string[], token: string, delta: -1 | 1): string[] | null {
+  const index = tokens.indexOf(token);
+  if (index === -1) return null;
+  const nextIndex = index + delta;
+  if (nextIndex < 0 || nextIndex >= tokens.length) return null;
+  const next = [...tokens];
+  const [moved] = next.splice(index, 1);
+  next.splice(nextIndex, 0, moved);
+  return next;
+}
+
+export function addExternalTrackToEncoding(
+  encoding: EncodingSettings,
+  picked: { path: string; type: 'audio' | 'subtitle'; probed?: ExternalTrackProbed },
+  currentTokens: string[],
+): EncodingSettings {
+  const id = `ext_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const track: ExternalTrack = {
+    id,
+    type: picked.type,
+    path: picked.path,
+    enabled: true,
+    ...(picked.type === 'audio' ? { action: 'copy' as const } : {}),
+    ...(picked.probed?.language ? { language: picked.probed.language } : {}),
+    ...(picked.probed?.title ? { title: picked.probed.title } : {}),
+    ...(picked.probed ? { probed: picked.probed } : {}),
+  };
+  const externalTracks = [...(encoding.externalTracks ?? []), track];
+  const orderKey = picked.type === 'audio' ? 'audioTrackOrder' : 'subtitleTrackOrder';
+  return {
+    ...encoding,
+    externalTracks,
+    [orderKey]: [...currentTokens, `ext:${id}`],
+  };
+}
+
+export function removeExternalTrackFromEncoding(
+  encoding: EncodingSettings,
+  type: 'audio' | 'subtitle',
+  id: string,
+): EncodingSettings {
+  const externalTracks = (encoding.externalTracks ?? []).filter(t => t.id !== id);
+  const orderKey = type === 'audio' ? 'audioTrackOrder' : 'subtitleTrackOrder';
+  const filteredOrder = encoding[orderKey]?.filter(token => token !== `ext:${id}`);
+  return {
+    ...encoding,
+    externalTracks: externalTracks.length > 0 ? externalTracks : undefined,
+    [orderKey]: filteredOrder && filteredOrder.length > 0 ? filteredOrder : undefined,
+  };
+}
+
+export function formatChannelLayoutShort(channels?: number, layout?: string): string | null {
+  if (layout && layout.trim()) {
+    const cleaned = layout.trim();
+    if (cleaned === 'stereo') return 'Stereo';
+    if (cleaned === 'mono') return 'Mono';
+    return cleaned.replace(/\(side\)/gi, '').trim();
+  }
+  if (!channels) return null;
+  if (channels === 1) return 'Mono';
+  if (channels === 2) return '2.0';
+  if (channels === 6) return '5.1';
+  if (channels === 8) return '7.1';
+  return `${channels}ch`;
+}
+
+const LANGUAGE_NAMES: Record<string, string> = {
+  eng: 'English', en: 'English',
+  jpn: 'Japanese', ja: 'Japanese',
+  fra: 'French', fre: 'French', fr: 'French',
+  spa: 'Spanish', es: 'Spanish',
+  deu: 'German', ger: 'German', de: 'German',
+  ita: 'Italian', it: 'Italian',
+  por: 'Portuguese', pt: 'Portuguese',
+  rus: 'Russian', ru: 'Russian',
+  zho: 'Chinese', chi: 'Chinese', zh: 'Chinese',
+  kor: 'Korean', ko: 'Korean',
+  ara: 'Arabic', ar: 'Arabic',
+  hin: 'Hindi', hi: 'Hindi',
+  nld: 'Dutch', dut: 'Dutch', nl: 'Dutch',
+  pol: 'Polish', pl: 'Polish',
+  swe: 'Swedish', sv: 'Swedish',
+  tur: 'Turkish', tr: 'Turkish',
+  vie: 'Vietnamese', vi: 'Vietnamese',
+  tha: 'Thai', th: 'Thai',
+  und: 'Unknown',
+};
+
+const CODEC_LABELS: Record<string, string> = {
+  ac3: 'AC-3',
+  eac3: 'E-AC-3',
+  aac: 'AAC',
+  opus: 'Opus',
+  flac: 'FLAC',
+  truehd: 'TrueHD',
+  dts: 'DTS',
+  pcm_s16le: 'PCM',
+  pcm_s24le: 'PCM 24-bit',
+  mp3: 'MP3',
+  vorbis: 'Vorbis',
+  subrip: 'SRT',
+  srt: 'SRT',
+  ass: 'ASS',
+  ssa: 'SSA',
+  hdmv_pgs_subtitle: 'PGS',
+  dvd_subtitle: 'VobSub',
+  mov_text: 'TX3G',
+  webvtt: 'WebVTT',
+};
+
+const GENERIC_LAYOUT_TITLES = new Set(['stereo', 'mono', '5.1', '7.1', '2.0', 'surround']);
+
+export function formatLanguageName(code?: string): string | null {
+  if (!code) return null;
+  const trimmed = code.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  const base = lower.split(/[-_]/)[0];
+  return LANGUAGE_NAMES[lower] ?? LANGUAGE_NAMES[base] ?? trimmed.toUpperCase();
+}
+
+export function formatCodecLabel(codec?: string): string {
+  if (!codec) return '';
+  const trimmed = codec.trim();
+  if (!trimmed) return '';
+  return CODEC_LABELS[trimmed.toLowerCase()] ?? trimmed.toUpperCase();
+}
+
+export function formatTrackHeadline(params: {
+  type: 'audio' | 'subtitle';
+  index: number;
+  ordinal?: number;
+  origin: 'source' | 'external';
+  externalPath?: string;
+  language?: string;
+  title?: string;
+}): { primary: string; secondary?: string } {
+  const langName = formatLanguageName(params.language);
+  const rawTitle = params.title?.trim();
+  const extFilename = params.origin === 'external' && params.externalPath
+    ? basenameOfPath(params.externalPath)
+    : undefined;
+
+  const isRedundantTitle = Boolean(
+    rawTitle && (
+      GENERIC_LAYOUT_TITLES.has(rawTitle.toLowerCase()) ||
+      (langName && rawTitle.toLowerCase() === langName.toLowerCase()) ||
+      (params.language && rawTitle.toLowerCase() === params.language.trim().toLowerCase())
+    ),
+  );
+
+  const meaningfulTitle = rawTitle && !isRedundantTitle ? rawTitle : undefined;
+  const fallback = extFilename ?? `${params.type === 'audio' ? 'Audio' : 'Subtitle'} ${(params.ordinal ?? params.index) + 1}`;
+
+  if (langName && meaningfulTitle) {
+    return { primary: langName, secondary: meaningfulTitle };
+  }
+  if (langName) {
+    return { primary: langName, ...(extFilename ? { secondary: extFilename } : {}) };
+  }
+  if (meaningfulTitle) {
+    return { primary: meaningfulTitle };
+  }
+  return { primary: fallback };
+}
+
+export function formatTrackSectionMeta(
+  enabledAudio: number,
+  totalAudio: number,
+  enabledSubtitles: number,
+  totalSubtitles: number,
+): string | undefined {
+  const parts: string[] = [];
+  if (totalAudio > 0) {
+    parts.push(enabledAudio === totalAudio ? `${totalAudio} audio` : `${enabledAudio}/${totalAudio} audio`);
+  }
+  if (totalSubtitles > 0) {
+    parts.push(enabledSubtitles === totalSubtitles ? `${totalSubtitles} sub` : `${enabledSubtitles}/${totalSubtitles} sub`);
+  }
+  return parts.length > 0 ? parts.join(' · ') : undefined;
+}
+
+export function formatTrackSpecSummary(track?: {
+  codec?: string;
+  channels?: number;
+  channelLayout?: string;
+  sampleRate?: number;
+  bitrateKbps?: number;
+}): string {
+  if (!track) return '';
+  const parts: string[] = [];
+  const codec = formatCodecLabel(track.codec);
+  if (codec) parts.push(codec);
+  const ch = formatChannelLayoutShort(track.channels, track.channelLayout);
+  if (ch) parts.push(ch);
+  if (track.sampleRate) parts.push(`${Math.round(track.sampleRate / 100) / 10} kHz`);
+  if (track.bitrateKbps) parts.push(`${track.bitrateKbps} kbps`);
+  return parts.join(' · ');
+}
+
+export function formatAudioOutputBadge(lane: ResolvedAudioLane): string {
+  if (!lane.enabled) {
+    return lane.inheritMutedByGlobal ? 'Muted (Global None)' : 'Muted';
+  }
+  if (lane.effectiveAction === 'copy') return 'Copy';
+  const codec = (lane.codec ?? 'aac').toUpperCase();
+  const bitrate = lane.codec && LOSSY_TRACK_AUDIO_CODECS.has(lane.codec) && lane.bitrateKbps ? ` ${lane.bitrateKbps}k` : '';
+  const ch = lane.channels ? ` ${formatChannelLayoutShort(lane.channels)}` : '';
+  return `${lane.autoEncodedForDsp ? 'Auto ' : ''}${codec}${bitrate}${ch}`;
+}
+
+export function getTrackCompatibilityWarnings(params: {
+  outputFormat: string;
+  audioLanes: ResolvedAudioLane[];
+  subtitleLanes: ResolvedSubtitleLane[];
+  isBatch?: boolean;
+  hasExternalTracks?: boolean;
+}): string[] {
+  const warnings: string[] = [];
+  const ext = params.outputFormat.toLowerCase();
+  const enabledSubs = params.subtitleLanes.filter(l => l.enabled);
+  const enabledAudio = params.audioLanes.filter(l => l.enabled);
+
+  if (ext !== 'mkv' && enabledSubs.length > 0) {
+    warnings.push(`Some subtitle formats (ASS/SSA/PGS) require MKV. Choose MKV to mux all subtitle types reliably into .${ext}.`);
+  }
+
+  if (ext === 'mp4' || ext === 'mov') {
+    const incompatibleAudio = enabledAudio.some(l => {
+      const codec = l.effectiveAction === 'encode'
+        ? l.codec
+        : (l.sourceTrack?.codec ?? l.external?.probed?.codec)?.toLowerCase();
+      return codec === 'pcm_s16le' || codec === 'flac' || (ext === 'mov' && codec === 'opus');
+    });
+    if (incompatibleAudio) {
+      warnings.push(`FLAC/PCM${ext === 'mov' ? '/Opus' : ''} audio may fail to mux into .${ext}. Switch those tracks to AAC/AC-3 or choose MKV.`);
+    }
+  }
+
+  if (ext === 'webm') {
+    const incompatibleWebm = enabledAudio.some(l => {
+      const codec = l.effectiveAction === 'encode'
+        ? l.codec
+        : (l.sourceTrack?.codec ?? l.external?.probed?.codec)?.toLowerCase();
+      return codec && !['opus', 'vorbis'].includes(codec);
+    });
+    if (incompatibleWebm) {
+      warnings.push('WebM requires Opus or Vorbis audio. Set enabled audio tracks to Opus or choose MKV.');
+    }
+  }
+
+  if (params.isBatch && params.hasExternalTracks) {
+    warnings.push('Batch mode is active: external tracks you attach here will be muxed into every queued video.');
+  }
+
+  return warnings;
+}
+
+export function codecLabel(codec: TrackAudioCodec): string {
+  switch (codec) {
+    case 'aac': return 'AAC';
+    case 'opus': return 'Opus';
+    case 'flac': return 'FLAC (lossless)';
+    case 'ac3': return 'AC-3';
+    case 'pcm_s16le': return 'PCM 16-bit';
+  }
+}
+
+export function basenameOfPath(filePath: string): string {
+  const parts = filePath.split(/[\\/]/);
+  return parts[parts.length - 1] || filePath;
+}
