@@ -138,6 +138,11 @@ function closePreview(): void {
  */
 const PREVIEW_CACHE_MB = 1000;
 
+/** Whether a render is running or a cancelled one's FFmpeg is still finishing. */
+export function isRenderActive(): boolean {
+  return upscaleJob.current !== null || drainingUpscales.size > 0;
+}
+
 /**
  * Stops every video job and its child processes, including cancelled runs
  * whose ffmpeg is still finishing.

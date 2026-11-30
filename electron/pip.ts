@@ -119,6 +119,11 @@ export class EnvLock {
 
 const envLock = new EnvLock();
 
+/** The label of the operation changing the Python environment, or null. */
+export function pipLockHolder(): string | null {
+  return envLock.heldBy;
+}
+
 /**
  * Runs `fn` with the Python environment to itself. Wrap a whole operation
  * (an install with all its steps, setup's runtime phase, a launch's repairs)

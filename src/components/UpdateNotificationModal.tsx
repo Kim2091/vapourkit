@@ -1,14 +1,14 @@
-import { memo, useState } from 'react';
-import { Download, X, ChevronDown, ChevronUp, ExternalLink } from 'lucide-react';
+import { memo, useEffect, useState } from 'react';
+import { Download, X, ChevronDown, ChevronUp, ExternalLink, RotateCw, FolderOpen } from 'lucide-react';
+import type { UpdateDownloadProgress, UpdateInfo } from '../electron';
 
-interface UpdateInfo {
-  available: boolean;
-  currentVersion: string;
-  latestVersion: string;
-  releaseUrl: string;
-  changelog: string;
-  publishedAt: string;
-}
+type DownloadState =
+  | { phase: 'idle' }
+  | { phase: 'downloading'; progress: UpdateDownloadProgress | null }
+  | { phase: 'downloaded'; path?: string }
+  | { phase: 'error'; message: string };
+
+const formatMB = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
 
 interface UpdateNotificationModalProps {
   updateInfo: UpdateInfo | null;
@@ -20,11 +20,33 @@ export const UpdateNotificationModal = memo<UpdateNotificationModalProps>(({
   onClose 
 }) => {
   const [changelogExpanded, setChangelogExpanded] = useState(true);
+  const [download, setDownload] = useState<DownloadState>({ phase: 'idle' });
+  const [installNote, setInstallNote] = useState<string | null>(null);
+
+  useEffect(() => window.electronAPI.onUpdateDownloadProgress(progress => {
+    setDownload(current => current.phase === 'downloading' ? { phase: 'downloading', progress } : current);
+  }), []);
 
   if (!updateInfo || !updateInfo.available) return null;
 
-  const handleDownload = (): void => {
-    window.electronAPI.openReleaseUrl(updateInfo.releaseUrl);
+  // 'auto' and 'portable' download in the app; anything else (a dev build, a
+  // distro package) goes to the release page as before.
+  const inApp = updateInfo.mode === 'auto' || updateInfo.mode === 'portable';
+
+  const handleDownload = async (): Promise<void> => {
+    if (!inApp) {
+      window.electronAPI.openReleaseUrl(updateInfo.releaseUrl);
+      return;
+    }
+    setDownload({ phase: 'downloading', progress: null });
+    const result = await window.electronAPI.downloadUpdate();
+    setDownload(result.success ? { phase: 'downloaded', path: result.path } : { phase: 'error', message: result.error });
+  };
+
+  const handleInstall = async (): Promise<void> => {
+    setInstallNote(null);
+    const result = await window.electronAPI.installUpdate();
+    if (!result.success) setInstallNote(result.error);
   };
 
   const formatDate = (dateString: string): string => {
@@ -170,15 +192,63 @@ export const UpdateNotificationModal = memo<UpdateNotificationModalProps>(({
             )}
           </div>
 
-          {/* Download Button */}
-          <button
-            onClick={handleDownload}
-            className="w-full bg-gradient-to-r from-accent-500 to-accent-500 hover:opacity-90 text-white font-semibold rounded-lg px-6 py-3 transition-all duration-300 flex items-center justify-center gap-2 group"
-          >
-            <Download className="w-5 h-5" />
-            Download Update
-            <ExternalLink className="w-4 h-4 opacity-70 group-hover:opacity-100 transition-opacity" />
-          </button>
+          {/* Download / install */}
+          {download.phase === 'downloading' ? (
+            <div className="space-y-2">
+              <div className="h-2 w-full rounded-full bg-ink-800 overflow-hidden">
+                <div
+                  className="h-full bg-accent-500 transition-all duration-300"
+                  style={{ width: `${download.progress?.percent ?? 0}%` }}
+                />
+              </div>
+              <p className="text-xs text-ink-400 text-center">
+                {download.progress
+                  ? `Downloading… ${formatMB(download.progress.transferred)} of ${formatMB(download.progress.total)}`
+                  : 'Starting the download…'}
+              </p>
+            </div>
+          ) : download.phase === 'downloaded' && updateInfo.mode === 'auto' ? (
+            <div className="space-y-2">
+              <button
+                onClick={handleInstall}
+                className="w-full bg-accent-500 hover:opacity-90 text-white font-semibold rounded-lg px-6 py-3 transition-all duration-300 flex items-center justify-center gap-2"
+              >
+                <RotateCw className="w-5 h-5" />
+                Restart to update
+              </button>
+              <p className="text-xs text-ink-500 text-center">
+                Or keep working: the update installs the next time you quit Vapourkit.
+              </p>
+            </div>
+          ) : download.phase === 'downloaded' ? (
+            <div className="space-y-2">
+              <button
+                onClick={handleInstall}
+                className="w-full bg-accent-500 hover:opacity-90 text-white font-semibold rounded-lg px-6 py-3 transition-all duration-300 flex items-center justify-center gap-2"
+              >
+                <FolderOpen className="w-5 h-5" />
+                Show the download
+              </button>
+              <p className="text-xs text-ink-400 text-center">
+                Downloaded and verified. Close Vapourkit, then extract the archive over your current Vapourkit
+                folder. Your <code>data</code> folder (Python, plugins, models) is kept, so nothing is reinstalled.
+              </p>
+            </div>
+          ) : (
+            <button
+              onClick={handleDownload}
+              className="w-full bg-gradient-to-r from-accent-500 to-accent-500 hover:opacity-90 text-white font-semibold rounded-lg px-6 py-3 transition-all duration-300 flex items-center justify-center gap-2 group"
+            >
+              <Download className="w-5 h-5" />
+              Download Update
+              {!inApp && <ExternalLink className="w-4 h-4 opacity-70 group-hover:opacity-100 transition-opacity" />}
+            </button>
+          )}
+
+          {download.phase === 'error' && (
+            <p className="text-sm text-bad-400 text-center">The download failed: {download.message}</p>
+          )}
+          {installNote && <p className="text-sm text-warn-400 text-center">{installNote}</p>}
 
           <p className="text-xs text-ink-500 text-center">
             You can also view all releases on the{' '}

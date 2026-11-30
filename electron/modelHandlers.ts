@@ -19,6 +19,11 @@ import type { EngineBuildParams, InferenceProvider, ModelBuildJob } from './prov
 // Module-level build job reference for cancellation support
 let activeBuildJob: ModelBuildJob | null = null;
 
+/** Whether a model engine build or conversion is running. */
+export function isModelOperationActive(): boolean {
+  return activeBuildJob !== null;
+}
+
 /**
  * Cancels any active model build/import operation
  */

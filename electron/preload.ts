@@ -265,6 +265,13 @@ contextBridge.exposeInMainWorld('electronAPI', {
   checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
   openReleasesPage: () => ipcRenderer.invoke('open-releases-page'),
   openReleaseUrl: (url: string) => ipcRenderer.invoke('open-release-url', url),
+  downloadUpdate: () => ipcRenderer.invoke('update-download'),
+  installUpdate: () => ipcRenderer.invoke('update-install'),
+  onUpdateDownloadProgress: (callback: (progress: { percent: number; transferred: number; total: number }) => void) => {
+    const listener = (_event: unknown, progress: { percent: number; transferred: number; total: number }) => callback(progress);
+    ipcRenderer.on('update-download-progress', listener);
+    return () => { ipcRenderer.removeListener('update-download-progress', listener); };
+  },
   
   // Queue operations
   getQueue: () => ipcRenderer.invoke('get-queue'),

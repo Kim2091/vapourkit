@@ -1,5 +1,6 @@
 import { ipcMain, shell } from 'electron';
 import { checkForUpdates, getReleasesPageUrl } from './updateChecker';
+import { downloadUpdate, getUpdateMode, installUpdate } from './appUpdater';
 import { logger } from './logger';
 
 /**
@@ -10,8 +11,13 @@ export function registerUpdateHandlers(): void {
   ipcMain.handle('check-for-updates', async () => {
     try {
       logger.info('IPC: check-for-updates called');
+      const mode = getUpdateMode();
+      if (mode === 'off') {
+        logger.info('Update checks are turned off for this copy');
+        return { success: true, data: { available: false, currentVersion: '', latestVersion: '', releaseUrl: '', changelog: '', publishedAt: '', mode } };
+      }
       const updateInfo = await checkForUpdates();
-      return { success: true, data: updateInfo };
+      return { success: true, data: { ...updateInfo, mode } };
     } catch (error) {
       logger.error('Error checking for updates:', error);
       return { 
@@ -52,5 +58,12 @@ export function registerUpdateHandlers(): void {
     }
   });
   
+  // Download the update the last check found (see appUpdater.ts); progress
+  // arrives as 'update-download-progress' events.
+  ipcMain.handle('update-download', (event) => downloadUpdate(event.sender));
+
+  // Restart into the installer, or show the verified portable archive.
+  ipcMain.handle('update-install', () => installUpdate());
+
   logger.info('Update handlers registered');
 }

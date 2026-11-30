@@ -2,8 +2,15 @@ import axios from 'axios';
 import { app } from 'electron';
 import { logger } from './logger';
 
+export interface GitHubReleaseAsset {
+  name: string;
+  browser_download_url: string;
+  size: number;
+}
+
 interface GitHubRelease {
   tag_name: string;
+  assets?: GitHubReleaseAsset[];
   name: string;
   body: string;
   html_url: string;
@@ -19,6 +26,13 @@ export interface UpdateInfo {
   releaseUrl: string;
   changelog: string;
   publishedAt: string;
+}
+
+/** The newest release the last check found, for the portable download. */
+let lastRelease: { version: string; assets: GitHubReleaseAsset[] } | null = null;
+
+export function getLastFoundRelease(): { version: string; assets: GitHubReleaseAsset[] } | null {
+  return lastRelease;
 }
 
 const GITHUB_OWNER = 'Kim2091';
@@ -116,6 +130,7 @@ export async function checkForUpdates(): Promise<UpdateInfo> {
     
     if (isNewer) {
       logger.info('Update available!');
+      lastRelease = { version: latestVersion.replace(/^v/, ''), assets: release.assets ?? [] };
       return {
         available: true,
         currentVersion,

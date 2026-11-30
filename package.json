@@ -60,6 +60,7 @@
         "7zip-min": "^2.1.0",
         "axios": "^1.12.2",
         "electron-log": "^5.2.2",
+        "electron-updater": "^6.8.11",
         "fs-extra": "^11.3.2",
         "lucide-react": "^0.441.0",
         "onnxruntime-node": "^1.23.0",

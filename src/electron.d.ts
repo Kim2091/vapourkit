@@ -355,6 +355,11 @@ export interface ElectronAPI {
   checkForUpdates: () => Promise<{ success: boolean; data?: UpdateInfo; error?: string }>;
   openReleasesPage: () => Promise<{ success: boolean; error?: string }>;
   openReleaseUrl: (url: string) => Promise<{ success: boolean; error?: string }>;
+  /** Downloads the update the last check found; see electron/appUpdater.ts. */
+  downloadUpdate: () => Promise<UpdateActionResult>;
+  /** Restarts into the downloaded update, or shows the portable archive. */
+  installUpdate: () => Promise<UpdateActionResult>;
+  onUpdateDownloadProgress: (callback: (progress: UpdateDownloadProgress) => void) => () => void;
   
   // Queue operations
   getQueue: () => Promise<QueueItem[]>;
@@ -963,7 +968,19 @@ export interface UpdateInfo {
   releaseUrl: string;
   changelog: string;
   publishedAt: string;
+  /** How this copy updates; see electron/updateMode.ts. */
+  mode?: 'auto' | 'portable' | 'manual' | 'off';
 }
+
+export interface UpdateDownloadProgress {
+  percent: number;
+  transferred: number;
+  total: number;
+}
+
+export type UpdateActionResult =
+  | { success: true; path?: string }
+  | { success: false; error: string; busy?: boolean };
 
 export interface QueueItem {
   id: string;
