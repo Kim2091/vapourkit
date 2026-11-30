@@ -16,7 +16,9 @@ import {
   PYPI_EXTRA_INDEX_ARGS,
   VAPOURSYNTH_PIP_SPEC,
   VAPOURSYNTH_VERSION,
+  clearLinuxSitePackagesCache,
 } from './constants';
+import { staleVenvReason } from './venvHealth';
 import { pythonVersionFromSitePackages, readInstalledProjects, unmetRequirements } from './launchRequirements';
 import { getBackendsForVendor, getNoDepsPackages, getPypiPackages } from './vendorPackages';
 import { staleScriptSources, syncInstalledScripts } from './scriptSync';
@@ -112,6 +114,17 @@ export class DependencyManager {
       // forever. Extracting again over it replaces what is there and fills in
       // what is not; site-packages is not in the zip and is left alone.
       logger.dependency(`Embedded Python is incomplete (missing ${missingEmbedFiles.join(', ')}); extracting it again`);
+    }
+
+    if (!IS_WINDOWS && await fs.pathExists(PATHS.VS)) {
+      // See venvHealth.ts: a host Python upgrade leaves a venv that exists
+      // but cannot be used. Rebuild it rather than install into it.
+      const stale = await staleVenvReason(PATHS.VS, PATHS.PYTHON);
+      if (stale) {
+        logger.dependency(`Recreating the Python virtual environment: ${stale}`);
+        await fs.remove(PATHS.VS);
+        clearLinuxSitePackagesCache();
+      }
     }
 
     if (IS_WINDOWS ? missingEmbedFiles.length > 0 : !await fs.pathExists(PATHS.PYTHON)) {

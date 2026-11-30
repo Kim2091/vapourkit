@@ -10,6 +10,7 @@ import { parseBestSourceProgress } from './bestSourceProgressParser';
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import * as os from 'os';
+import { pyString } from './pythonLiteral';
 
 const execFileAsync = promisify(execFile);
 
@@ -270,13 +271,12 @@ export async function getVideoFrameCount(
     await fs.ensureDir(tempDir);
 
     const scriptPath = path.join(tempDir, `framecount_${Date.now()}.vpy`);
-    const escapedPath = filePath.replace(/\\/g, '\\\\');
 
     // cachemode=3 writes a .bsindex next to the source so the upscale step reuses it.
     const script = `import vapoursynth as vs
 core = vs.core
 
-clip = core.bs.VideoSource(source="${escapedPath}", cachemode=3)
+clip = core.bs.VideoSource(source=${pyString(filePath)}, cachemode=3)
 clip.set_output()
 `;
 

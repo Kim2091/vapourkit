@@ -371,7 +371,7 @@ describe('inference backend selection', () => {
 
   it('normalizes Windows-only backends to NCNN when generating a Linux script', async () => {
     const script = await generate(
-      [aiFilter(0, 'C:\\models\\m_fp16.onnx', 'directml')],
+      [aiFilter(0, '/home/u/models/m_fp16.onnx', 'directml')],
       false,
       'directml',
       undefined,
@@ -379,8 +379,30 @@ describe('inference backend selection', () => {
     );
 
     expect(script).toContain('VK_BACKEND = "ncnn"');
-    expect(script).toContain('core.ncnn.Model(clip, network_path="C:/models/m_fp16.onnx"');
+    expect(script).toContain('core.ncnn.Model(clip, network_path="/home/u/models/m_fp16.onnx"');
     expect(script).not.toContain('provider="DML"');
+  });
+
+  it('writes Linux paths exactly, escaping what would end the Python string', async () => {
+    const generator = new VapourSynthScriptGenerator('linux');
+    const input = '/home/u/clips/say "hi" \\ $& done.mkv';
+    const scriptPath = await generator.generateScript({
+      inputVideo: input,
+      filters: [aiFilter(0, '/home/u/models/a"b\\c.onnx', 'ncnn')],
+      generatePreviewOutputs: false,
+      defaultBackend: 'ncnn',
+    });
+    const script = await fs.readFile(scriptPath, 'utf-8');
+    await fs.remove(scriptPath);
+
+    expect(script).toContain(`source_path = ${JSON.stringify(input)}`);
+    expect(script).toContain(`network_path=${JSON.stringify('/home/u/models/a"b\\c.onnx')}`);
+  });
+
+  it('keeps a `$` pattern in filter code as written', async () => {
+    const code = "clip = core.std.SetFrameProps(clip, note=\"$& $' $`\")";
+    const script = await generate([customFilter(0, 'Dollar', code)], false);
+    expect(script).toContain(code);
   });
 
   it('calls the runtime MIGraphX helper for migraphx', async () => {

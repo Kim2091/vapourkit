@@ -2,6 +2,7 @@
 
 import type { ColorimetrySettings, Filter, QueueItem, SegmentSelection } from '../electron.d';
 import { generateOutputSuffix } from './generateOutputSuffix';
+import { pathKey } from './pathKey';
 
 export interface OutputNamingWorkflow {
   colorimetry?: ColorimetrySettings;
@@ -76,17 +77,19 @@ export function outputPathFor(
 
 /**
  * `outputPath`, or `name-2.ext`, `name-3.ext`, ... - the first one no other
- * queue item writes to. Compared case-insensitively, as Windows paths are.
+ * queue item writes to. Compared case-insensitively on Windows, where paths
+ * are, and exactly on Linux (see pathKey).
  */
-export function uniqueOutputPath(outputPath: string, taken: Iterable<string>): string {
-  const used = new Set(Array.from(taken, p => p.toLowerCase()));
-  if (!used.has(outputPath.toLowerCase())) return outputPath;
+export function uniqueOutputPath(outputPath: string, taken: Iterable<string>, platform?: string): string {
+  const key = (p: string) => pathKey(p, platform);
+  const used = new Set(Array.from(taken, key));
+  if (!used.has(key(outputPath))) return outputPath;
   const match = outputPath.match(/^(.*?)(\.[^/.\\]+)?$/);
   const stem = match?.[1] ?? outputPath;
   const ext = match?.[2] ?? '';
   for (let n = 2; ; n++) {
     const candidate = `${stem}-${n}${ext}`;
-    if (!used.has(candidate.toLowerCase())) return candidate;
+    if (!used.has(key(candidate))) return candidate;
   }
 }
 
@@ -159,9 +162,9 @@ export function newQueueItems(
   const active = new Set(
     queue
       .filter(item => item.status === 'pending' || item.status === 'processing')
-      .map(item => item.videoPath.toLowerCase()),
+      .map(item => pathKey(item.videoPath)),
   );
-  const paths = videoPaths.filter(path => !active.has(path.toLowerCase()));
+  const paths = videoPaths.filter(path => !active.has(pathKey(path)));
   const taken = queue.map(item => item.outputPath);
   const settled = output && paths.length === 1 ? output : null;
   const items = paths.map((videoPath, index): QueueEntry => {

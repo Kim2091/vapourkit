@@ -307,11 +307,19 @@ describe('classifyInstallError: evidence', () => {
 describe('summaries', () => {
   it('mention antivirus and running Vapourkit/vspipe for locking failures', () => {
     for (const kind of ['access-denied', 'file-in-use'] as const) {
-      const summary = classifyInstallError(SAMPLES[kind]).summary;
+      const summary = classifyInstallError(SAMPLES[kind], undefined, 'win32').summary;
       expect(summary).toMatch(/antivirus/);
       expect(summary).toMatch(/vspipe/);
       expect(summary).toMatch(/Vapourkit window/);
     }
+  });
+
+  it('gives Linux advice without Windows, C: or antivirus', () => {
+    for (const kind of ['disk-full', 'access-denied', 'file-in-use', 'path-too-long', 'python-missing'] as const) {
+      const summary = classifyInstallError(SAMPLES[kind], undefined, 'linux').summary;
+      expect(summary, kind).not.toMatch(/Windows|C:|antivirus/);
+    }
+    expect(classifyInstallError(SAMPLES['access-denied'], undefined, 'linux').summary).toMatch(/writable/);
   });
 
   it('point network failures at the connection and proxy, and SSL at interception', () => {

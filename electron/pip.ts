@@ -232,7 +232,11 @@ export function runPython(args: string[], options: RunOptions): Promise<PipOutco
       return;
     }
 
-    const spawnOptions = { cwd: options.cwd ?? PATHS.VS, windowsHide: true };
+    // On Linux pip runs the venv interpreter, which an inherited PYTHONHOME
+    // would point at another Python's standard library (see setupVSEnvironment).
+    const env = process.platform === 'win32' ? undefined : { ...process.env };
+    if (env) delete env['PYTHONHOME'];
+    const spawnOptions = { cwd: options.cwd ?? PATHS.VS, windowsHide: true, ...(env ? { env } : {}) };
     try {
       child = spawn(python, args, options.workload ? createWorkloadSpawnOptions(spawnOptions) : spawnOptions);
     } catch (error) {

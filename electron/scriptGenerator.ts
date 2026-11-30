@@ -14,6 +14,7 @@ import { getProvider } from './providers/registry';
 import type { InferenceProvider } from './providers/types';
 import { parseReferenceVideo } from './referenceVideo';
 import { timecodesPathFor } from './sourceTiming';
+import { pyPath, pyString } from './pythonLiteral';
 import {
   layoutChains,
   resolveReference,
@@ -29,10 +30,6 @@ import {
 
 export type ModelType = 'vsr' | 'image';
 
-/** Renders a JS string as a Python string literal. */
-function pyString(value: string): string {
-  return `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`;
-}
 
 /**
  * One step naming another step's picture: `{{stage:source_id}}`, where
@@ -275,7 +272,7 @@ export class VapourSynthScriptGenerator {
     const buildEnvEntries = Object.entries(this.getEngineBuildEnv())
       .map(([key, value]) => `${pyString(key)}: ${pyString(value)}`)
       .join(', ');
-    const posix = (p: string) => pyString(p.replace(/\\/g, '/'));
+    const posix = (p: string) => pyPath(p, this.platform);
     // On Linux the runtime picks the driver of the ROCm chosen in Settings.
     const migraphxDriver = this.platform === 'win32' ? posix(PATHS.MIGX_DRIVER_WIN) : 'None';
 
@@ -551,18 +548,27 @@ export class VapourSynthScriptGenerator {
     const randomId = Math.random().toString(36).substring(2, 9);
     const tempScriptPath = path.join(os.tmpdir(), `VSR_upscale_${timestamp}_${randomId}.vpy`);
 
-    // Replace all placeholders
+    // Replace all placeholders. Function replacements, so a `$&` or `$'` in a
+    // file name or in filter code is inserted as written rather than read as
+    // a replacement pattern. The template quotes the two paths itself; the
+    // quoted form is swapped for a full Python literal so a `"` or newline
+    // in a (Linux) file name cannot end the string early.
+    const inputLiteral = pyPath(config.inputVideo, this.platform);
+    const timecodesLiteral = pyPath(timecodesPathFor(tempScriptPath), this.platform);
+    const literal = (value: string) => () => value;
     template = template
-      .replace(/{{INPUT_VIDEO}}/g, config.inputVideo.replace(/\\/g, '/'))
-      .replace(/{{SOURCE_TIMECODES}}/g, timecodesPathFor(tempScriptPath).replace(/\\/g, '/'))
-      .replace(/{{OVERWRITE_MATRIX}}/g, overwriteMatrix)
-      .replace(/{{MATRIX_709}}/g, matrix709)
-      .replace(/{{DEFAULT_MATRIX}}/g, defaultMatrix)
-      .replace(/{{DEFAULT_PRIMARIES}}/g, defaultPrimaries)
-      .replace(/{{DEFAULT_TRANSFER}}/g, defaultTransfer)
-      .replace(/{{OUTPUT_FORMAT}}/g, outputFormat)
-      .replace(/{{BACKEND_HELPER}}/g, backendHelper)
-      .replace(/{{FILTERS}}/g, filterCode);
+      .replace(/"{{INPUT_VIDEO}}"/g, literal(inputLiteral))
+      .replace(/"{{SOURCE_TIMECODES}}"/g, literal(timecodesLiteral))
+      .replace(/{{INPUT_VIDEO}}/g, literal(inputLiteral.slice(1, -1)))
+      .replace(/{{SOURCE_TIMECODES}}/g, literal(timecodesLiteral.slice(1, -1)))
+      .replace(/{{OVERWRITE_MATRIX}}/g, literal(overwriteMatrix))
+      .replace(/{{MATRIX_709}}/g, literal(matrix709))
+      .replace(/{{DEFAULT_MATRIX}}/g, literal(defaultMatrix))
+      .replace(/{{DEFAULT_PRIMARIES}}/g, literal(defaultPrimaries))
+      .replace(/{{DEFAULT_TRANSFER}}/g, literal(defaultTransfer))
+      .replace(/{{OUTPUT_FORMAT}}/g, literal(outputFormat))
+      .replace(/{{BACKEND_HELPER}}/g, literal(backendHelper))
+      .replace(/{{FILTERS}}/g, literal(filterCode));
 
     // Remove the final clip.set_output() call if we're generating preview outputs
     // since we want only the numbered outputs for vs-view
@@ -608,7 +614,7 @@ export class VapourSynthScriptGenerator {
     code += `${CLIP} = core.std.Expr(${CLIP}, expr=['x 0 max 1 min'])\n`;
 
     // Determine num_streams value (default to 2 if not specified)
-    const callOptions = { numStreams: numStreams ?? 2, useFp32 };
+    const callOptions = { numStreams: numStreams ?? 2, useFp32, platform: this.platform };
 
     // Generate model inference code based on model type
     if (modelType === 'vsr') {

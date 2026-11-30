@@ -8,6 +8,7 @@ import { PATHS, VS_MLRT_VERSION } from '../constants';
 import { getBackendDescriptor } from './descriptors';
 import type { InferenceProvider, ModelCallOptions } from './types';
 import { resolveOnnxPath } from './onnxPath';
+import { pyPath } from '../pythonLiteral';
 
 export const directmlProvider: InferenceProvider = {
   descriptor: getBackendDescriptor('directml'),
@@ -18,7 +19,7 @@ export const directmlProvider: InferenceProvider = {
 
   modelCallCode(inputExpr: string, modelFile: string, opts: ModelCallOptions): string {
     const fp16 = opts.useFp32 ? 'False' : 'True';
-    return `clip = core.ort.Model(${inputExpr}, network_path="${modelFile.replace(/\\/g, '/')}", num_streams=${opts.numStreams}, provider="DML", device_id=vk_device_id("directml"), fp16=${fp16}, verbosity=2)\n`;
+    return `clip = core.ort.Model(${inputExpr}, network_path=${pyPath(modelFile, opts.platform)}, num_streams=${opts.numStreams}, provider="DML", device_id=vk_device_id("directml"), fp16=${fp16}, verbosity=2)\n`;
   },
 
   pipPackages(): string[] {

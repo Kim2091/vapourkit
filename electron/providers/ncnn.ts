@@ -7,6 +7,7 @@ import { PATHS, VS_MLRT_NCNN_VERSION } from '../constants';
 import { getBackendDescriptor } from './descriptors';
 import type { InferenceProvider, ModelCallOptions } from './types';
 import { resolveOnnxPath } from './onnxPath';
+import { pyPath } from '../pythonLiteral';
 
 export const ncnnProvider: InferenceProvider = {
   descriptor: getBackendDescriptor('ncnn'),
@@ -17,7 +18,7 @@ export const ncnnProvider: InferenceProvider = {
 
   modelCallCode(inputExpr: string, modelFile: string, opts: ModelCallOptions): string {
     const fp16 = opts.useFp32 ? 'False' : 'True';
-    return `clip = core.ncnn.Model(${inputExpr}, network_path="${modelFile.replace(/\\/g, '/')}", num_streams=${opts.numStreams}, device_id=vk_device_id("ncnn"), fp16=${fp16})\n`;
+    return `clip = core.ncnn.Model(${inputExpr}, network_path=${pyPath(modelFile, opts.platform)}, num_streams=${opts.numStreams}, device_id=vk_device_id("ncnn"), fp16=${fp16})\n`;
   },
 
   pipPackages(): string[] {

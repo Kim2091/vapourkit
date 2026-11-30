@@ -17,10 +17,8 @@ import { inspectOnnxGraph } from '../onnxGraphInspector';
 import { getBackendDescriptor } from './descriptors';
 import { resolveOnnxPath } from './onnxPath';
 import type { InferenceProvider, ModelCallOptions } from './types';
+import { pyPath, pyString } from '../pythonLiteral';
 
-function pyString(value: string): string {
-  return JSON.stringify(value);
-}
 
 export const migraphxProvider: InferenceProvider = {
   descriptor: getBackendDescriptor('migraphx'),
@@ -30,7 +28,7 @@ export const migraphxProvider: InferenceProvider = {
   },
 
   modelCallCode(inputExpr: string, modelFile: string, opts: ModelCallOptions): string {
-    const networkPath = modelFile.replace(/\\/g, '/');
+    const networkPath = modelFile;
     // migraphx-driver pins the input by name (--input-dim @<name>), and vsmigx
     // only accepts a 4-D, batch-1 input: say so up front rather than letting
     // the driver fail minutes into a compile.
@@ -43,7 +41,7 @@ export const migraphxProvider: InferenceProvider = {
     }
     const inputName = graph?.inputName ?? 'input';
     const fp16 = opts.useFp32 ? 'False' : 'True';
-    return `clip = vk_migx_model(${inputExpr}, ${pyString(networkPath)}, input_name=${pyString(inputName)}, fp16=${fp16}, num_streams=${opts.numStreams})\n`;
+    return `clip = vk_migx_model(${inputExpr}, ${pyPath(networkPath, opts.platform)}, input_name=${pyString(inputName)}, fp16=${fp16}, num_streams=${opts.numStreams})\n`;
   },
 
   pipPackages(platform: NodeJS.Platform = process.platform): string[] {

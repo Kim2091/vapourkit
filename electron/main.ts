@@ -45,7 +45,12 @@ app.whenReady().then(() => {
     if (queryIndex !== -1) {
       url = url.substring(0, queryIndex);
     }
-    const decodedPath = decodeURIComponent(url);
+    let decodedPath = url;
+    try {
+      decodedPath = decodeURIComponent(url);
+    } catch {
+      // A stray `%` from an older renderer; the raw text is the best guess.
+    }
     logger.debug(`Video protocol request: ${decodedPath}`);
     callback({ path: decodedPath });
   });

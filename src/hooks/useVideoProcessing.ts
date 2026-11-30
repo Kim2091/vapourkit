@@ -93,7 +93,9 @@ export function useVideoProcessing({
       // Use custom protocol to stream video directly from disk
       // This avoids loading the entire file into memory and bypasses size limits
       // Add timestamp to bust cache and ensure new video loads
-      const videoUrl = `video://${videoPath}?t=${Date.now()}`;
+      // `%`, `?` and `#` are legal in file names (all three on Linux), but the
+      // protocol handler cuts at `?` and URL-decodes the rest, so encode them.
+      const videoUrl = `video://${videoPath.replace(/[%?#]/g, encodeURIComponent)}?t=${Date.now()}`;
 
       // Small delay to ensure React processes the null state first
       await new Promise(resolve => setTimeout(resolve, 50));

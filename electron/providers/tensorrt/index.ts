@@ -10,6 +10,7 @@ import { getBackendDescriptor } from '../descriptors';
 import { ONNXRUNTIME_PIP_SPECS } from '../../onnxruntimePin';
 import type { InferenceProvider, ModelCallOptions, ModelBuildJob } from '../types';
 import { TrtEngineBuildJob } from './engineBuilder';
+import { pyPath } from '../../pythonLiteral';
 
 export const tensorrtProvider: InferenceProvider = {
   descriptor: getBackendDescriptor('tensorrt'),
@@ -25,7 +26,7 @@ export const tensorrtProvider: InferenceProvider = {
   modelCallCode(inputExpr: string, modelFile: string, opts: ModelCallOptions): string {
     return [
       'import vk_model_runtime as _vk_models',
-      `clip = _vk_models.load_model(${inputExpr}, ${JSON.stringify(modelFile.replace(/\\/g, '/'))}, streams=${opts.numStreams})`,
+      `clip = _vk_models.load_model(${inputExpr}, ${pyPath(modelFile, opts.platform)}, streams=${opts.numStreams})`,
       '',
     ].join('\n');
   },

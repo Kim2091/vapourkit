@@ -796,7 +796,10 @@ export class UpscaleExecutor {
       
       // Force kill vspipe if it doesn't exit quickly
       setTimeout(() => {
-        if (vspipeProcess && !vspipeProcess.killed) {
+        // `killed` only turns true when Node's own kill() sends the signal;
+        // the group signal on Linux and taskkill on Windows never set it, so
+        // ask whether the process is still running instead.
+        if (vspipeProcess && vspipeProcess.exitCode === null && vspipeProcess.signalCode === null) {
           logger.upscale('vspipe process did not exit gracefully, forcing termination');
           terminateProcessTree(vspipeProcess);
         }

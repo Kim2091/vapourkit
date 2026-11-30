@@ -12,6 +12,8 @@ export interface ModelCallOptions {
   numStreams: number;
   /** True when the model was imported as FP32 (otherwise FP16). */
   useFp32: boolean;
+  /** The platform the script runs on; decides how model paths are written. Defaults to the host. */
+  platform?: NodeJS.Platform;
 }
 
 export interface EngineBuildParams {

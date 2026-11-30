@@ -86,6 +86,10 @@ const VS_PATH = path.join(APP_DATA_PATH, 'vapoursynth-portable');
  * site-packages directory rather than inferring it from the filesystem.
  */
 const linuxSitePackageCache = new Map<string, string>();
+/** Forgets resolved site-packages paths; call after the venv is removed or rebuilt. */
+export function clearLinuxSitePackagesCache(): void {
+  linuxSitePackageCache.clear();
+}
 export function resolveLinuxSitePackages(vsPath: string = VS_PATH): string {
   const cached = linuxSitePackageCache.get(vsPath);
   if (cached) return cached;

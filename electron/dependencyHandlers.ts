@@ -46,7 +46,13 @@ export function registerDependencyHandlers(
     pixelFormat: z.string().refine(value => value === 'match_input' || value in NVENC_FORMATS),
   }), async request => {
     const ffmpeg = FFmpegManager.getFFmpegPath();
-    if (!ffmpeg) return { available: false, category: 'ffmpeg', message: 'FFmpeg is missing. Repair it using Start Setup in Settings.' };
+    if (!ffmpeg) {
+      return {
+        available: false,
+        category: 'ffmpeg',
+        message: process.platform === 'linux' ? FFmpegManager.getHostPrerequisiteMessage() : 'FFmpeg is missing. Repair it using Start Setup in Settings.',
+      };
+    }
     return checkNvencEncoder(ffmpeg, request.encoder, request.pixelFormat);
   });
 

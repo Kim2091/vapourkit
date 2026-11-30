@@ -22,7 +22,7 @@ describe('MIGraphX provider', () => {
 
   it('compiles through vk_migx_model with the ONNX input name', () => {
     inspect.mockReturnValue({ inputName: 'lq', inputShape: [1, 3, 'h', 'w'], isStatic: false, weightDataTypes: [] });
-    const code = migraphxProvider.modelCallCode('clip', 'C:\\models\\m_fp16.onnx', { numStreams: 2, useFp32: false });
+    const code = migraphxProvider.modelCallCode('clip', 'C:\\models\\m_fp16.onnx', { numStreams: 2, useFp32: false, platform: 'win32' });
 
     expect(code).toBe('clip = vk_migx_model(clip, "C:/models/m_fp16.onnx", input_name="lq", fp16=True, num_streams=2)\n');
   });

@@ -7,6 +7,7 @@ import { PATHS, IS_WINDOWS } from './constants';
 import { appendBounded, CommandError } from './installFlow';
 import { applyRocmEnvironment } from './rocmEnvironment';
 import { applyGpuEnvironment } from './gpuSelection';
+import { applyPipCudaLibraryPath } from './pipCudaLibraries';
 
 export { CommandError } from './installFlow';
 
@@ -137,6 +138,10 @@ export function setupVSEnvironment(pythonPath?: string): NodeJS.ProcessEnv {
     if (IS_WINDOWS) {
       // Embedded Python only — a venv must not have PYTHONHOME set
       env['PYTHONHOME'] = pythonDir;
+    } else {
+      // ...including one inherited from the user's session, which points the
+      // venv interpreter at another Python's standard library.
+      delete env['PYTHONHOME'];
     }
     env['PYTHONPATH'] = PATHS.SITE_PACKAGES;
   }
@@ -146,6 +151,12 @@ export function setupVSEnvironment(pythonPath?: string): NodeJS.ProcessEnv {
   env['VAPOURSYNTH_PLUGINS_PATH'] = PATHS.PLUGINS;
   if (IS_WINDOWS && PATHS.AVS_PLUGINS) {
     env['VK_AVS_PLUGINS_DIR'] = PATHS.AVS_PLUGINS;
+  }
+
+  // NVRTC and friends from NVIDIA's pip wheels (Linux only; see pipCudaLibraries.ts).
+  // vsview starts without a pythonPath and loads the same plugins, so this is unconditional.
+  if (!IS_WINDOWS) {
+    applyPipCudaLibraryPath(env, PATHS.SITE_PACKAGES);
   }
 
   // The ROCm install the MIGraphX backend runs against (Settings, Linux only)
@@ -440,7 +451,11 @@ export function isSupportedPythonVersion(version: string): boolean {
 
 /** Finds a supported host Python executable using the host environment. */
 export async function resolveSupportedPythonCommand(
-  candidates: string[] = ['python3', 'python'],
+  // The unversioned names first, so the host's default wins when it is
+  // supported; the versioned ones let a host whose default is newer than
+  // Vapourkit supports (a rolling distribution on 3.15) still use an
+  // installed 3.14/3.13/3.12.
+  candidates: string[] = ['python3', 'python', 'python3.14', 'python3.13', 'python3.12'],
   environment: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
 ): Promise<SupportedPythonResolution> {

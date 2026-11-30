@@ -122,7 +122,7 @@ describe('runCommand', () => {
 
     const error = (await completed.catch((caught: unknown) => caught)) as CommandError;
     expect(error.classified.kind).toBe('python-missing');
-    expect(error.message).toMatch(/^Installing pip failed because Vapourkit's Python could not be found/);
+    expect(error.message).toMatch(/^Installing pip failed because (Vapourkit's Python|the Python Vapourkit's environment runs on) could not be found/);
   });
 });
 

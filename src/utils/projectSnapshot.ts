@@ -5,6 +5,7 @@ import { encodingFrom, resolveEncodingArgs, type EncodingSettings } from '../../
 import { normalizeBackendForCurrentPlatform } from './backends';
 import { outputPathFor, type OutputNaming, type OutputNamingVideo, type OutputNamingWorkflow } from './queueOutputPath';
 import { CONFIG_FIELDS, WHOLE_VIDEO, type ConfigField, type WorkflowSettings } from './workflowSettings';
+import { pathKey } from './pathKey';
 
 /**
  * The localStorage form ('preQueueWorkflow'). Version 2 is kept level with
@@ -108,5 +109,5 @@ export function projectOutputOverride(
   if (session.outputPathOverride !== undefined) return session.outputPathOverride;
   if (!session.outputPath) return null;
   const automatic = outputPathFor(video, workflow, naming);
-  return session.outputPath.toLowerCase() === automatic.toLowerCase() ? null : session.outputPath;
+  return pathKey(session.outputPath) === pathKey(automatic) ? null : session.outputPath;
 }

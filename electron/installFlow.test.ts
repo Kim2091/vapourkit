@@ -51,7 +51,7 @@ describe('describeInstallFailure', () => {
   it('classifies a filesystem error by its message', () => {
     const failure = describeInstallFailure(new Error("EPERM: operation not permitted, open 'C:\\vk\\data\\x.dll'"), 'Setup');
     expect(failure.kind).toBe('access-denied');
-    expect(failure.summary).toMatch(/^Setup failed because Windows denied access/);
+    expect(failure.summary).toMatch(/^Setup failed because (Windows|the system) denied access/);
   });
 
   it('shows an unrecognised message as it is rather than a vaguer sentence', () => {

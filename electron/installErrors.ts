@@ -307,16 +307,26 @@ function subject(step: string | undefined): string {
   return `${trimmed.charAt(0).toUpperCase()}${trimmed.slice(1)} failed`;
 }
 
-function summaryFor(kind: InstallErrorKind, step: string | undefined, exitCode: number | null | undefined): string {
+function summaryFor(
+  kind: InstallErrorKind,
+  step: string | undefined,
+  exitCode: number | null | undefined,
+  platform: NodeJS.Platform,
+): string {
   const failed = subject(step);
+  const linux = platform === 'linux';
   switch (kind) {
     case 'disk-full':
+      if (linux) return `${failed} because the drive holding Vapourkit's data folder (or the temporary folder, usually /tmp) is full. Free up at least 10 GB and retry.`;
       return `${failed} because the drive holding Vapourkit's data folder (or Windows' temporary folder, usually on C:) is full. Free up at least 10 GB and retry.`;
     case 'access-denied':
+      if (linux) return `${failed} because the system denied access to a file. Check that Vapourkit's data folder belongs to you and is writable, close any other Vapourkit window and running vspipe, and retry.`;
       return `${failed} because Windows denied access to a file. This is usually antivirus blocking or quarantining it, or another Vapourkit window or a running vspipe holding it; allow Vapourkit's folder in your antivirus, close those, and retry.`;
     case 'file-in-use':
+      if (linux) return `${failed} because a file it needed to replace is in use. Close any other Vapourkit window and running vspipe, and retry.`;
       return `${failed} because a file it needed to replace is in use. Close any other Vapourkit window and running vspipe, wait for antivirus to finish scanning Vapourkit's folder, and retry.`;
     case 'path-too-long':
+      if (linux) return `${failed} because a file name or path was too long for the file system. Move Vapourkit's data folder to a shorter path, then retry.`;
       return `${failed} because a file path went over Windows' 260-character limit. Move Vapourkit to a shorter folder such as C:\\Vapourkit, or enable Windows long path support, then retry.`;
     case 'network':
       return `${failed} because it could not reach the package server. Check your internet connection and any proxy, VPN or firewall, then retry.`;
@@ -335,6 +345,7 @@ function summaryFor(kind: InstallErrorKind, step: string | undefined, exitCode: 
     case 'dependency-conflict':
       return `${failed} because the requested packages need incompatible versions of a shared dependency. If you installed extra Python packages yourself, remove them; otherwise report it with the log.`;
     case 'python-missing':
+      if (linux) return `${failed} because the Python Vapourkit's environment runs on could not be found; the host Python may have been removed or upgraded. Restart Vapourkit, which runs setup again and rebuilds the environment.`;
       return `${failed} because Vapourkit's Python could not be found; antivirus may have removed it or an earlier install did not finish. Restart Vapourkit, which runs setup again to repair it; if antivirus removed it, allow Vapourkit's folder first.`;
     case 'unknown': {
       const code = exitCode !== undefined && exitCode !== null ? ` (exit code ${exitCode})` : '';
@@ -346,6 +357,7 @@ function summaryFor(kind: InstallErrorKind, step: string | undefined, exitCode: 
 export function classifyInstallError(
   output: string,
   context?: { step?: string; exitCode?: number | null },
+  platform: NodeJS.Platform = process.platform,
 ): ClassifiedInstallError {
   const lines = readableLines(output ?? '');
 
@@ -361,7 +373,7 @@ export function classifyInstallError(
     if (matches.length > 0) {
       return {
         kind: rule.kind,
-        summary: summaryFor(rule.kind, context?.step, context?.exitCode),
+        summary: summaryFor(rule.kind, context?.step, context?.exitCode, platform),
         evidence: evidenceAround(lines, matches),
       };
     }
@@ -369,7 +381,7 @@ export function classifyInstallError(
 
   return {
     kind: 'unknown',
-    summary: summaryFor('unknown', context?.step, context?.exitCode),
+    summary: summaryFor('unknown', context?.step, context?.exitCode, platform),
     evidence: tailEvidence(lines),
   };
 }
