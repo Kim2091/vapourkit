@@ -94,7 +94,14 @@
             "include/stock-app-config.json",
             "include/component-catalog.json",
             "package.json",
-            "!data/**/*"
+            "!data/**/*",
+            "!node_modules/onnxruntime-node/bin/*/darwin/**",
+            "!node_modules/onnxruntime-node/bin/*/*/arm64/**",
+            "!node_modules/onnxruntime-node/bin/*/**/libonnxruntime_providers_cuda.so",
+            "!node_modules/onnxruntime-node/bin/*/**/libonnxruntime_providers_tensorrt.so",
+            "!node_modules/onnxruntime-node/bin/*/**/DirectML.dll",
+            "!node_modules/onnxruntime-node/bin/*/**/dxcompiler.dll",
+            "!node_modules/onnxruntime-node/bin/*/**/dxil.dll"
         ],
         "asarUnpack": [
             "include/models/**/*.onnx",
@@ -130,6 +137,10 @@
                 }
             ],
             "icon": "build/icon.ico",
+            "files": [
+                "dist/**/*",
+                "!node_modules/onnxruntime-node/bin/*/linux/**"
+            ],
             "artifactName": "Vapourkit-${version}-${name}.${ext}"
         },
         "nsis": {
@@ -153,6 +164,10 @@
             "category": "AudioVideo;Video",
             "synopsis": "AI video upscaling and enhancement using VapourSynth",
             "icon": "build/icon.svg",
+            "files": [
+                "dist/**/*",
+                "!node_modules/onnxruntime-node/bin/*/win32/**"
+            ],
             "executableName": "vapourkit",
             "syncDesktopName": true,
             "desktop": {

@@ -84,6 +84,10 @@ export class ModelValidator {
         // ort.env.logLevel = 'verbose';
         
         logger.model('Loading model with ONNX Runtime...');
+        // CPU only. The packaged builds leave out onnxruntime-node's CUDA,
+        // TensorRT and DirectML provider libraries (build.files in
+        // package.json, about 290 MB), so asking for another execution
+        // provider here would fail in a release while working in dev.
         const session = await ort.InferenceSession.create(onnxPath);
         
         // Get input/output metadata
