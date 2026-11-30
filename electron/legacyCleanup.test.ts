@@ -12,6 +12,7 @@ vi.mock('electron', async () => {
 });
 
 import { applyPluginCompatibilityFixes } from './legacyCleanup';
+import { buildElf } from './elfTestFixture';
 
 describe('applyPluginCompatibilityFixes: Linux bundled ROCm', () => {
   let plugins: string;
@@ -53,5 +54,48 @@ describe('applyPluginCompatibilityFixes: Linux bundled ROCm', () => {
     await folder('dfttest2_hip');
     await applyPluginCompatibilityFixes('amd', plugins, 'win32');
     expect(await exists('bm3dhip')).toBe(true);
+  });
+});
+
+describe('applyPluginCompatibilityFixes: Linux API 3 plugins', () => {
+  let plugins: string;
+
+  beforeEach(async () => {
+    plugins = await fs.mkdtemp(path.join(os.tmpdir(), 'vk-plugins-'));
+    await fs.mkdir(path.join(plugins, 'bm3dcuda'));
+    await fs.mkdir(path.join(plugins, 'lib64'));
+    await fs.writeFile(path.join(plugins, 'libwnnm.so'), buildElf([['VapourSynthPluginInit', true]]));
+    await fs.writeFile(path.join(plugins, 'bm3dcuda', 'libbm3dcuda.so'), buildElf([['VapourSynthPluginInit', true]]));
+    await fs.writeFile(path.join(plugins, 'cas.so'), buildElf([['VapourSynthPluginInit2', true]]));
+    await fs.writeFile(path.join(plugins, 'lib64', 'libncnn.so.1'), buildElf([['ncnn_create', true]]));
+  });
+
+  afterEach(async () => {
+    await fs.rm(plugins, { recursive: true, force: true });
+  });
+
+  const exists = (name: string) => fs.access(path.join(plugins, name)).then(() => true, () => false);
+
+  it('takes a removed plugin out of its folder manifest', async () => {
+    await fs.mkdir(path.join(plugins, 'bm3dcpu'));
+    await fs.writeFile(path.join(plugins, 'bm3dcpu', 'libbm3dcpu.so'), buildElf([['VapourSynthPluginInit', true]]));
+    await fs.writeFile(path.join(plugins, 'bm3dcpu', 'manifest.vs'), '[VapourSynth Manifest V1]\nlibbm3dcpu\n');
+    await applyPluginCompatibilityFixes('nvidia', plugins, 'linux');
+    expect(await fs.readFile(path.join(plugins, 'bm3dcpu', 'manifest.vs'), 'utf8')).toBe('[VapourSynth Manifest V1]\n');
+  });
+
+  it('keeps bridged API 3 targets in api3_compat', async () => {
+    await fs.mkdir(path.join(plugins, 'api3_compat', 'targets'), { recursive: true });
+    await fs.writeFile(path.join(plugins, 'api3_compat', 'targets', 'libnlm.so'), buildElf([['VapourSynthPluginInit', true]]));
+    await applyPluginCompatibilityFixes('nvidia', plugins, 'linux');
+    expect(await exists('api3_compat/targets/libnlm.so')).toBe(true);
+  });
+
+  it('removes API 3-only plugins on Linux and keeps API 4 plugins and plain libraries', async () => {
+    await applyPluginCompatibilityFixes('nvidia', plugins, 'linux');
+    expect(await exists('libwnnm.so')).toBe(false);
+    expect(await exists('bm3dcuda/libbm3dcuda.so')).toBe(false);
+    expect(await exists('cas.so')).toBe(true);
+    expect(await exists('lib64/libncnn.so.1')).toBe(true);
   });
 });

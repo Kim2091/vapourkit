@@ -3,7 +3,8 @@ import * as path from 'path';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
 import { IS_WINDOWS, PATHS } from './constants';
-import { inspectPeVapourSynthApiFile, syncApi3Bridge, syncExternalApi3Plugin } from './api3Bridge';
+import { API3_COMPAT_DIRNAME, dropFromManifest, inspectPeVapourSynthApiFile, syncApi3Bridge, syncExternalApi3Plugin } from './api3Bridge';
+import { inspectElfVapourSynthApiFile } from './elfPluginApi';
 import type { GpuVendor } from './gpuDetection';
 
 /**
@@ -184,6 +185,13 @@ export async function applyPluginCompatibilityFixes(
   await removeEntries(pluginsDir, CRASHING_PLUGIN_FILES, 'crashing plugin');
 
   if (platform === 'linux') {
+    // Bridge the API 3 plugins the Linux wheels still ship, then drop any the
+    // bridge could not take (all of them, without the bridge binaries).
+    const bridged = await syncApi3Bridge(pluginsDir, { platform, crashingFiles: CRASHING_PLUGIN_FILES });
+    if (bridged.wrapped.length > 0) {
+      logger.info(`Bridged ${bridged.wrapped.length} API 3 plugin(s): ${bridged.wrapped.join(', ')}`);
+    }
+    await removeLinuxApi3Plugins(pluginsDir);
     for (const name of LINUX_BUNDLED_ROCM_PLUGINS) {
       const dir = path.join(pluginsDir, name);
       if (!await fs.pathExists(dir)) continue;
@@ -240,6 +248,65 @@ export async function applyPluginCompatibilityFixes(
     }
     await syncApi3Bridge(pluginsDir, { platform, crashingFiles: CRASHING_PLUGIN_FILES });
   }
+}
+
+/**
+ * Every shared object under `dir`, recursively (`.so` and versioned `.so.N`),
+ * except inside api3_compat/, whose targets are API 3 on purpose.
+ */
+async function listSharedObjects(dir: string): Promise<string[]> {
+  const found: string[] = [];
+  let entries: fs.Dirent[];
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return found;
+  }
+  for (const entry of entries) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === API3_COMPAT_DIRNAME) continue;
+      found.push(...await listSharedObjects(full));
+    } else if (entry.isFile() && /\.so(\.|$)/.test(entry.name)) {
+      found.push(full);
+    }
+  }
+  return found;
+}
+
+/**
+ * Removes Linux plugins that only export VapourSynth API 3 and were left
+ * outside the bridge.
+ *
+ * Several PyPI wheels still ship API 3 Linux builds (vsjetpack's
+ * bm3dcpu/bm3dcuda/bilateralgpu dependencies, and wnnm/nlm-cuda). R80+
+ * refuses them; applyPluginCompatibilityFixes first wraps them with the API 3
+ * bridge, and this removes whatever is still loose: everything, when the
+ * bridge binaries were not built (a dev checkout that has not run
+ * scripts/buildApi3Bridge.ts). Left in place they print "uses API 3, which is
+ * no longer supported" on every vspipe start, and the error handlers read
+ * that line as the cause of whatever failed: every Linux processing or
+ * preview error was reported as "a VapourSynth newer than R82 is installed".
+ * pip restores the files on a reinstall, which is fine: this runs after every
+ * install.
+ */
+export async function removeLinuxApi3Plugins(pluginsDir: string = PATHS.PLUGINS): Promise<string[]> {
+  const removed: string[] = [];
+  for (const file of await listSharedObjects(pluginsDir)) {
+    if (await inspectElfVapourSynthApiFile(file) !== 'api3') continue;
+    try {
+      await fs.remove(file);
+      removed.push(path.relative(pluginsDir, file));
+      // Or the core reports "Failed to load ... No such file" on every start.
+      await dropFromManifest(path.dirname(file), pluginsDir, path.basename(file).replace(/\.so(\..*)?$/, ''));
+    } catch (error) {
+      logger.warn(`Failed to remove API 3 plugin ${file}:`, error);
+    }
+  }
+  if (removed.length > 0) {
+    logger.info(`Removed ${removed.length} API 3 plugin(s) VapourSynth R80+ cannot load on Linux: ${removed.join(', ')}`);
+  }
+  return removed;
 }
 
 /**

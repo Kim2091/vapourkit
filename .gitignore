@@ -15,6 +15,8 @@
 
 # Native plugin build output
 native/*/build/
+# Linux API 3 bridge, built by scripts/buildApi3Bridge.ts (the Windows DLLs are committed)
+include/plugins/api3_bridge/*.so
 
 # Python bytecode caches
 __pycache__/

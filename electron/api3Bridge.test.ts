@@ -15,6 +15,7 @@ vi.mock('./logger', () => ({
 }));
 
 import { inspectPeVapourSynthApi, syncApi3Bridge, syncExternalApi3Plugin } from './api3Bridge';
+import { buildElf } from './elfTestFixture';
 
 /** Builds a minimal valid PE32+ DLL buffer with the given export names. */
 function makeFakePeDll(exportNames: string[]): Buffer {
@@ -143,5 +144,74 @@ describe('syncApi3Bridge', () => {
       .toBe('../migx/vsmigx.dll\n');
     expect(await fs.readFile(path.join(pluginsDir, 'api3_compat', 'manifest.vs'), 'utf8'))
       .toBe('[VapourSynth Manifest V1]\nvsmigx\n');
+  });
+});
+
+describe('syncApi3Bridge on Linux', () => {
+  let root: string;
+  let pluginsDir: string;
+  let bridgeDir: string;
+  const api3 = () => buildElf([['VapourSynthPluginInit', true]]);
+  const api4 = () => buildElf([['VapourSynthPluginInit2', true]]);
+  const exists = (rel: string) => fs.access(path.join(pluginsDir, rel)).then(() => true, () => false);
+
+  beforeEach(async () => {
+    root = await fs.mkdtemp(path.join(os.tmpdir(), 'vk-bridge-linux-'));
+    pluginsDir = path.join(root, 'plugins');
+    bridgeDir = path.join(root, 'bridge_src');
+    await fs.mkdir(path.join(pluginsDir, 'bm3dcuda'), { recursive: true });
+    await fs.mkdir(path.join(pluginsDir, 'bm3dcpu'), { recursive: true });
+    await fs.mkdir(bridgeDir, { recursive: true });
+    await fs.writeFile(path.join(bridgeDir, 'vs_api3_bridge.so'), 'bridge-bin');
+    await fs.writeFile(path.join(bridgeDir, 'vs_api3_shim.so'), 'shim-bin');
+    // Root and subfolder API 3 plugins, as the Linux wheels lay them out
+    await fs.writeFile(path.join(pluginsDir, 'libwnnm.so'), api3());
+    await fs.writeFile(path.join(pluginsDir, 'bm3dcuda', 'libbm3dcuda.so'), api3());
+    // A manifest that loads only one of two builds of the same plugin
+    await fs.writeFile(path.join(pluginsDir, 'bm3dcpu', 'libbm3dcpu.so'), api3());
+    await fs.writeFile(path.join(pluginsDir, 'bm3dcpu', 'libbm3dcpu.zn4.so'), api3());
+    await fs.writeFile(path.join(pluginsDir, 'bm3dcpu', 'manifest.vs'), '[VapourSynth Manifest V1]\nlibbm3dcpu\n');
+    await fs.writeFile(path.join(pluginsDir, 'cas.so'), api4());
+  });
+
+  afterEach(async () => {
+    await fs.rm(root, { recursive: true, force: true });
+  });
+
+  it('wraps root and subfolder API 3 plugins with the .so bridge, only those the loader would load', async () => {
+    const res = await syncApi3Bridge(pluginsDir, { bridgeSourceDir: bridgeDir, platform: 'linux' });
+
+    expect(res.wrapped.sort()).toEqual(['libbm3dcpu.so', 'libbm3dcuda.so', 'libwnnm.so']);
+    expect(await fs.readFile(path.join(pluginsDir, 'api3_compat', 'manifest.vs'), 'utf8'))
+      .toBe('[VapourSynth Manifest V1]\nlibbm3dcpu\nlibbm3dcuda\nlibwnnm\n');
+    expect(await fs.readFile(path.join(pluginsDir, 'api3_compat', 'vs_api3_bridge.so'), 'utf8')).toBe('bridge-bin');
+    expect(await fs.readFile(path.join(pluginsDir, 'api3_compat', 'libbm3dcuda.so'), 'utf8')).toBe('shim-bin');
+    expect(await exists('api3_compat/targets/libbm3dcuda.so')).toBe(true);
+    expect(await exists('bm3dcuda/libbm3dcuda.so')).toBe(false);
+    // The build the manifest does not load is left to removeLinuxApi3Plugins
+    expect(await exists('bm3dcpu/libbm3dcpu.zn4.so')).toBe(true);
+    expect(await exists('cas.so')).toBe(true);
+  });
+
+  it('takes a moved plugin out of its folder manifest, so the core does not try to load it', async () => {
+    await syncApi3Bridge(pluginsDir, { bridgeSourceDir: bridgeDir, platform: 'linux' });
+    expect(await fs.readFile(path.join(pluginsDir, 'bm3dcpu', 'manifest.vs'), 'utf8')).toBe('[VapourSynth Manifest V1]\n');
+  });
+
+  it('unwraps a bridged plugin once a native API 4 build of it arrives', async () => {
+    await syncApi3Bridge(pluginsDir, { bridgeSourceDir: bridgeDir, platform: 'linux' });
+    await fs.writeFile(path.join(pluginsDir, 'bm3dcuda', 'libbm3dcuda.so'), api4());
+    const res = await syncApi3Bridge(pluginsDir, { bridgeSourceDir: bridgeDir, platform: 'linux' });
+
+    expect(res.removedStale).toContain('libbm3dcuda.so');
+    expect(await exists('api3_compat/targets/libbm3dcuda.so')).toBe(false);
+    expect(await exists('api3_compat/libbm3dcuda.so')).toBe(false);
+  });
+
+  it('does nothing without the Linux bridge binaries', async () => {
+    await fs.rm(path.join(bridgeDir, 'vs_api3_bridge.so'));
+    const res = await syncApi3Bridge(pluginsDir, { bridgeSourceDir: bridgeDir, platform: 'linux' });
+    expect(res.wrapped).toEqual([]);
+    expect(await exists('libwnnm.so')).toBe(true);
   });
 });

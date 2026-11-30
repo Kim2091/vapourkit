@@ -53,7 +53,15 @@ jobs:
           node-version: 20
           cache: npm
       - run: npm ci
+      - name: Install the API 3 bridge build tools
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends meson ninja-build g++
       - run: npm run build:linux
+      - name: Check the AppImage carries the Linux API 3 bridge
+        shell: bash
+        run: |
+          for lib in vs_api3_bridge.so vs_api3_shim.so; do
+            test -s "release/linux-unpacked/resources/app.asar.unpacked/include/plugins/api3_bridge/$lib"
+          done
       - name: Smoke-test the packaged AppImage
         shell: bash
         run: |

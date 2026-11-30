@@ -3,6 +3,7 @@ import * as fs from 'fs-extra';
 import { app } from 'electron';
 import { fixAsarPath } from './utils';
 import { logger } from './logger';
+import { inspectElfVapourSynthApiFile } from './elfPluginApi';
 
 export type PeVapourSynthApi = 'api4' | 'api3' | 'other';
 
@@ -119,6 +120,92 @@ export const API3_TARGETS_DIRNAME = 'targets';
 export const API3_TARGET_EXT = '.api3target';
 export const BRIDGE_DLL_NAME = 'vs_api3_bridge.dll';
 export const SHIM_DLL_NAME = 'vs_api3_shim.dll';
+// Built by scripts/buildApi3Bridge.ts; absent from a checkout that has not run it.
+export const BRIDGE_SO_NAME = 'vs_api3_bridge.so';
+export const SHIM_SO_NAME = 'vs_api3_shim.so';
+
+/** What differs between the Windows and Linux bridge layouts. */
+interface BridgeLayout {
+  ext: string;
+  bridgeName: string;
+  shimName: string;
+  inspect: (file: string) => Promise<'api4' | 'api3' | 'other'>;
+  /** Name comparison: NTFS is case-insensitive, Linux file systems are not. */
+  key: (name: string) => string;
+  /**
+   * Windows only bridges plugins in the plugins root, where the bundled
+   * archives put them. Linux wheels put theirs in subfolders (bm3dcuda/,
+   * bilateralgpu/), so those are scanned too.
+   */
+  scanSubfolders: boolean;
+}
+
+function bridgeLayout(platform: NodeJS.Platform): BridgeLayout | null {
+  if (platform === 'win32') {
+    return {
+      ext: '.dll', bridgeName: BRIDGE_DLL_NAME, shimName: SHIM_DLL_NAME,
+      inspect: inspectPeVapourSynthApiFile, key: name => name.toLowerCase(), scanSubfolders: false,
+    };
+  }
+  if (platform === 'linux') {
+    return {
+      ext: '.so', bridgeName: BRIDGE_SO_NAME, shimName: SHIM_SO_NAME,
+      inspect: inspectElfVapourSynthApiFile, key: name => name, scanSubfolders: true,
+    };
+  }
+  return null;
+}
+
+/** The library stems a manifest.vs lists, or null when the folder has none. */
+async function readManifestStems(dir: string): Promise<string[] | null> {
+  let content: string;
+  try {
+    content = await fs.readFile(path.join(dir, 'manifest.vs'), 'utf8');
+  } catch {
+    return null;
+  }
+  return content.split(/\r?\n/).slice(1).map(line => line.trim()).filter(Boolean);
+}
+
+/**
+ * Takes a moved plugin out of its subfolder's manifest.vs. A manifest naming a
+ * file that is gone makes the core print "Failed to load ... No such file" on
+ * every start. The plugins root's own manifest is left alone.
+ */
+export async function dropFromManifest(dir: string, pluginsDir: string, stem: string): Promise<void> {
+  if (path.resolve(dir) === path.resolve(pluginsDir)) return;
+  const stems = await readManifestStems(dir);
+  if (!stems || !stems.includes(stem)) return;
+  const kept = stems.filter(entry => entry !== stem);
+  await fs.writeFile(path.join(dir, 'manifest.vs'), ['[VapourSynth Manifest V1]', ...kept].join('\n') + '\n', 'utf8');
+}
+
+/**
+ * The plugin files VapourSynth's autoloader would load: every library in the
+ * plugins root, and on Linux in each subfolder too - only the ones its
+ * manifest.vs lists, when it has one. bm3dcpu/ carries libbm3dcpu.so and
+ * libbm3dcpu.zn4.so and lists only the first; wrapping both would register
+ * the namespace twice.
+ */
+async function listLoadablePlugins(pluginsDir: string, layout: BridgeLayout): Promise<string[]> {
+  const found: string[] = [];
+  const isLibrary = (name: string) => name.toLowerCase().endsWith(layout.ext);
+  for (const entry of await fs.readdir(pluginsDir, { withFileTypes: true })) {
+    const full = path.join(pluginsDir, entry.name);
+    if (entry.isFile() && isLibrary(entry.name)) {
+      found.push(full);
+    } else if (layout.scanSubfolders && entry.isDirectory() && entry.name !== API3_COMPAT_DIRNAME) {
+      const listed = await readManifestStems(full);
+      const names = listed
+        ? listed.map(stem => `${stem}${layout.ext}`)
+        : (await fs.readdir(full)).filter(isLibrary);
+      for (const name of names) {
+        if (await fs.pathExists(path.join(full, name))) found.push(path.join(full, name));
+      }
+    }
+  }
+  return found;
+}
 
 export function defaultBridgeSourceDir(): string {
   try {
@@ -155,9 +242,11 @@ async function writeManifest(compatDir: string, shimStems: string[]): Promise<vo
 }
 
 /**
- * Keeps VapourSynth R80+ compatible with legacy Windows API 3 plugins by moving
- * root API 3 DLLs into `api3_compat/targets/` and placing a tiny API 4 shim
- * (`vs_api3_shim.dll`) + `manifest.vs` in `api3_compat/`.
+ * Keeps VapourSynth R80+ compatible with legacy API 3 plugins by moving API 3
+ * plugins into `api3_compat/targets/` and placing a tiny API 4 shim
+ * (`vs_api3_shim.dll` / `.so`) + `manifest.vs` in `api3_compat/`. Windows
+ * bridges plugins in the plugins root; Linux also those in subfolders, which
+ * is where its wheels put them.
  *
  * Also reconciles external `.api3target` references (such as Windows MIGraphX)
  * and deletes stale bridged copies whenever a native API 4 replacement arrives.
@@ -167,35 +256,34 @@ export async function syncApi3Bridge(
   options: SyncApi3BridgeOptions = {},
 ): Promise<SyncApi3BridgeResult> {
   const platform = options.platform ?? process.platform;
-  if (platform !== 'win32' || !await fs.pathExists(pluginsDir)) {
+  const layout = bridgeLayout(platform);
+  if (!layout || !await fs.pathExists(pluginsDir)) {
     return { wrapped: [], removedStale: [] };
   }
 
   const bridgeSourceDir = options.bridgeSourceDir ?? defaultBridgeSourceDir();
-  const srcBridge = path.join(bridgeSourceDir, BRIDGE_DLL_NAME);
-  const srcShim = path.join(bridgeSourceDir, SHIM_DLL_NAME);
+  const srcBridge = path.join(bridgeSourceDir, layout.bridgeName);
+  const srcShim = path.join(bridgeSourceDir, layout.shimName);
   if (!await fs.pathExists(srcBridge) || !await fs.pathExists(srcShim)) {
     return { wrapped: [], removedStale: [] };
   }
 
   const compatDir = path.join(pluginsDir, API3_COMPAT_DIRNAME);
   const targetsDir = path.join(compatDir, API3_TARGETS_DIRNAME);
-  const crashingLower = new Set((options.crashingFiles ?? []).map(f => f.toLowerCase()));
-  const rootApi4Lower = new Set<string>();
+  const crashing = new Set((options.crashingFiles ?? []).map(layout.key));
+  const api4Names = new Set<string>();
   const pendingMoves: string[] = [];
   const removedStale: string[] = [];
 
-  const rootEntries = await fs.readdir(pluginsDir, { withFileTypes: true });
-  for (const entry of rootEntries) {
-    if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.dll')) continue;
-    if (crashingLower.has(entry.name.toLowerCase())) continue;
+  for (const fullPath of await listLoadablePlugins(pluginsDir, layout)) {
+    const name = path.basename(fullPath);
+    if (crashing.has(layout.key(name))) continue;
 
-    const fullPath = path.join(pluginsDir, entry.name);
-    const kind = await inspectPeVapourSynthApiFile(fullPath);
+    const kind = await layout.inspect(fullPath);
     if (kind === 'api4') {
-      rootApi4Lower.add(entry.name.toLowerCase());
+      api4Names.add(layout.key(name));
     } else if (kind === 'api3') {
-      pendingMoves.push(entry.name);
+      pendingMoves.push(fullPath);
     }
   }
 
@@ -206,11 +294,12 @@ export async function syncApi3Bridge(
 
   if (pendingMoves.length > 0) {
     await fs.ensureDir(targetsDir);
-    for (const dllName of pendingMoves) {
-      const src = path.join(pluginsDir, dllName);
-      const dest = path.join(targetsDir, dllName);
+    for (const src of pendingMoves) {
+      const fileName = path.basename(src);
+      const dest = path.join(targetsDir, fileName);
       await fs.move(src, dest, { overwrite: true });
-      logger.info(`Moved API 3 plugin ${dllName} into ${API3_COMPAT_DIRNAME}/${API3_TARGETS_DIRNAME}`);
+      logger.info(`Moved API 3 plugin ${path.relative(pluginsDir, src)} into ${API3_COMPAT_DIRNAME}/${API3_TARGETS_DIRNAME}`);
+      await dropFromManifest(path.dirname(src), pluginsDir, fileName.slice(0, -layout.ext.length));
     }
   }
 
@@ -220,12 +309,12 @@ export async function syncApi3Bridge(
   if (await fs.pathExists(targetsDir)) {
     const targetEntries = await fs.readdir(targetsDir, { withFileTypes: true });
     for (const entry of targetEntries) {
-      if (!entry.isFile() || !entry.name.toLowerCase().endsWith('.dll')) continue;
-      const stem = entry.name.slice(0, -4);
+      if (!entry.isFile() || !entry.name.toLowerCase().endsWith(layout.ext)) continue;
+      const stem = entry.name.slice(0, -layout.ext.length);
       const targetPath = path.join(targetsDir, entry.name);
       const shimPath = path.join(compatDir, entry.name);
 
-      if (rootApi4Lower.has(entry.name.toLowerCase()) || await inspectPeVapourSynthApiFile(targetPath) !== 'api3') {
+      if (api4Names.has(layout.key(entry.name)) || await layout.inspect(targetPath) !== 'api3') {
         await fs.remove(targetPath).catch(() => {});
         await fs.remove(shimPath).catch(() => {});
         removedStale.push(entry.name);
@@ -244,14 +333,14 @@ export async function syncApi3Bridge(
       if (!entry.isFile() || !entry.name.toLowerCase().endsWith(API3_TARGET_EXT)) continue;
       const stem = entry.name.slice(0, -API3_TARGET_EXT.length);
       const sidecarPath = path.join(compatDir, entry.name);
-      const shimPath = path.join(compatDir, `${stem}.dll`);
+      const shimPath = path.join(compatDir, `${stem}${layout.ext}`);
       const targetRel = (await fs.readFile(sidecarPath, 'utf8')).trim();
       const resolvedTarget = path.resolve(compatDir, targetRel);
 
-      if (!targetRel || await inspectPeVapourSynthApiFile(resolvedTarget) !== 'api3') {
+      if (!targetRel || await layout.inspect(resolvedTarget) !== 'api3') {
         await fs.remove(sidecarPath).catch(() => {});
         await fs.remove(shimPath).catch(() => {});
-        removedStale.push(`${stem}.dll`);
+        removedStale.push(`${stem}${layout.ext}`);
         continue;
       }
 
@@ -265,11 +354,11 @@ export async function syncApi3Bridge(
     return { wrapped: [], removedStale };
   }
 
-  await copyIfDifferent(srcBridge, path.join(compatDir, BRIDGE_DLL_NAME));
+  await copyIfDifferent(srcBridge, path.join(compatDir, layout.bridgeName));
   await writeManifest(compatDir, activeStems);
 
   return {
-    wrapped: activeStems.map(stem => `${stem}.dll`),
+    wrapped: activeStems.map(stem => `${stem}${layout.ext}`),
     removedStale,
   };
 }

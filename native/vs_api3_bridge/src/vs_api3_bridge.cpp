@@ -1059,6 +1059,12 @@ static void VS_CC v3ClearMap(VSMap *map) VS_NOEXCEPT {
 }
 
 static const vs3::VSVideoInfo *VS_CC v3GetVideoInfo(vs3::VSNodeRef *node) VS_NOEXCEPT {
+    // Some API 3 plugins ask for an optional clip's info before checking
+    // whether they got one: BilateralGPU calls getVideoInfo(ref) right after
+    // propGetNode("ref") returned NULL, and only then tests ref. API 4's
+    // getVideoInfo(NULL) does not check, and returns an address just past
+    // NULL, which crashed in toV3Format. Answer NULL for NULL instead.
+    if (!node) return nullptr;
     VSNode *n = reinterpret_cast<VSNode *>(node);
     const ::VSVideoInfo *v4 = api4()->getVideoInfo(n);
     if (!v4) return nullptr;
