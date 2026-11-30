@@ -30,10 +30,13 @@ export const tensorrtProvider: InferenceProvider = {
   },
 
   pipPackages(): string[] {
-    // TensorRT itself (tensorrt-cu13* from pypi.nvidia.com) installs as a
-    // dependency of the vs-mlrt TRT wheel.
+    // TensorRT native libs (tensorrt-cu13-libs) are pinned by vapoursynth-mlrt-trt.
+    // Naming tensorrt-cu13 alongside it keeps the Python bindings (imported by
+    // include/build_trt_engine.py, vs_undistort, and vs_colorfix[tensorrt]) in
+    // lockstep when pip upgrades vapoursynth-mlrt-trt across TensorRT releases.
     return [
       `vapoursynth-mlrt-trt==${VS_MLRT_VERSION}`,
+      'tensorrt-cu13',
       // ModelOpt prepares fp32 ONNX models for FP16/BF16 TensorRT builds, then
       // the bundled builder probes TensorRT and learns safe FP32 fallbacks (see
       // include/build_trt_engine.py). The onnx-side packages

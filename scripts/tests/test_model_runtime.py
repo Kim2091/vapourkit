@@ -376,4 +376,41 @@ class ModelRuntimeTests(unittest.TestCase):
             self.assertIn('onnxruntime', failure.exception.report['details'])
 
 
+    def test_validate_engine_aligns_dynamic_profile_shapes_to_spatial_multiple(self):
+        source = self.root / 'vsr.onnx'; model(source, channels=27)
+        Path(str(source) + '.contract.json').write_text(json.dumps({'spatialMultiple': 16, 'scale': 2}))
+        engine = self.root / 'vsr.engine'; engine.write_bytes(b'engine')
+        details = {
+            'inputs': [{'name': 'pixels', 'shape': [1, 27, -1, -1], 'dtype': 'float32',
+                        'profiles': [[[1, 27, 240, 240], [1, 27, 720, 1280], [1, 27, 1080, 1920]]]}],
+            'outputs': [{'name': 'output', 'shape': [1, 3, -1, -1], 'dtype': 'float32'}],
+        }
+        seen = []
+        class FakeFrame:
+            format = types.SimpleNamespace(num_planes=3)
+            def __init__(self, h, w): self._arr = np.zeros((h, w), dtype=np.float32)
+            def __getitem__(self, idx): return self._arr
+        class FakeClip:
+            def __init__(self, width, height): self.width, self.height = width, height
+            def get_frame(self, idx): return FakeFrame(self.height, self.width)
+        def blank_clip(width, height, **kw):
+            seen.append((height, width))
+            return FakeClip(width, height)
+        fake_vs = types.SimpleNamespace(
+            RGBS='RGBS', RGBH='RGBH',
+            core=types.SimpleNamespace(
+                std=types.SimpleNamespace(BlankClip=blank_clip),
+                resize=types.SimpleNamespace(Point=lambda c, format: c),
+            ),
+        )
+        with patch.dict(sys.modules, {'vapoursynth': fake_vs}), \
+             patch.object(runtime, 'engine_details', return_value=details), \
+             patch.object(runtime, 'runtime_identity', return_value={'gpu': 'test'}), \
+             patch.object(runtime, 'raw_model', side_effect=lambda clips, *a: FakeClip(clips[0].width, clips[0].height)), \
+             patch.object(runtime, 'reference_output', side_effect=lambda src, i, o, data: np.zeros((1, 3, data.shape[2], data.shape[3]), dtype=np.float32)):
+            manifest = runtime.validate_engine(engine, {'onnx': str(source), 'adapter': runtime.ADAPTER, 'fp16': False, 'bf16': False})
+        self.assertEqual(seen, [(240, 240), (720, 1280), (1072, 1920)])
+        self.assertEqual(manifest['validation']['accuracy']['status'], 'passed')
+
+
 if __name__ == '__main__': unittest.main()

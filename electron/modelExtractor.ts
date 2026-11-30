@@ -38,16 +38,17 @@ export class ModelExtractor {
       return false;
     }
 
-    // Get list of bundled ONNX models
+    // Get list of bundled ONNX models and any .onnx.contract.json sidecars
     const bundledFiles = await fs.readdir(this.bundledModelsPath);
-    const bundledModels = bundledFiles.filter(f => f.endsWith('.onnx'));
+    const bundledAssets = bundledFiles.filter(f => f.endsWith('.onnx') || f.endsWith('.onnx.contract.json'));
+    const bundledModels = bundledAssets.filter(f => f.endsWith('.onnx'));
     logger.model(`Found ${bundledModels.length} bundled ONNX model(s): ${bundledModels.join(', ')}`);
 
-    // Check if all ONNX models exist in AppData
-    for (const model of bundledModels) {
-      const targetPath = path.join(PATHS.MODELS, model);
+    // Check if all ONNX models and contract sidecars exist in AppData
+    for (const asset of bundledAssets) {
+      const targetPath = path.join(PATHS.MODELS, asset);
       if (!await fs.pathExists(targetPath)) {
-        logger.model(`ONNX model ${model} not found in AppData, extraction needed`);
+        logger.model(`Bundled model asset ${asset} not found in AppData, extraction needed`);
         return true;
       }
     }
@@ -75,9 +76,9 @@ export class ModelExtractor {
 
       progressCallback?.('Checking bundled ONNX models...', 0);
 
-      // Get list of ONNX model files
+      // Get list of ONNX model files and any .onnx.contract.json sidecars
       const files = await fs.readdir(this.bundledModelsPath);
-      const modelFiles = files.filter(f => f.endsWith('.onnx'));
+      const modelFiles = files.filter(f => f.endsWith('.onnx') || f.endsWith('.onnx.contract.json'));
 
       if (modelFiles.length === 0) {
         logger.warn('No ONNX model files found in bundled models directory');

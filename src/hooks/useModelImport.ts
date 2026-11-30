@@ -42,7 +42,7 @@ export const generateTrtexecCommand = (modelType: 'vsr' | 'image', useFp32: bool
     return `--shapes=${inputName}:1x${channels}x720x1280 --saveEngine=OUTPUT_PATH --builderOptimizationLevel=3${precisionFlags ? ' ' + precisionFlags : ''}`;
   } else {
     // Dynamic shape mode
-    return `--minShapes=${inputName}:1x${channels}x240x240 --optShapes=${inputName}:1x${channels}x720x1280 --maxShapes=${inputName}:1x${channels}x1080x1920 --saveEngine=OUTPUT_PATH --builderOptimizationLevel=3${precisionFlags ? ' ' + precisionFlags : ''}`;
+    return `--minShapes=${inputName}:1x${channels}x240x240 --optShapes=${inputName}:1x${channels}x720x1280 --maxShapes=${inputName}:1x${channels}x1088x1920 --saveEngine=OUTPUT_PATH --builderOptimizationLevel=3${precisionFlags ? ' ' + precisionFlags : ''}`;
   }
 };
 
@@ -52,7 +52,7 @@ const DEFAULT_IMPORT_FORM: ImportForm = {
   inputName: 'input',
   minShapes: 'input:1x3x240x240',
   optShapes: 'input:1x3x480x640',
-  maxShapes: 'input:1x3x1080x1920',
+  maxShapes: 'input:1x3x1088x1920',
   useFp32: false,
   useBf16: false,
   modelType: 'image',
@@ -213,7 +213,7 @@ export const useModelImport = (
             customTrtexecParams: newCommand,
             minShapes: `${extractedInputName}:1x${channels}x240x240`,
             optShapes,
-            maxShapes: `${extractedInputName}:1x${channels}x1080x1920`,
+            maxShapes: `${extractedInputName}:1x${channels}x1088x1920`,
             detectionFailed,
           };
 
@@ -266,7 +266,7 @@ export const useModelImport = (
         optShapes: useStatic 
           ? `${inputName}:1x${channels}x480x640` 
           : `${inputName}:1x${channels}x720x1280`,
-        maxShapes: `${inputName}:1x${channels}x1080x1920`,
+        maxShapes: `${inputName}:1x${channels}x1088x1920`,
       };
     });
   }, []);
@@ -301,7 +301,7 @@ export const useModelImport = (
         optShapes: prev.useStaticShape
           ? `${inputName}:1x${channels}x480x640`
           : `${inputName}:1x${channels}x720x1280`,
-        maxShapes: `${inputName}:1x${channels}x1080x1920`,
+        maxShapes: `${inputName}:1x${channels}x1088x1920`,
       };
     });
   }, []);
@@ -434,7 +434,7 @@ export const useModelImport = (
       // Dynamic model: use default dynamic shape range
       minShapes = `${inputName}:1x${channels}x240x240`;
       optShapes = `${inputName}:1x${channels}x720x1280`;
-      maxShapes = `${inputName}:1x${channels}x1080x1920`;
+      maxShapes = `${inputName}:1x${channels}x1088x1920`;
     }
     
     // Show auto-build modal with model info

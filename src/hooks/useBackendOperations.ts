@@ -115,7 +115,7 @@ export function useBackendOperations({
     const optShapes = useStaticShape && detectedShape
       ? `${inputName}:${detectedShape.join('x')}`
       : `${inputName}:1x${channels}x720x1280`;
-    const maxShapes = `${inputName}:1x${channels}x1080x1920`;
+    const maxShapes = `${inputName}:1x${channels}x1088x1920`;
 
     // Generate the trtexec-style build command with proper parameters
     let customTrtexecParams = generateTrtexecCommand(modelType, useFp32, useStaticShape, inputName, useBf16, temporalFrames);

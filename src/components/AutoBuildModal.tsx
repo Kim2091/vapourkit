@@ -98,7 +98,7 @@ export const AutoBuildModal = memo<AutoBuildModalProps>(({
               </div>
               <div className="h-8 flex items-center justify-between gap-3 px-4 border-b border-ink-900">
                 <span className="text-[11.5px] text-ink-400">Maximum:</span>
-                <span className="text-[12px] font-mono tabular-nums text-ink-200 font-medium">1080x1920</span>
+                <span className="text-[12px] font-mono tabular-nums text-ink-200 font-medium">1088x1920</span>
               </div>
             </>
           )}

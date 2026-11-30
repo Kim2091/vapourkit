@@ -76,9 +76,12 @@ describe('getBackendPipPackages', () => {
   });
 
   it('includes the mlrt-trt pin only on Windows NVIDIA', () => {
-    expect(getBackendPipPackages('nvidia', 'win32').some(spec => spec.startsWith('vapoursynth-mlrt-trt=='))).toBe(true);
+    const nvidia = getBackendPipPackages('nvidia', 'win32');
+    expect(nvidia.some(spec => spec.startsWith('vapoursynth-mlrt-trt=='))).toBe(true);
+    expect(nvidia).toContain('tensorrt-cu13');
     for (const vendor of NON_NVIDIA) {
       expect(getBackendPipPackages(vendor, 'win32').some(spec => spec.startsWith('vapoursynth-mlrt-trt'))).toBe(false);
+      expect(getBackendPipPackages(vendor, 'win32')).not.toContain('tensorrt-cu13');
     }
   });
 

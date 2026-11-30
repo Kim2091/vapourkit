@@ -323,7 +323,19 @@ def validate_engine(engine_path, opts):
     contract = graph_contract(opts['onnx'])
     if len(details['inputs']) != 1 or len(details['outputs']) != 1: raise RuntimeError('Built engine needs a dedicated multi-tensor adapter.')
     binding = details['inputs'][0]
-    shapes = binding['profiles'][0] if binding.get('profiles') else [binding['shape']]
+    multiple = contract.get('spatialMultiple', 1)
+    if binding.get('profiles'):
+        low, opt, high = binding['profiles'][0]
+        def align_dim(val, lo, hi):
+            if multiple <= 1 or val % multiple == 0: return val
+            down = val - (val % multiple)
+            if down >= lo: return down
+            up = val + ((-val) % multiple)
+            if up <= hi: return up
+            return val
+        shapes = [[s[0], s[1], align_dim(s[2], low[2], high[2]), align_dim(s[3], low[3], high[3])] for s in (low, opt, high)]
+    else:
+        shapes = [binding['shape']]
     # Test profile endpoints as well as optimum, exposing invalid shape tactics.
     results = []
     accuracy = {'status': 'not-compared', 'samples': [], 'scope': 'first-profile-shape'}
