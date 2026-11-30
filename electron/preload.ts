@@ -2,11 +2,16 @@
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { ipcContract, type ContractApi } from './ipc/contract';
 
-// The methods ipc/contract.ts declares, one invoke each. (This file is
-// bundled - scripts/bundlePreload.mjs - since a sandboxed preload cannot
-// require the app's own modules.)
+// The methods ipc/contract.ts declares, one invoke (or sendSync) each. (This
+// file is bundled - scripts/bundlePreload.mjs - since a sandboxed preload
+// cannot require the app's own modules.)
 const contractApi = Object.fromEntries(
-  Object.entries(ipcContract).map(([method, { channel }]) => [method, (...args: unknown[]) => ipcRenderer.invoke(channel, ...args)]),
+  Object.entries(ipcContract).map(([method, entry]) => [
+    method,
+    'sync' in entry && entry.sync
+      ? (...args: unknown[]) => ipcRenderer.sendSync(entry.channel, ...args)
+      : (...args: unknown[]) => ipcRenderer.invoke(entry.channel, ...args),
+  ]),
 ) as ContractApi;
 
 contextBridge.exposeInMainWorld('electronAPI', {
@@ -191,13 +196,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Backend operations
   reloadBackend: () => ipcRenderer.invoke('reload-backend'),
   
-  // Filter template operations
-  getFilterTemplates: () => ipcRenderer.invoke('get-filter-templates'),
-  saveFilterTemplate: (template: any) => ipcRenderer.invoke('save-filter-template', template),
-  deleteFilterTemplate: (name: string) => ipcRenderer.invoke('delete-filter-template', name),
-  readTemplateFile: (filePath: string) => ipcRenderer.invoke('read-template-file', filePath),
-  importTemplateFile: (filePath: string) => ipcRenderer.invoke('import-template-file', filePath),
-  
   // File operations
   fileExists: (filePath: string) => ipcRenderer.invoke('file-exists', filePath),
   
@@ -227,12 +225,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('update-download-progress', listener);
     return () => { ipcRenderer.removeListener('update-download-progress', listener); };
   },
-  
-  // Queue operations
-  getQueue: () => ipcRenderer.invoke('get-queue'),
-  saveQueue: (queue: any[]) => ipcRenderer.invoke('save-queue', queue),
-  saveQueueSync: (queue: any[]) => ipcRenderer.sendSync('save-queue-sync', queue),
-  clearQueue: () => ipcRenderer.invoke('clear-queue'),
   
   // vs-mlrt version management
   checkVsMlrtVersion: () => ipcRenderer.invoke('check-vsmlrt-version'),

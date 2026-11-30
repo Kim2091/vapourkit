@@ -55,6 +55,14 @@ describe('queue file', () => {
     expect(await fs.readJson(queueFile)).toEqual([{ id: 'closing' }]);
   });
 
+  it('answers a malformed save on close instead of leaving the window blocked', async () => {
+    await invoke('get-queue');
+    const answer = (saveSync as (queue: unknown) => { success: boolean; error?: string })('not a queue');
+    expect(answer.success).toBe(false);
+    expect(answer.error).toMatch(/Invalid arguments for 'save-queue-sync'/);
+    await expect(invoke('save-queue', [1, 2])).rejects.toThrow(/Invalid arguments for 'save-queue'/);
+  });
+
   it('clears to an empty queue that a late save cannot undo', async () => {
     await invoke('get-queue');
     const late = invoke('save-queue', [{ id: 'old', pad: 'x'.repeat(100000) }]);

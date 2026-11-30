@@ -31,6 +31,8 @@ type Args = z.ZodTuple<readonly z.ZodTypeAny[], null>;
 export interface IpcDef<A extends Args = Args, R = unknown> {
   channel: string;
   args: A;
+  /** Answered with sendSync and event.returnValue instead of invoke. */
+  sync?: true;
   /** Phantom: carries the result type, never set. */
   readonly result?: R;
 }
@@ -38,6 +40,17 @@ export interface IpcDef<A extends Args = Args, R = unknown> {
 /** An entry: `def('channel', z.tuple([...]))<Result>()`. */
 function def<A extends Args>(channel: string, args: A) {
   return <R>(): IpcDef<A, R> => ({ channel, args });
+}
+
+/** What a synchronous entry answers; a failure is a value, as nothing can reject. */
+export type SyncResult = { success: true } | { success: false; error: string };
+
+/**
+ * A synchronous entry, for the one moment an invoke is too late: while the
+ * window unloads, an async reply may never arrive.
+ */
+function defSync<A extends Args>(channel: string, args: A) {
+  return <R extends SyncResult>(): IpcDef<A, R> & { sync: true } => ({ channel, args, sync: true });
 }
 
 const none = z.tuple([]);
@@ -69,6 +82,18 @@ const discordActivity = z.object({
   /** Unix timestamp in seconds. */
   startTimestamp: z.number().optional(),
 });
+
+/**
+ * Records main stores as they come and hands back unread (the queue, filter
+ * templates). Main checks they are objects; their fields are the renderer's
+ * business, so the renderer declares their types (see RendererTypedMethod).
+ */
+const record = z.looseObject({});
+/** What main hands back: any object; the renderer restates the type. */
+type StoredRecord = object;
+
+/** A filter template: main validates the rest (filterValidation.ts). */
+const filterTemplate = z.looseObject({ name: z.string().min(1), code: z.string() });
 
 export const ipcContract = {
   // In-app updates (updateHandlers.ts)
@@ -142,6 +167,18 @@ export const ipcContract = {
   removeAvsPlugin: def('avs-plugins-remove', z.tuple([z.string().min(1).max(260)]))<{ message: string }>(),
   openAvsPluginsFolder: def('avs-plugins-open-folder', none)<string>(),
 
+  // The saved queue (queueHandlers.ts)
+  getQueue: def('get-queue', none)<StoredRecord[]>(),
+  saveQueue: def('save-queue', z.tuple([z.array(record)]))<{ success: boolean; error?: string }>(),
+  saveQueueSync: defSync('save-queue-sync', z.tuple([z.array(record)]))<SyncResult>(),
+  clearQueue: def('clear-queue', none)<{ success: boolean; error?: string }>(),
+
+  // Filter templates (templateHandlers.ts)
+  getFilterTemplates: def('get-filter-templates', none)<StoredRecord[]>(),
+  saveFilterTemplate: def('save-filter-template', z.tuple([filterTemplate]))<{ success: boolean; error?: string }>(),
+  deleteFilterTemplate: def('delete-filter-template', z.tuple([z.string().min(1)]))<{ success: boolean; error?: string }>(),
+  importTemplateFile: def('import-template-file', z.tuple([z.string().min(1)]))<{ success: boolean; template?: StoredRecord; error?: string; warnings?: string[] }>(),
+
   // The model catalog (modelCatalogHandlers.ts)
   listCatalogModels: def('model-catalog-list', none)<ComponentSnapshot>(),
   installCatalogModel: def('model-catalog-install', z.tuple([z.object({
@@ -161,5 +198,14 @@ export type ContractResult<K extends ContractMethod> = IpcContract[K] extends Ip
 
 /** The window.electronAPI methods the contract declares. */
 export type ContractApi = {
-  [K in ContractMethod]: (...args: ContractArgs<K>) => Promise<ContractResult<K>>;
+  [K in ContractMethod]: (...args: ContractArgs<K>) => IpcContract[K] extends { sync: true } ? ContractResult<K> : Promise<ContractResult<K>>;
 };
+
+/**
+ * Methods whose payloads are records the renderer owns (StoredRecord above).
+ * The channel and the checks in main still come from the table; the
+ * renderer's ElectronAPI restates only their types, with its own interfaces.
+ */
+export type RendererTypedMethod =
+  | 'getQueue' | 'saveQueue' | 'saveQueueSync'
+  | 'getFilterTemplates' | 'saveFilterTemplate' | 'importTemplateFile';

@@ -1,15 +1,15 @@
 import { validateFilterTemplate, variablesWithParameters } from './filterValidation';
-import { ipcMain } from 'electron';
 import * as fs from 'fs-extra';
 import * as TOML from '@iarna/toml';
 import { logger } from './logger';
 import { TemplateManager, FilterTemplate } from './templateManager';
+import { handleContract } from './ipc/handle';
 
 /**
  * Registers all filter template-related IPC handlers
  */
 export function registerTemplateHandlers(templateManager: TemplateManager) {
-  ipcMain.handle('get-filter-templates', async () => {
+  handleContract('getFilterTemplates', async () => {
     logger.info('Getting filter templates');
     try {
       const templates = await templateManager.loadTemplates();
@@ -21,10 +21,11 @@ export function registerTemplateHandlers(templateManager: TemplateManager) {
     }
   });
 
-  ipcMain.handle('save-filter-template', async (event, template: FilterTemplate) => {
+  handleContract('saveFilterTemplate', async ([template]) => {
     logger.info(`Saving filter template: ${template.name}`);
     try {
-      await templateManager.saveTemplate(template);
+      // The contract checks the name and code; saveTemplate validates the rest.
+      await templateManager.saveTemplate(template as FilterTemplate);
       return { success: true };
     } catch (error) {
       const errorMsg = error instanceof Error ? error.message : 'Unknown error';
@@ -33,7 +34,7 @@ export function registerTemplateHandlers(templateManager: TemplateManager) {
     }
   });
 
-  ipcMain.handle('delete-filter-template', async (event, name: string) => {
+  handleContract('deleteFilterTemplate', async ([name]) => {
     logger.info(`Deleting filter template: ${name}`);
     try {
       await templateManager.deleteTemplate(name);
@@ -45,19 +46,7 @@ export function registerTemplateHandlers(templateManager: TemplateManager) {
     }
   });
 
-  ipcMain.handle('read-template-file', async (event, filePath: string) => {
-    logger.info(`Reading template file: ${filePath}`);
-    try {
-      const content = await fs.readFile(filePath, 'utf-8');
-      return { success: true, content };
-    } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : 'Unknown error';
-      logger.error('Error reading template file:', errorMsg);
-      return { success: false, error: errorMsg };
-    }
-  });
-
-  ipcMain.handle('import-template-file', async (event, filePath: string) => {
+  handleContract('importTemplateFile', async ([filePath]) => {
     logger.info(`Importing template file: ${filePath}`);
     try {
       const stats = await fs.stat(filePath);

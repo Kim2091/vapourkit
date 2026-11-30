@@ -3,8 +3,6 @@
   "dependencyHandlers.ts": 12,
   "modelHandlers.ts": 13,
   "previewHandlers.ts": 11,
-  "queueHandlers.ts": 4,
-  "templateHandlers.ts": 5,
   "upscaleHandlers.ts": 6,
   "videoInfoHandlers.ts": 2,
   "workflowHandlers.ts": 2

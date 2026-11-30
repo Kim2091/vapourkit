@@ -9,7 +9,7 @@ import type {
   TrackAudioCodec,
 } from '../electron/encodingSettings';
 import type { ContainerTrack, ExternalTrackProbed } from '../electron/mediaTracks';
-import type { ContractApi } from '../electron/ipc/contract';
+import type { ContractApi, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
 
 export type {
   AudioTrackRule,
@@ -74,7 +74,18 @@ export interface RocmSettingResult {
  * window.electronAPI. Methods declared in electron/ipc/contract.ts come from
  * ContractApi; the rest are still written out here and in preload.ts.
  */
-export interface ElectronAPI extends ContractApi {
+export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
+  // Contract methods whose payloads the renderer types (RendererTypedMethod):
+  // the queue and filter templates are this side's records, which main only
+  // checks are objects and stores.
+  getQueue: () => Promise<QueueItem[]>;
+  saveQueue: (queue: QueueItem[]) => Promise<{ success: boolean; error?: string }>;
+  /** Blocks until written: for saving while the window closes. */
+  saveQueueSync: (queue: QueueItem[]) => SyncResult;
+  getFilterTemplates: () => Promise<FilterTemplate[]>;
+  saveFilterTemplate: (template: FilterTemplate) => Promise<{ success: boolean; error?: string }>;
+  importTemplateFile: (filePath: string) => Promise<{ success: boolean; template?: FilterTemplate; error?: string; warnings?: string[] }>;
+
   checkEncodingSupport: (request: { encoder: import('../electron/encodingSupportTypes').NvencEncoder; pixelFormat: string }) => Promise<import('../electron/encodingSupportTypes').EncodingSupport>;
   getPipelineSettings: () => Promise<import('../electron/pipelineSettings').PipelineSettings>;
   setPipelineSettings: (settings: import('../electron/pipelineSettings').PipelineSettings) => Promise<void>;
@@ -264,12 +275,6 @@ export interface ElectronAPI extends ContractApi {
   // Backend operations
   reloadBackend: () => Promise<{ success: boolean; error?: string }>;
   
-  // Filter template operations
-  getFilterTemplates: () => Promise<FilterTemplate[]>;
-  saveFilterTemplate: (template: FilterTemplate) => Promise<{ success: boolean; error?: string }>;
-  deleteFilterTemplate: (name: string) => Promise<{ success: boolean; error?: string }>;
-  readTemplateFile: (filePath: string) => Promise<{ success: boolean; content?: string; error?: string }>;
-  importTemplateFile: (filePath: string) => Promise<{ success: boolean; template?: FilterTemplate; error?: string; warnings?: string[] }>;
   
   // Model category operations
   getModelCategories: () => Promise<string[]>;
@@ -298,12 +303,6 @@ export interface ElectronAPI extends ContractApi {
   // Update operations (the rest are in the contract, electron/ipc/contract.ts)
   onUpdateDownloadProgress: (callback: (progress: UpdateDownloadProgress) => void) => () => void;
   
-  // Queue operations
-  getQueue: () => Promise<QueueItem[]>;
-  saveQueue: (queue: QueueItem[]) => Promise<{ success: boolean; error?: string }>;
-  /** Blocks until written: for saving while the window closes. */
-  saveQueueSync: (queue: QueueItem[]) => { success: boolean; error?: string };
-  clearQueue: () => Promise<{ success: boolean; error?: string }>;
   
   // vs-mlrt version management
   checkVsMlrtVersion: () => Promise<VsMlrtVersionInfo>;

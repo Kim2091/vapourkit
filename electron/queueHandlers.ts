@@ -1,8 +1,9 @@
-import { ipcMain } from 'electron';
 import * as path from 'path';
 import { logger } from './logger';
 import { PATHS } from './constants';
 import { JsonFileWriter, readJsonOrSetAside } from './jsonFile';
+import { handleContract, handleContractSync } from './ipc/handle';
+import type { ContractResult } from './ipc/contract';
 
 const QUEUE_FILE = 'queue.json';
 
@@ -22,7 +23,7 @@ const queueWriter = new JsonFileWriter(getQueueFilePath);
  */
 export function registerQueueHandlers() {
   // Get queue from disk
-  ipcMain.handle('get-queue', async () => {
+  handleContract('getQueue', async () => {
     logger.info('Loading queue from disk');
     const queuePath = getQueueFilePath();
     const read = await readJsonOrSetAside<unknown>(queuePath);
@@ -31,7 +32,7 @@ export function registerQueueHandlers() {
         if (Array.isArray(read.value)) {
           queueWriter.unblock();
           logger.info(`Loaded ${read.value.length} queue items`);
-          return read.value;
+          return read.value as ContractResult<'getQueue'>;
         }
         // Valid JSON but not a queue: keep it rather than save [] over it.
         queueWriter.block('the queue file holds something other than a queue');
@@ -61,7 +62,7 @@ export function registerQueueHandlers() {
   });
 
   // Save queue to disk
-  ipcMain.handle('save-queue', async (event, queue: any[]) => {
+  handleContract('saveQueue', async ([queue]) => {
     logger.info(`Saving queue with ${queue.length} items`);
     try {
       await queueWriter.write(queue);
@@ -78,20 +79,15 @@ export function registerQueueHandlers() {
   // delay, and an async save started while it unloads may never land, so the
   // last edits before quitting were lost. Synchronous, so it is done when the
   // window is allowed to close.
-  ipcMain.on('save-queue-sync', (event, queue: any[]) => {
-    try {
-      queueWriter.writeSync(queue);
-      logger.info(`Saved queue with ${queue.length} items on close`);
-      event.returnValue = { success: true };
-    } catch (error) {
-      logger.error('Error saving queue on close:', error);
-      event.returnValue = { success: false, error: error instanceof Error ? error.message : String(error) };
-    }
+  handleContractSync('saveQueueSync', ([queue]) => {
+    queueWriter.writeSync(queue);
+    logger.info(`Saved queue with ${queue.length} items on close`);
+    return { success: true as const };
   });
 
   // Clear queue. Written empty rather than deleted: a save still in flight
   // would otherwise put the old queue back after the delete.
-  ipcMain.handle('clear-queue', async () => {
+  handleContract('clearQueue', async () => {
     logger.info('Clearing queue');
     try {
       await queueWriter.write([]);
