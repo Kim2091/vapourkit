@@ -310,7 +310,8 @@ export class VapourSynthScriptGenerator {
     const systemRoot = getSystemRoot();
     return {
       SystemRoot: systemRoot,
-      COMSPEC: path.join(systemRoot, 'System32', 'cmd.exe'),
+      // A Windows path whatever the host: path.join gave C:\\Windows/System32 off Windows.
+      COMSPEC: path.win32.join(systemRoot, 'System32', 'cmd.exe'),
       ...gpu,
     };
   }
