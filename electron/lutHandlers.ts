@@ -6,7 +6,8 @@
 // row needs three values" is only useful if the renderer can put that in
 // front of someone — so the text crosses the boundary, not a parsed table.
 
-import { ipcMain, dialog } from 'electron';
+import { dialog } from 'electron';
+import { handleContract } from './ipc/handle';
 import * as fs from 'fs-extra';
 import * as path from 'path';
 import { PATHS } from './constants';
@@ -23,7 +24,7 @@ const FILTERS = [
 ];
 
 export function registerLutHandlers() {
-  ipcMain.handle('select-lut-file', async (_event, mode: 'open' | 'save', defaultName?: string) => {
+  handleContract('selectLutFile', async ([mode, defaultName]) => {
     try {
       if (mode === 'open') {
         const result = await dialog.showOpenDialog({
@@ -38,14 +39,14 @@ export function registerLutHandlers() {
         filters: FILTERS,
         defaultPath: defaultName || 'Grade.cube',
       });
-      return result.canceled ? null : result.filePath;
+      return result.canceled || !result.filePath ? null : result.filePath;
     } catch (error) {
       logger.error('Error selecting LUT file:', error);
       return null;
     }
   });
 
-  ipcMain.handle('write-lut-file', async (_event, filePath: string, text: string) => {
+  handleContract('writeLutFile', async ([filePath, text]) => {
     logger.info(`Writing LUT to: ${filePath}`);
     try {
       await fs.ensureDir(path.dirname(filePath));
@@ -62,7 +63,7 @@ export function registerLutHandlers() {
   // the app's other data, so the filter step points at something stable: the
   // file someone picked may sit on a drive that is not there next time, and
   // .3dl and odd domains are turned into the one shape the render reads.
-  ipcMain.handle('install-lut', async (_event, name: string, text: string) => {
+  handleContract('installLut', async ([name, text]) => {
     try {
       const safe = name.replace(/[^a-zA-Z0-9_\-\s.]/g, '_').replace(/\.(cube|3dl)$/i, '') || 'Imported LUT';
       const directory = path.join(PATHS.APP_DATA, 'luts');
@@ -92,7 +93,7 @@ export function registerLutHandlers() {
     }
   });
 
-  ipcMain.handle('read-lut-file', async (_event, filePath: string) => {
+  handleContract('readLutFile', async ([filePath]) => {
     logger.info(`Reading LUT from: ${filePath}`);
     try {
       const stats = await fs.stat(filePath);

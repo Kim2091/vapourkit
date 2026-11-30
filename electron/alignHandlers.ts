@@ -9,7 +9,7 @@
 // cancelling, ends the one before. A run is reading two whole videos' worth
 // of index on its first go, so it has to be stoppable.
 
-import { ipcMain, type WebContents } from 'electron';
+import type { WebContents } from 'electron';
 import { spawn, type ChildProcess } from 'child_process';
 import * as path from 'path';
 import * as fs from 'fs-extra';
@@ -18,6 +18,7 @@ import { logger } from './logger';
 import { setupVSEnvironment } from './utils';
 import { createWorkloadSpawnOptions, terminateProcessTree } from './processLifecycle';
 import type { SideChainAlignment } from './chainGraph';
+import { handleContract } from './ipc/handle';
 
 /** What align_videos.py measured, before the app adds which video it was against. */
 export type MeasuredAlignment = Omit<SideChainAlignment, 'alignedTo'> & {
@@ -162,7 +163,7 @@ export function runAlignment(
 }
 
 export function registerAlignHandlers(): void {
-  ipcMain.handle('align-side-chain', (event, params: { id: string; mainPath: string; refPath: string }) =>
+  handleContract('alignSideChain', ([params], event) =>
     runAlignment(params.id, params.mainPath, params.refPath, event.sender));
-  ipcMain.handle('cancel-align', (_event, id: string) => ({ success: stop(id) }));
+  handleContract('cancelAlign', ([id]) => ({ success: stop(id) }));
 }

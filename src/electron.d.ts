@@ -103,12 +103,6 @@ export interface ElectronAPI extends ContractApi {
   
   // Video operations
   /** One video file, for a step that matches against footage outside the chain. */
-  /** Measures how a Load Video's file lines up with the main video (include/align_videos.py). */
-  alignSideChain: (params: { id: string; mainPath: string; refPath: string }) => Promise<
-    | { success: true; alignment: SideChainAlignment }
-    | { success: false; error: string; cancelled?: boolean }
-  >;
-  cancelAlign: (id: string) => Promise<{ success: boolean }>;
   onAlignProgress: (callback: (progress: { id: string; progress: number; message: string }) => void) => () => void;
   getVideoInfo: (filePath: string) => Promise<VideoInfo>;
   onVideoIndexProgress: (callback: (progress: { percentage: number; complete: boolean }) => void) => () => void;
@@ -263,12 +257,6 @@ export interface ElectronAPI extends ContractApi {
   getDescriptiveNamingEnabled: () => Promise<{ enabled: boolean }>;
   setDescriptiveNamingEnabled: (enabled: boolean) => Promise<{ success: boolean }>;
 
-  // Discord Rich Presence
-  getDiscordRichPresenceSettings: () => Promise<DiscordRichPresenceSettings>;
-  setDiscordRichPresenceSettings: (settings: DiscordRichPresenceSettings) => Promise<{ success: boolean; error?: string }>;
-  setDiscordRichPresenceActivity: (activity: DiscordRichPresenceActivity) => Promise<{ success: boolean }>;
-  clearDiscordRichPresence: () => Promise<{ success: boolean }>;
-
   // Encoding settings panel state
   getEncodingSettingsExpanded: () => Promise<{ expanded: boolean }>;
   setEncodingSettingsExpanded: (expanded: boolean) => Promise<{ success: boolean }>;
@@ -304,15 +292,6 @@ export interface ElectronAPI extends ContractApi {
   // Workflow operations
   exportWorkflow: (workflow: WorkflowData, filePath: string) => Promise<{ success: boolean; error?: string }>;
   importWorkflow: (filePath: string) => Promise<{ success: boolean; workflow?: WorkflowData; error?: string }>;
-  /** Colour lookup tables. The text crosses the boundary unparsed, so the
-      renderer's tested parser is the only one, and its errors reach the UI. */
-  selectLutFile: (mode: 'open' | 'save', defaultName?: string) => Promise<string | null>;
-  writeLutFile: (filePath: string, text: string) =>
-    Promise<{ success: true; path: string } | { success: false; error: string }>;
-  readLutFile: (filePath: string) =>
-    Promise<{ success: true; text: string; name: string } | { success: false; error: string }>;
-  installLut: (name: string, text: string) =>
-    Promise<{ success: true; path: string; name: string } | { success: false; error: string }>;
   
   // Plugin dependency operations
   /**

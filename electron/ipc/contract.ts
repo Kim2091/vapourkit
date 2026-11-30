@@ -21,6 +21,7 @@ import { z } from 'zod';
 import type { UpdateInfo, UpdateMode, UpdateReport, UpdateResult } from './types';
 import type { TemplateDecision } from '../templateReconcile';
 import type { ExternalTrackProbed } from '../mediaTracks';
+import type { SideChainAlignment } from '../chainGraph';
 
 type Args = z.ZodTuple<readonly z.ZodTypeAny[], null>;
 
@@ -55,6 +56,16 @@ const releaseUrl = z.string().refine(
   url => url.startsWith('https://github.com/Kim2091/vapourkit/'),
   'not a Vapourkit release page',
 );
+
+type Outcome<T extends object = object> = ({ success: true } & T) | { success: false; error: string };
+
+const discordSettings = z.object({ enabled: z.boolean() });
+const discordActivity = z.object({
+  details: z.string().optional(),
+  state: z.string().optional(),
+  /** Unix timestamp in seconds. */
+  startTimestamp: z.number().optional(),
+});
 
 export const ipcContract = {
   // In-app updates (updateHandlers.ts)
@@ -92,6 +103,27 @@ export const ipcContract = {
   openVSPluginsFolder: def('open-vs-plugins-folder', none)<{ success: boolean }>(),
   openVSScriptsFolder: def('open-vs-scripts-folder', none)<{ success: boolean }>(),
   openExternal: def('open-external', z.tuple([webUrl]))<{ success: boolean }>(),
+
+  // Colour lookup tables (lutHandlers.ts). The text crosses unparsed, so the
+  // renderer's tested parser is the only one and its errors reach the UI.
+  selectLutFile: def('select-lut-file', z.tuple([z.enum(['open', 'save']), z.string().optional()]))<string | null>(),
+  writeLutFile: def('write-lut-file', z.tuple([z.string().min(1), z.string()]))<Outcome<{ path: string }>>(),
+  readLutFile: def('read-lut-file', z.tuple([z.string().min(1)]))<Outcome<{ text: string; name: string }>>(),
+  installLut: def('install-lut', z.tuple([z.string(), z.string()]))<Outcome<{ path: string; name: string }>>(),
+
+  // Discord Rich Presence (discordRichPresenceHandlers.ts)
+  getDiscordRichPresenceSettings: def('get-discord-rich-presence-settings', none)<z.infer<typeof discordSettings>>(),
+  setDiscordRichPresenceSettings: def('set-discord-rich-presence-settings', z.tuple([discordSettings]))<{ success: boolean; error?: string }>(),
+  setDiscordRichPresenceActivity: def('set-discord-rich-presence-activity', z.tuple([discordActivity]))<{ success: boolean }>(),
+  clearDiscordRichPresence: def('clear-discord-rich-presence', none)<{ success: boolean }>(),
+
+  // Lining up a Load Video's file with the main video (alignHandlers.ts);
+  // progress arrives as 'align-progress' events.
+  alignSideChain: def('align-side-chain', z.tuple([z.object({ id: z.string().min(1), mainPath: z.string().min(1), refPath: z.string().min(1) })]))<
+    | { success: true; alignment: SideChainAlignment }
+    | { success: false; error: string; cancelled?: boolean }
+  >(),
+  cancelAlign: def('cancel-align', z.tuple([z.string()]))<{ success: boolean }>(),
 } satisfies Record<string, IpcDef>;
 
 export type IpcContract = typeof ipcContract;

@@ -30,8 +30,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // Video operations
-  alignSideChain: (params: { id: string; mainPath: string; refPath: string }) => ipcRenderer.invoke('align-side-chain', params),
-  cancelAlign: (id: string) => ipcRenderer.invoke('cancel-align', id),
   onAlignProgress: (callback: (progress: { id: string; progress: number; message: string }) => void) => {
     const listener = (_event: unknown, progress: { id: string; progress: number; message: string }) => callback(progress);
     ipcRenderer.on('align-progress', listener);
@@ -180,14 +178,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getDescriptiveNamingEnabled: () => ipcRenderer.invoke('get-descriptive-naming-enabled'),
   setDescriptiveNamingEnabled: (enabled: boolean) => ipcRenderer.invoke('set-descriptive-naming-enabled', enabled),
 
-  // Discord Rich Presence
-  getDiscordRichPresenceSettings: () => ipcRenderer.invoke('get-discord-rich-presence-settings'),
-  setDiscordRichPresenceSettings: (settings: { enabled: boolean }) =>
-    ipcRenderer.invoke('set-discord-rich-presence-settings', settings),
-  setDiscordRichPresenceActivity: (activity: { details?: string; state?: string; startTimestamp?: number }) =>
-    ipcRenderer.invoke('set-discord-rich-presence-activity', activity),
-  clearDiscordRichPresence: () => ipcRenderer.invoke('clear-discord-rich-presence'),
-
   // Encoding settings panel state
   getEncodingSettingsExpanded: () => ipcRenderer.invoke('get-encoding-settings-expanded'),
   setEncodingSettingsExpanded: (expanded: boolean) => ipcRenderer.invoke('set-encoding-settings-expanded', expanded),
@@ -223,11 +213,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Workflow operations
   exportWorkflow: (workflow: any, filePath: string) => ipcRenderer.invoke('export-workflow', workflow, filePath),
   importWorkflow: (filePath: string) => ipcRenderer.invoke('import-workflow', filePath),
-  selectLutFile: (mode: 'open' | 'save', defaultName?: string) =>
-    ipcRenderer.invoke('select-lut-file', mode, defaultName),
-  writeLutFile: (filePath: string, text: string) => ipcRenderer.invoke('write-lut-file', filePath, text),
-  readLutFile: (filePath: string) => ipcRenderer.invoke('read-lut-file', filePath),
-  installLut: (name: string, text: string) => ipcRenderer.invoke('install-lut', name, text),
   
   // Filter configurations
   getFilterConfigurations: () => ipcRenderer.invoke('get-filter-configurations'),
