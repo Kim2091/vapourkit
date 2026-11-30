@@ -2,8 +2,8 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { app } from 'electron';
 import { VAPOURSYNTH_VERSION } from './vapoursynthCore';
-import { createPaths, type Paths } from './platform/paths';
-import { hostPlatform } from './platform/types';
+import { createPaths, dataDirFor, type Paths } from './platform/paths';
+import { HOST } from './platform/host';
 
 // The core VapourSynth pin lives in vapoursynthCore.ts, which imports nothing,
 // so error formatting can name it without pulling in Electron.
@@ -60,7 +60,7 @@ export const PIP_NETWORK_ARGS = ['--retries', '5', '--timeout', '30', '--progres
 
 // The host's platform. New code should take a Platform parameter instead
 // (electron/platform/), so both platforms' behaviour can be tested anywhere.
-export const IS_WINDOWS = process.platform === 'win32';
+export const IS_WINDOWS = HOST === 'win32';
 
 // Embedded Python version installed by the Windows bootstrap. This is also the
 // first supported Linux ABI; the actual Linux site-packages path is queried
@@ -69,21 +69,21 @@ export const PYTHON_VERSION = '3.13.0';
 const PYTHON_XY = PYTHON_VERSION.split('.').slice(0, 2).join('.');
 
 /**
- * The data folder. Windows keeps its portable data folder beside the
- * executable. AppImages are mounted read-only, so packaged Linux builds use
- * Electron's writable per-user data directory instead. VAPOURKIT_DATA_DIR
- * replaces all of that; --self-test sets it so a verification run never
- * touches a real install.
+ * The data folder (dataDirFor in platform/paths.ts). VAPOURKIT_DATA_DIR
+ * replaces it; --self-test sets that so a verification run never touches a
+ * real install.
  *
  * Read on first use of PATHS, not at import, so a module can import this file
  * for its other constants without Electron being ready (or present).
  */
-function resolveDataDir(): string {
-  if (process.env.VAPOURKIT_DATA_DIR) return path.resolve(process.env.VAPOURKIT_DATA_DIR);
-  if (!app.isPackaged) return path.join(app.getAppPath(), 'data');
-  return IS_WINDOWS
-    ? path.join(path.dirname(app.getPath('exe')), 'data')
-    : path.join(app.getPath('userData'), 'data');
+export function resolveDataDir(): string {
+  return dataDirFor(HOST, {
+    override: process.env.VAPOURKIT_DATA_DIR,
+    isPackaged: app.isPackaged,
+    appPath: app.getAppPath(),
+    exePath: app.getPath('exe'),
+    userDataPath: app.getPath('userData'),
+  });
 }
 
 /**
@@ -118,7 +118,7 @@ export function resolveLinuxSitePackages(vsPath: string = PATHS.VS): string {
 
 let productionPaths: Paths | null = null;
 function production(): Paths {
-  productionPaths ??= createPaths(hostPlatform(), resolveDataDir(), {
+  productionPaths ??= createPaths(HOST, resolveDataDir(), {
     linuxSitePackages: vsPath => resolveLinuxSitePackages(vsPath),
     fallbackPythonXY: PYTHON_XY,
   });

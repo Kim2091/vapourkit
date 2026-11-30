@@ -4,6 +4,8 @@ import { app, BrowserWindow } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs/promises';
 import * as fsSync from 'fs';
+import { dataDirFor } from './platform/paths';
+import { HOST } from './platform/host';
 
 /**
  * Centralized logging utility for the application
@@ -17,16 +19,15 @@ import * as fsSync from 'fs';
  * - A fresh main.log is then created for the new session
  */
 
-// Windows keeps portable logs beside the executable. AppImages are mounted
-// read-only, so packaged Linux builds must use Electron's XDG-backed data path.
-// Must agree with APP_DATA_PATH in constants.ts, VAPOURKIT_DATA_DIR included.
-const appDataPath = process.env.VAPOURKIT_DATA_DIR
-  ? path.resolve(process.env.VAPOURKIT_DATA_DIR)
-  : app.isPackaged
-  ? process.platform === 'win32'
-    ? path.join(path.dirname(app.getPath('exe')), 'data')
-    : path.join(app.getPath('userData'), 'data')
-  : path.join(app.getAppPath(), 'data');
+// The data folder, by the same rule as PATHS (dataDirFor). Worked out here
+// rather than through PATHS so the log opens before anything else loads.
+const appDataPath = dataDirFor(HOST, {
+  override: process.env.VAPOURKIT_DATA_DIR,
+  isPackaged: app.isPackaged,
+  appPath: app.getAppPath(),
+  exePath: app.getPath('exe'),
+  userDataPath: app.getPath('userData'),
+});
 const logPath = path.join(appDataPath, 'logs', 'main.log');
 
 // Log rotation state - will be updated asynchronously
@@ -83,7 +84,7 @@ let mainWindowRef: BrowserWindow | null = null;
 log.info('='.repeat(80));
 log.info(`Vapourkit v${app.getVersion()} - Starting`);
 log.info(`Environment: ${process.env.NODE_ENV || 'production'}`);
-log.info(`Platform: ${process.platform} ${process.arch}`);
+log.info(`Platform: ${HOST} ${process.arch}`);
 log.info(`Electron: ${process.versions.electron}`);
 log.info(`Node: ${process.versions.node}`);
 log.info(`Log file: ${logPath}`);

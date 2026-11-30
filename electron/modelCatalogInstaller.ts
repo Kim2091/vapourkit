@@ -12,10 +12,11 @@ import { describeModel } from './modelContract';
 import { configManager } from './configManager';
 import { modelMetadataKey } from './modelIdentity';
 import { readLedger, writeLedger } from './installLedger';
+import { HOST } from './platform/host';
 
 let busy = false;
 function compatible(entry: ComponentEntry): boolean {
-  return entry.platforms.includes(process.platform as 'win32' | 'linux') && entry.vendors.includes(configManager.getPluginsGpuVendor() ?? 'unknown');
+  return entry.platforms.includes(HOST) && entry.vendors.includes(configManager.getPluginsGpuVendor() ?? 'unknown');
 }
 async function shippedCatalog() {
   // Deliberately never reads the old cached/remote catalog or selection file.

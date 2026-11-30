@@ -7,11 +7,11 @@ import * as fs from 'fs-extra';
 import { logger } from './logger';
 import type { PluginDependencyProgress } from './ipc/types';
 export type { PluginDependencyProgress } from './ipc/types';
-import { IS_WINDOWS, PATHS, PYTHON_VERSION } from './constants';
+import { PATHS } from './constants';
 import { configManager } from './configManager';
 import { getBundledBasePath } from './utils';
-import { applyLock, findLock } from './pythonLock';
-import { pythonVersionFromSitePackages } from './launchRequirements';
+import { applyLock } from './pythonLock';
+import { lockForEnvironment } from './pythonEnv/version';
 import { canImportModules, pipInstall, pipList, pipUninstall, PipLockAbortedError, withPipLock, type ImportCheck } from './pip';
 import { shouldExtractBundledPluginArchives } from './bundledPluginArchives';
 import { installPluginTemplates } from './templateInstaller';
@@ -502,8 +502,7 @@ export class PluginInstaller {
       // The pip runs come from getPluginInstallSteps, which the weekly canary
       // also resolves, pinned by the lock for this platform, vendor and Python
       // when there is one (see pythonLock.ts), so the install gets the tested set.
-      const pythonVersion = IS_WINDOWS ? PYTHON_VERSION.split('.').slice(0, 2).join('.') : pythonVersionFromSitePackages(PATHS.SITE_PACKAGES);
-      const lockFile = findLock(getBundledBasePath(), process.platform, vendor, pythonVersion);
+      const { pythonVersion, lockFile } = lockForEnvironment(vendor, PATHS.SITE_PACKAGES);
       logger.info(lockFile ? `Installing under the lock ${path.basename(lockFile)}` : `No lock for Python ${pythonVersion ?? 'unknown'}; installing the newest compatible versions`);
       const context: InstallContext = { vendor, mode, pipSteps: applyLock(getPluginInstallSteps(vendor), lockFile) };
 

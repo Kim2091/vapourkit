@@ -44,7 +44,7 @@ export function registerDependencyHandlers(
       return {
         available: false,
         category: 'ffmpeg' as const,
-        message: process.platform === 'linux' ? FFmpegManager.getHostPrerequisiteMessage() : 'FFmpeg is missing. Repair it using Start Setup in Settings.',
+        message: FFmpegManager.getMissingMessage(),
       };
     }
     return checkNvencEncoder(ffmpeg, request.encoder, request.pixelFormat);

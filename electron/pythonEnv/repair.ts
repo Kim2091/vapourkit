@@ -10,19 +10,17 @@ import * as path from 'path';
 import * as fs from 'fs-extra';
 import { logger } from '../logger';
 import { pipInstall, QUICK_PIP_NETWORK_ARGS, runPython, throwIfFailed, withPipLock } from '../pip';
-import { findLock } from '../pythonLock';
+import { environmentPythonVersion, lockForEnvironment } from './version';
 import { applyChanges, parseLock, planReconcile, reconcileIndexArgs, torchClosure } from '../lockReconcile';
 import {
   PATHS,
-  PYTHON_VERSION,
   IS_WINDOWS,
   PYPI_EXTRA_INDEX_ARGS,
   VAPOURSYNTH_PIP_SPEC,
   VAPOURSYNTH_VERSION,
 } from '../constants';
-import { pythonVersionFromSitePackages, readInstalledProjects, unmetRequirements } from '../launchRequirements';
+import { readInstalledProjects, unmetRequirements } from '../launchRequirements';
 import { getNoDepsPackages, getPypiPackages, getTorchInstall } from '../vendorPackages';
-import { getBundledBasePath } from '../utils';
 import { configManager } from '../configManager';
 import { applyPluginCompatibilityFixes } from '../legacyCleanup';
 import { findProjectsNeedingNewerCore, isNewerThanPin, readInstalledVapourSynthVersion } from '../vapoursynthPin';
@@ -137,7 +135,7 @@ async function ensurePackageRequirements(reporter: SetupReporter, report: Update
 
   // Markers in the package list are evaluated against the environment's own
   // Python: the embedded runtime on Windows, the host's on Linux.
-  const pythonVersion = IS_WINDOWS ? PYTHON_VERSION : pythonVersionFromSitePackages(sitePackages);
+  const pythonVersion = environmentPythonVersion(sitePackages);
   const unmet = unmetRequirements(installed, getPypiPackages(vendor), pythonVersion)
     .filter(requirement => requirement.project !== 'vapoursynth');
   // Installed separately with --no-deps, as the plugin phase does.
@@ -200,8 +198,7 @@ async function reconcileWithLock(reporter: SetupReporter, report: UpdateReportDr
   const installed = await readInstalledProjects(sitePackages);
   if (!vendor || !installed.has('vsjetpack')) return false;
 
-  const pythonVersion = IS_WINDOWS ? PYTHON_VERSION.split('.').slice(0, 2).join('.') : pythonVersionFromSitePackages(sitePackages);
-  const lockFile = findLock(getBundledBasePath(), process.platform, vendor, pythonVersion);
+  const { lockFile } = lockForEnvironment(vendor, sitePackages);
   if (!lockFile) return false;
 
   const changes = planReconcile(

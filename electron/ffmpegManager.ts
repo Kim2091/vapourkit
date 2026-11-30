@@ -6,6 +6,7 @@ import { ffmpegIsBundled } from './platform/tools';
 import { downloadToFile } from './download';
 import { logger } from './logger';
 import { isCommandAvailable } from './utils';
+import { hostPlatform } from './platform/types';
 
 /**
  * Manages FFmpeg. Windows uses the bundled standalone build; Linux uses the
@@ -16,6 +17,13 @@ export class FFmpegManager {
   private static get FFMPEG_DIR(): string { return PATHS.FFMPEG_DIR; }
   private static get FFMPEG_EXE(): string { return PATHS.FFMPEG; }
   private static get FFPROBE_EXE(): string { return PATHS.FFPROBE; }
+
+  /** What to tell someone whose FFmpeg is missing: install it (Linux) or repair it (Windows). */
+  static getMissingMessage(platform: NodeJS.Platform = HOST): string {
+    return ffmpegIsBundled(hostPlatform(platform))
+      ? 'FFmpeg is missing. Repair it using Start Setup in Settings.'
+      : FFmpegManager.getHostPrerequisiteMessage();
+  }
 
   static getHostPrerequisiteMessage(): string {
     return 'FFmpeg and ffprobe are required on Linux. Install them with your distribution package manager (for example: apt install ffmpeg, dnf install ffmpeg, or pacman -S ffmpeg), then restart Vapourkit.';

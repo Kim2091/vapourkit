@@ -17,10 +17,11 @@ export function createWorkloadSpawnOptions<T extends SpawnOptions>(
 export function terminateProcessTree(
   proc: ChildProcess,
   signal: NodeJS.Signals = 'SIGKILL',
+  platform: NodeJS.Platform = HOST,
 ): void {
   if (!proc.pid) return;
 
-  if (process.platform === 'win32') {
+  if (platform === 'win32') {
     exec(`taskkill /F /T /PID ${proc.pid}`, error => {
       if (error && !error.message.includes('not found')) {
         logger.debug(`taskkill error (may already be dead): ${error.message}`);

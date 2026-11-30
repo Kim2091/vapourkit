@@ -87,10 +87,9 @@ process.on('unhandledRejection', (reason) => {
 
 app.on('window-all-closed', () => {
   logger.info('All windows closed');
-  if (process.platform !== 'darwin') {
-    logger.info('Quitting application');
-    app.quit();
-  }
+  // Quit with the last window (macOS, where apps stay open, is not a target).
+  logger.info('Quitting application');
+  app.quit();
 });
 
 app.on('before-quit', () => {

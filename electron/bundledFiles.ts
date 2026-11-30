@@ -22,6 +22,7 @@ import { reconcileTemplates } from './templateInstaller';
 import { readLedger, writeLedger, type UpdateReportDraft } from './installLedger';
 import * as _7z from '7zip-min';
 import type { SetupReporter } from './setupReporter';
+import { HOST } from './platform/host';
 
 /**
  * Called on version change to overwrite bundled files that must stay in sync with the app.
@@ -170,7 +171,7 @@ export async function initializeUserConfig(): Promise<void> {
 
   // Store current app version so future upgrades can detect changes
   await configManager.setAppVersion(app.getVersion());
-  if (process.platform === 'linux') {
+  if (HOST === 'linux') {
     await configManager.setLinuxPluginFilterCatalogRevision(LINUX_PLUGIN_FILTER_CATALOG_REVISION);
   }
 }

@@ -173,7 +173,7 @@ export function resolveBackendId(value: unknown): BackendId {
 /**
  * Normalizes persisted/imported backend values against the platform policy.
  * This is deliberately separate from resolveBackendId so renderer code can
- * migrate legacy values without requiring access to Node's process.platform.
+ * migrate legacy values without requiring access to Node's platform.
  */
 export function normalizeBackendForPlatform(value: unknown, platform: string): BackendId {
   const backend = resolveBackendId(value);

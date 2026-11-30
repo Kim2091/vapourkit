@@ -17,6 +17,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { execFile } from 'child_process';
 import { logger } from './logger';
+import { HOST } from './platform/host';
 
 export type PreflightProblemKind = 'disk-space' | 'not-writable' | 'path-length' | 'protected-location';
 
@@ -38,6 +39,8 @@ export interface PreflightOptions {
    * registry; tests pass it so the answer does not depend on the machine.
    */
   longPathsEnabled?: boolean;
+  /** The platform whose checks to run; the host when left out. */
+  platform?: NodeJS.Platform;
 }
 
 const GB = 1024 ** 3;
@@ -223,7 +226,7 @@ async function volumeKey(dir: string): Promise<string | null> {
     return `dev:${(await fs.promises.stat(existing)).dev}`;
   } catch {
     const root = path.parse(existing).root;
-    return `root:${process.platform === 'win32' ? root.toLowerCase() : root}`;
+    return `root:${HOST === 'win32' ? root.toLowerCase() : root}`;
   }
 }
 
@@ -397,7 +400,7 @@ function checkPathLength(dataDir: string, tempDir: string | undefined): Prefligh
  */
 export async function runInstallPreflight(options: PreflightOptions): Promise<PreflightProblem[]> {
   const problems: PreflightProblem[] = [];
-  const isWindows = process.platform === 'win32';
+  const isWindows = (options.platform ?? HOST) === 'win32';
 
   const notWritable = await checkWritable(options.dataDir);
   if (notWritable) problems.push(notWritable);

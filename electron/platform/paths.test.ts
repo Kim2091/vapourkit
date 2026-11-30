@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createPaths } from './paths';
+import { createPaths, dataDirFor } from './paths';
 import { exe, hostPlatform, sharedLib } from './types';
 
 // No Electron, no mocks: either platform's layout, on any host.
@@ -58,5 +58,27 @@ describe('platform naming', () => {
     expect(hostPlatform('win32')).toBe('win32');
     expect(hostPlatform('linux')).toBe('linux');
     expect(hostPlatform('darwin')).toBe('linux');
+  });
+});
+
+describe('dataDirFor', () => {
+  const inputs = {
+    isPackaged: true,
+    appPath: '/src/vapourkit',
+    exePath: 'C:\\Apps\\Vapourkit\\Vapourkit.exe',
+    userDataPath: '/home/u/.config/vapourkit-gui',
+  };
+
+  it('keeps a packaged Windows install portable, beside the exe', () => {
+    expect(dataDirFor('win32', inputs)).toBe('C:\\Apps\\Vapourkit\\data');
+  });
+
+  it('puts a packaged Linux install in the per-user folder, as an AppImage is read-only', () => {
+    expect(dataDirFor('linux', { ...inputs, exePath: '/tmp/.mount_vk/vapourkit' })).toBe('/home/u/.config/vapourkit-gui/data');
+  });
+
+  it('keeps a development run in the checkout, and lets VAPOURKIT_DATA_DIR replace either', () => {
+    expect(dataDirFor('linux', { ...inputs, isPackaged: false })).toBe('/src/vapourkit/data');
+    expect(dataDirFor('linux', { ...inputs, override: '/tmp/vk-test' })).toBe('/tmp/vk-test');
   });
 });

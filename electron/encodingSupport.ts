@@ -4,6 +4,8 @@ import { splitArgs } from './encodingSettings';
 import { terminateProcessTree, createWorkloadSpawnOptions } from './processLifecycle';
 
 import { NVENC_FORMATS, type NvencEncoder, type EncodingSupport } from './encodingSupportTypes';
+import { HOST } from './platform/host';
+import { ffmpegIsBundled } from './platform/tools';
 export { NVENC_FORMATS };
 export type { NvencEncoder, EncodingSupport };
 
@@ -30,9 +32,9 @@ export function explainNvencFailure(output: string, assumeNvenc = false): Encodi
     return { available: false, category: 'libraries', message: 'NVENC could not load the NVIDIA encoding driver. Install or repair the NVIDIA graphics driver and restart Vapourkit. On Linux, ensure the NVIDIA video-encode libraries are installed and exposed to containers. CPU encoding works without NVENC.' };
   }
   if (/unknown encoder|encoder.*not found/i.test(clean)) {
-    return { available: false, category: 'ffmpeg', message: process.platform === 'linux'
-      ? 'This FFmpeg build does not include the selected NVENC encoder. Install an FFmpeg built with NVENC from your distribution, or select CPU encoding.'
-      : 'This FFmpeg build does not include the selected NVENC encoder. Repair FFmpeg using Start Setup in Settings, or select CPU encoding.' };
+    return { available: false, category: 'ffmpeg', message: ffmpegIsBundled(HOST)
+      ? 'This FFmpeg build does not include the selected NVENC encoder. Repair FFmpeg using Start Setup in Settings, or select CPU encoding.'
+      : 'This FFmpeg build does not include the selected NVENC encoder. Install an FFmpeg built with NVENC from your distribution, or select CPU encoding.' };
   }
   if (/no (?:nvenc )?capable devices|unsupported device|does not support.*(?:codec|encod)|unsupported.*(?:codec|feature)|provided device.*not support/i.test(clean)) {
     return { available: false, category: 'unsupported', message: 'This NVIDIA GPU does not support the selected NVENC codec or features. Try H.264 with YUV 4:2:0 8-Bit; AV1 encoding needs a newer GPU. Use CPU encoding if hardware encoding is unavailable.' };

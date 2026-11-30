@@ -10,6 +10,7 @@ import { tensorrtProvider } from './tensorrt';
 import { directmlProvider } from './directml';
 import { ncnnProvider } from './ncnn';
 import { migraphxProvider } from './migraphx';
+import { HOST } from '../platform/host';
 
 const providers: Record<BackendId, InferenceProvider> = {
   tensorrt: tensorrtProvider,
@@ -32,7 +33,7 @@ export function resolveProvider(value: unknown): InferenceProvider {
 }
 
 /** Returns a provider after enforcing the main-process platform policy. */
-export function resolveProviderForPlatform(value: unknown, platform: string = process.platform): InferenceProvider {
+export function resolveProviderForPlatform(value: unknown, platform: string = HOST): InferenceProvider {
   return getProvider(normalizeBackendForPlatform(value, platform));
 }
 

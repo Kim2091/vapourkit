@@ -24,6 +24,31 @@ export interface PathsOptions {
   fallbackPythonXY?: string;
 }
 
+/** What decides the data folder (dataDirFor). */
+export interface DataDirInputs {
+  /** VAPOURKIT_DATA_DIR replaces everything; --self-test sets it. */
+  override?: string;
+  isPackaged: boolean;
+  appPath: string;
+  exePath: string;
+  userDataPath: string;
+}
+
+/**
+ * The data folder. Windows keeps its portable data folder beside the
+ * executable. AppImages are mounted read-only, so packaged Linux builds use
+ * Electron's writable per-user data directory instead. A development run
+ * keeps it in the checkout.
+ */
+export function dataDirFor(platform: Platform, inputs: DataDirInputs): string {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  if (inputs.override) return p.resolve(inputs.override);
+  if (!inputs.isPackaged) return p.join(inputs.appPath, 'data');
+  return platform === 'win32'
+    ? p.join(p.dirname(inputs.exePath), 'data')
+    : p.join(inputs.userDataPath, 'data');
+}
+
 export function createPaths(platform: Platform, dataDir: string, options: PathsOptions = {}) {
   const p = platform === 'win32' ? path.win32 : path.posix;
   const win = platform === 'win32';

@@ -26,7 +26,7 @@ export class VapourSynthScriptGenerator {
   /**
    * The target runtime platform. Production callers use the host platform;
    * accepting it here makes the platform policy testable without mutating
-   * Node's read-only process.platform.
+   * Node's read-only platform property.
    */
   constructor(private readonly platform: NodeJS.Platform = HOST) {}
 

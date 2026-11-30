@@ -4,6 +4,7 @@ import { app } from 'electron';
 import { fixAsarPath } from './utils';
 import { logger } from './logger';
 import { inspectElfVapourSynthApiFile } from './elfPluginApi';
+import { HOST } from './platform/host';
 
 export type PeVapourSynthApi = 'api4' | 'api3' | 'other';
 
@@ -255,7 +256,7 @@ export async function syncApi3Bridge(
   pluginsDir: string,
   options: SyncApi3BridgeOptions = {},
 ): Promise<SyncApi3BridgeResult> {
-  const platform = options.platform ?? process.platform;
+  const platform = options.platform ?? HOST;
   const layout = bridgeLayout(platform);
   if (!layout || !await fs.pathExists(pluginsDir)) {
     return { wrapped: [], removedStale: [] };
@@ -373,7 +374,7 @@ export async function syncExternalApi3Plugin(
   shimStem: string,
   options: SyncApi3BridgeOptions = {},
 ): Promise<'bridged' | 'native' | 'skipped'> {
-  const platform = options.platform ?? process.platform;
+  const platform = options.platform ?? HOST;
   if (platform !== 'win32') return 'skipped';
 
   const bridgeSourceDir = options.bridgeSourceDir ?? defaultBridgeSourceDir();

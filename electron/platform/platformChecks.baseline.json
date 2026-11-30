@@ -1,24 +1,10 @@
 {
-  "api3Bridge.ts": 2,
   "avsPlugins.ts": 2,
-  "bundledFiles.ts": 1,
-  "constants.ts": 3,
-  "dependencyHandlers.ts": 1,
+  "constants.ts": 1,
   "dependencyManager.ts": 6,
-  "encodingSupport.ts": 1,
   "filterRepository.ts": 4,
-  "installPreflight.ts": 2,
   "legacyCleanup.ts": 2,
-  "logger.ts": 2,
-  "main.ts": 1,
-  "modelCatalogInstaller.ts": 1,
-  "pluginInstaller.ts": 5,
-  "processLifecycle.ts": 1,
-  "providers/descriptors.ts": 1,
-  "providers/registry.ts": 1,
+  "pluginInstaller.ts": 2,
   "pythonEnv/provision.ts": 5,
-  "pythonEnv/repair.ts": 5,
-  "scriptGenerator.ts": 1,
-  "updateMode.ts": 1,
-  "upscaleExecutor.ts": 1
+  "pythonEnv/repair.ts": 2
 }

@@ -21,6 +21,7 @@ import * as path from 'path';
 
 export type { UpdateMode } from './ipc/types';
 import type { UpdateMode } from './ipc/types';
+import { HOST } from './platform/host';
 
 export interface UpdateModeInput {
   platform: NodeJS.Platform;
@@ -73,7 +74,7 @@ export function detectUpdateMode(input: UpdateModeInput): UpdateMode {
 /** The mode for this process. */
 export function currentUpdateMode(app: { isPackaged: boolean; getName(): string }): UpdateMode {
   return detectUpdateMode({
-    platform: process.platform,
+    platform: HOST,
     isPackaged: app.isPackaged,
     env: process.env,
     execPath: process.execPath,

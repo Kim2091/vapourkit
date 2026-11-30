@@ -292,9 +292,7 @@ export class UpscaleExecutor {
     // Check if ffmpeg exists
     const ffmpegPath = FFmpegManager.getFFmpegPath();
     if (!ffmpegPath || !(await FFmpegManager.isInstalled())) {
-      const error = process.platform === 'linux'
-        ? FFmpegManager.getHostPrerequisiteMessage()
-        : `ffmpeg not found at: ${ffmpegPath || 'unknown'}`;
+      const error = FFmpegManager.getMissingMessage();
       logger.errorWithDialog('Upscale Error', error);
       throw new Error(error);
     }
