@@ -1,15 +1,19 @@
 """CPU tests for BF16 precision-critical node selection, I/O wrapping, and cache keys."""
+from copy import deepcopy
 from pathlib import Path
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 import numpy as np
 import onnx
 from onnx import helper, numpy_helper, TensorProto
+import onnxruntime as ort
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'include'))
 import build_trt_engine as builder
+import vk_model_runtime as runtime
 
 
 def _make_model(nodes, inputs, outputs, initializers=None):
@@ -88,6 +92,26 @@ def conv_only_model():
     return _make_model(nodes, [x], [out], inits)
 
 
+def fp32_mul_model():
+    x = helper.make_tensor_value_info('input', TensorProto.FLOAT, [1, 3, 4, 4])
+    out = helper.make_tensor_value_info('output', TensorProto.FLOAT, [1, 3, 4, 4])
+    inits = [numpy_helper.from_array(np.array(4096.0, np.float32), name='gain')]
+    nodes = [helper.make_node('Mul', ['input', 'gain'], ['output'], name='mul')]
+    return _make_model(nodes, [x], [out], inits)
+
+
+def shared_output_model():
+    x = helper.make_tensor_value_info('input', TensorProto.FLOAT, [1, 3, 4, 4])
+    out1 = helper.make_tensor_value_info('output', TensorProto.FLOAT, [1, 3, 4, 4])
+    out2 = helper.make_tensor_value_info('second', TensorProto.FLOAT, [1, 3, 4, 4])
+    inits = [numpy_helper.from_array(np.array(2.0, np.float32), name='scale')]
+    nodes = [
+        helper.make_node('Mul', ['input', 'scale'], ['output'], name='first'),
+        helper.make_node('Mul', ['output', 'scale'], ['second'], name='reuse'),
+    ]
+    return _make_model(nodes, [x], [out1, out2], inits)
+
+
 class PrecisionCriticalNodeTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -125,6 +149,100 @@ class PrecisionCriticalNodeTests(unittest.TestCase):
         self.assertTrue({'/model/Resize', '/model/Add_105', '/model/Add_106', '/model/Gather_3'} <= tail)
         ops = {n.name: n.op_type for n in m.graph.node}
         self.assertFalse({ops[x] for x in tail | coord} & {'Conv', 'MatMul', 'LayerNormalization', 'Softmax'})
+
+    def test_expose_fp32_io_as_fp16_is_lossless(self):
+        original = fp32_mul_model()
+        wrapped = builder._expose_io_as_fp16(deepcopy(original), {TensorProto.FLOAT, TensorProto.BFLOAT16})
+        self.assertEqual(wrapped.graph.input[0].type.tensor_type.elem_type, TensorProto.FLOAT16)
+        self.assertEqual(wrapped.graph.output[0].type.tensor_type.elem_type, TensorProto.FLOAT16)
+        onnx.checker.check_model(wrapped)
+        x16 = np.linspace(0.2003, 0.25, 48, dtype=np.float16).reshape(1, 3, 4, 4)
+        orig_sess = ort.InferenceSession(original.SerializeToString(), providers=['CPUExecutionProvider'])
+        wrap_sess = ort.InferenceSession(wrapped.SerializeToString(), providers=['CPUExecutionProvider'])
+        expected = orig_sess.run(None, {'input': x16.astype(np.float32)})[0].astype(np.float16)
+        actual = wrap_sess.run(None, {'input': x16})[0]
+        np.testing.assert_array_equal(actual, expected)
+
+    def test_expose_fp32_output_that_is_also_consumed(self):
+        wrapped = builder._expose_io_as_fp16(shared_output_model(), {TensorProto.FLOAT})
+        consumer = next(n for n in wrapped.graph.node if n.name == 'reuse')
+        self.assertNotEqual(consumer.input[0], 'output')
+        onnx.checker.check_model(wrapped)
+
+    def test_bf16_only_still_wraps_bf16_only(self):
+        m = builder._expose_io_as_fp16(fp32_mul_model(), {TensorProto.BFLOAT16})
+        self.assertEqual(m.graph.input[0].type.tensor_type.elem_type, TensorProto.FLOAT)
+
+    def test_bf16_blacklist_path_carries_policy(self):
+        opts = {'save_engine': str(self.root / 'm.engine'), 'adapter': None}
+        self.assertTrue(
+            builder.blacklist_path_for(opts, 'abc', 'bf16').name.endswith(f'_p{builder.BF16_PRECISION_POLICY}.txt')
+        )
+        self.assertEqual(builder.blacklist_path_for(opts, 'abc', 'fp16').name, 'abc_fp16.txt')
+        rgb_opts = {'save_engine': str(self.root / 'm.engine'), 'adapter': runtime.ADAPTER}
+        with patch.object(runtime, 'runtime_identity', return_value={'gpu': 'test'}):
+            self.assertTrue(
+                builder.blacklist_path_for(rgb_opts, 'abc', 'bf16').name.endswith(
+                    f'_p{builder.BF16_PRECISION_POLICY}.txt'
+                )
+            )
+            self.assertFalse(
+                builder.blacklist_path_for(rgb_opts, 'abc', 'fp16').name.endswith(
+                    f'_p{builder.BF16_PRECISION_POLICY}.txt'
+                )
+            )
+
+    def test_bf16_conversion_requests_fp32_io_and_critical_nodes(self):
+        calls = []
+
+        class Recorder:
+            def __init__(self, model, keep_io_types=False, use_standalone_type_inference=True, **kwargs):
+                self.model = model
+                self.keep_io_types = keep_io_types
+                self.kwargs = kwargs
+
+            def convert(self, high_precision, low_precision):
+                calls.append({
+                    'keep_io_types': self.keep_io_types,
+                    'high': set(high_precision),
+                    'low': set(low_precision),
+                    'low_precision_type': self.kwargs.get('low_precision_type'),
+                })
+                out = deepcopy(self.model)
+                for vi in list(out.graph.input) + list(out.graph.output):
+                    if vi.type.HasField('tensor_type'):
+                        vi.type.tensor_type.elem_type = TensorProto.FLOAT
+                return out
+
+        bf16_ctx = {
+            'precision': 'bf16',
+            'pretyped': False,
+            'base_high': set(),
+            'critical_high': {'floor'},
+            'forced_low': set(),
+            'custom_ops': None,
+            'model': warp_model(),
+            'converter_type': Recorder,
+        }
+        mixed_bf16, _, high_bf16 = builder.convert_model_in_memory(bf16_ctx, set())
+        self.assertTrue(calls[-1]['keep_io_types'])
+        self.assertIn('floor', calls[-1]['high'])
+        self.assertIn('floor', high_bf16)
+        self.assertEqual(mixed_bf16.graph.input[0].type.tensor_type.elem_type, TensorProto.FLOAT16)
+        self.assertEqual(mixed_bf16.graph.output[0].type.tensor_type.elem_type, TensorProto.FLOAT16)
+
+        fp16_ctx = {
+            'precision': 'fp16',
+            'pretyped': False,
+            'base_high': set(),
+            'critical_high': set(),
+            'forced_low': set(),
+            'custom_ops': None,
+            'model': warp_model(),
+            'converter_type': Recorder,
+        }
+        builder.convert_model_in_memory(fp16_ctx, set())
+        self.assertFalse(calls[-1]['keep_io_types'])
 
 
 if __name__ == '__main__':

@@ -48,6 +48,7 @@ PROBE_AVG_TIMING_ITERATIONS = 1
 FINAL_AVG_TIMING_ITERATIONS = 4
 INIT_MAX = 65504.0
 USE_STANDALONE_TYPE_INFERENCE = True
+BF16_PRECISION_POLICY = 2
 
 # ModelOpt minor releases the indexed cleanup in _make_fast_precision_converter
 # was checked against. It replaces private ModelOpt functions, so any other
@@ -470,11 +471,12 @@ def blacklist_path_for(opts, fingerprint, precision):
     cache because the key is its structure fingerprint, not its model name.
     """
     cache_dir = Path(opts['save_engine']).parent / '.vapourkit-trt-blacklists'
+    suffix = f'_p{BF16_PRECISION_POLICY}' if precision == 'bf16' else ''
     if opts.get('adapter') != 'rgb-window-v1':
-        return cache_dir / f'{fingerprint}_{precision}.txt'
+        return cache_dir / f'{fingerprint}_{precision}{suffix}.txt'
     from vk_model_runtime import runtime_identity
     runtime_key = hashlib.sha256(json.dumps([runtime_identity(), {'noTF32': bool(opts.get('no_tf32'))}], sort_keys=True).encode()).hexdigest()[:16]
-    return cache_dir / f'{fingerprint}_{precision}_{runtime_key}.txt'
+    return cache_dir / f'{fingerprint}_{precision}_{runtime_key}{suffix}.txt'
 
 
 def _source_low_precision_types(model):
@@ -780,6 +782,7 @@ def prepare_precision_context(source_model, precision, pretyped_source):
             'precision': precision,
             'model': model,
             'pretyped': True,
+            'critical_high': set(),
             'fingerprint': fingerprint,
             'index': index,
         }
@@ -802,6 +805,16 @@ def prepare_precision_context(source_model, precision, pretyped_source):
     sanitizer.sanitize()
     model = sanitizer.model
     model = onnx_utils.infer_types(model, USE_STANDALONE_TYPE_INFERENCE, strict_mode=True)
+    if precision == 'bf16':
+        tail, coord = precision_critical_nodes(model)
+        critical_high = tail | coord
+        print(
+            f'Keeping {len(critical_high)} BF16 precision-critical node(s) '
+            '(warp coordinates, output path) in FP32.',
+            flush=True,
+        )
+    else:
+        critical_high = set()
     value_info_map, initializer_map, node_to_init_map = autocast_utils.setup_mappings(model)
     classifier = NodeClassifier(
         model,
@@ -831,6 +844,7 @@ def prepare_precision_context(source_model, precision, pretyped_source):
         'custom_ops': sanitizer.custom_ops,
         'forced_low': set(sanitizer.custom_ops_low_precision_nodes or []),
         'base_high': set(base_high),
+        'critical_high': critical_high,
         'fingerprint': fingerprint,
         'index': index,
         'converter_type': precision_converter_type(onnx_utils, autocast_utils, PrecisionConverter),
@@ -997,35 +1011,33 @@ def _promote_pretyped_nodes_to_fp32(base_model, blacklisted_nodes):
     return model
 
 
-def _wrap_bf16_io_as_fp16(model):
-    """Present a BF16 graph's inputs and outputs as FP16, leaving its interior alone.
+def _expose_io_as_fp16(model, internal_types):
+    """Present matching graph inputs and outputs as FP16, leaving its interior alone.
 
-    VapourKit feeds TensorRT from an RGBH (FP16) clip, so a network whose I/O
-    tensors are BF16 receives FP16 bit patterns reinterpreted as BF16 - the same
-    numbers read through the wrong exponent layout, which is what a "corrupt"
-    BF16 engine actually is. Only the boundary is changed here: the graph keeps
-    every node, weight, and precision assignment the converter produced, and a
-    Cast is added on each BF16 input and output.
+    VapourKit feeds TensorRT from an RGBH (FP16) clip. For BF16 builds, the
+    converted graph keeps FP32 internal I/O (or BF16 on pretyped exports) while
+    public bindings remain FP16 via lossless boundary casts.
     """
+    import onnx as _onnx
+
     graph = model.graph
-    bf16 = onnx.TensorProto.BFLOAT16
-    fp16 = onnx.TensorProto.FLOAT16
+    fp16 = _onnx.TensorProto.FLOAT16
 
     initializer_names = {item.name for item in graph.initializer if item.name}
 
-    def is_bf16_tensor(value_info):
+    def matches_internal(value_info):
         return (
             value_info.type.HasField('tensor_type')
-            and value_info.type.tensor_type.elem_type == bf16
+            and value_info.type.tensor_type.elem_type in internal_types
         )
 
     # An initializer listed as a graph input is a weight, not a network input.
-    bf16_inputs = [
+    wrapped_inputs = [
         item for item in graph.input
-        if is_bf16_tensor(item) and item.name not in initializer_names
+        if matches_internal(item) and item.name not in initializer_names
     ]
-    bf16_outputs = [item for item in graph.output if is_bf16_tensor(item)]
-    if not bf16_inputs and not bf16_outputs:
+    wrapped_outputs = [item for item in graph.output if matches_internal(item)]
+    if not wrapped_inputs and not wrapped_outputs:
         return model
 
     used_node_names = {node.name for node in graph.node if node.name}
@@ -1050,10 +1062,11 @@ def _wrap_bf16_io_as_fp16(model):
     internal_value_infos = []
     boundary_names = set()
 
-    # Public FP16 input -> the BF16 tensor the existing graph already consumed.
-    for graph_input in bf16_inputs:
+    # Public FP16 input -> the internal tensor the existing graph already consumed.
+    for graph_input in wrapped_inputs:
         external = graph_input.name
-        internal = unique_name(f'{external}__vapourkit_bf16', used_tensor_names)
+        original_type = graph_input.type.tensor_type.elem_type
+        internal = unique_name(f'{external}__vapourkit_internal', used_tensor_names)
         for node in graph.node:
             for index, name in enumerate(node.input):
                 if name == external:
@@ -1066,32 +1079,32 @@ def _wrap_bf16_io_as_fp16(model):
         graph_input.type.tensor_type.elem_type = fp16
 
         input_casts.append(
-            onnx.helper.make_node(
+            _onnx.helper.make_node(
                 'Cast',
                 [external],
                 [internal],
-                name=unique_name(f'{external}__vapourkit_fp16_to_bf16', used_node_names),
-                to=bf16,
+                name=unique_name(f'{external}__vapourkit_internal', used_node_names),
+                to=original_type,
             )
         )
 
-    # The BF16 tensor the existing graph already produced -> public FP16 output.
-    for graph_output in bf16_outputs:
+    # The internal tensor the existing graph already produced -> public FP16 output.
+    for graph_output in wrapped_outputs:
         external = graph_output.name
-        internal = unique_name(f'{external}__vapourkit_bf16', used_tensor_names)
+        internal = unique_name(f'{external}__vapourkit_internal', used_tensor_names)
         producers = 0
         for node in graph.node:
             for index, name in enumerate(node.output):
                 if name == external:
                     node.output[index] = internal
                     producers += 1
-            # A graph output may also feed further nodes; they want the BF16 value.
+            # A graph output may also feed further nodes; they want the internal value.
             for index, name in enumerate(node.input):
                 if name == external:
                     node.input[index] = internal
         if not producers:
             raise RuntimeError(
-                f'Graph output {external!r} is BF16 but is not produced by any node, '
+                f'Graph output {external!r} is not produced by any node, '
                 'so its FP16 boundary cast could not be inserted.'
             )
 
@@ -1102,16 +1115,16 @@ def _wrap_bf16_io_as_fp16(model):
         graph_output.type.tensor_type.elem_type = fp16
 
         output_casts.append(
-            onnx.helper.make_node(
+            _onnx.helper.make_node(
                 'Cast',
                 [internal],
                 [external],
-                name=unique_name(f'{external}__vapourkit_bf16_to_fp16', used_node_names),
+                name=unique_name(f'{external}__vapourkit_to_fp16', used_node_names),
                 to=fp16,
             )
         )
 
-    # Any stale value_info still typing a boundary tensor as BF16 would contradict
+    # Any stale value_info still typing a boundary tensor as internal would contradict
     # the FP16 interface the graph now declares.
     kept_value_infos = [item for item in graph.value_info if item.name not in boundary_names]
     del graph.value_info[:]
@@ -1125,7 +1138,7 @@ def _wrap_bf16_io_as_fp16(model):
     graph.node.extend(input_casts + existing_nodes + output_casts)
 
     print(
-        f'Exposed the BF16 network boundary as FP16: {len(input_casts)} input '
+        f'Exposed the network boundary as FP16: {len(input_casts)} input '
         f'cast(s), {len(output_casts)} output cast(s).',
         flush=True,
     )
@@ -1134,15 +1147,19 @@ def _wrap_bf16_io_as_fp16(model):
 
 def convert_model_in_memory(context, blacklisted_nodes):
     """Return a type-consistent ONNX graph without writing a temporary model."""
+    import onnx as _onnx
+
     started = time.perf_counter()
     if context['pretyped']:
         mixed_model = _promote_pretyped_nodes_to_fp32(context['model'], blacklisted_nodes)
         if context['precision'] == 'bf16':
-            mixed_model = _wrap_bf16_io_as_fp16(mixed_model)
+            mixed_model = _expose_io_as_fp16(mixed_model, {_onnx.TensorProto.BFLOAT16})
         return mixed_model, time.perf_counter() - started, set(blacklisted_nodes)
 
     all_node_names = {node.name for node in context['model'].graph.node if node.name}
-    high_precision = (context['base_high'] | blacklisted_nodes) - context['forced_low']
+    high_precision = (
+        context['base_high'] | context['critical_high'] | blacklisted_nodes
+    ) - context['forced_low']
     low_precision = all_node_names - high_precision
     converter_type = context['converter_type']
     parameters = inspect.signature(converter_type.__init__).parameters
@@ -1151,9 +1168,10 @@ def convert_model_in_memory(context, blacklisted_nodes):
         'value_info_map': {},
         'initializer_map': {},
         'node_to_init_map': {},
-        # TensorRT model calls in VapourKit use RGBH for FP16/BF16. Keep the
-        # conversion's low-precision I/O behavior from the previous builder.
-        'keep_io_types': False,
+        # BF16 keeps FP32 internal I/O so the skip and output tail never pass
+        # through BF16, with FP16 exposed publicly at the boundary; FP16 keeps
+        # low-precision I/O directly.
+        'keep_io_types': context['precision'] == 'bf16',
         'low_precision_type': context['precision'],
         'custom_ops': context['custom_ops'],
     }
@@ -1167,7 +1185,9 @@ def convert_model_in_memory(context, blacklisted_nodes):
     converter = converter_type(**kwargs)
     mixed_model = converter.convert(sorted(high_precision), sorted(low_precision))
     if context['precision'] == 'bf16':
-        mixed_model = _wrap_bf16_io_as_fp16(mixed_model)
+        mixed_model = _expose_io_as_fp16(
+            mixed_model, {_onnx.TensorProto.FLOAT, _onnx.TensorProto.BFLOAT16}
+        )
     return mixed_model, time.perf_counter() - started, high_precision
 
 
