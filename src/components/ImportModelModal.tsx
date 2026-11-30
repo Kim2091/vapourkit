@@ -3,6 +3,7 @@ import { Upload, Info, Loader2, XCircle, FileUp, AlertTriangle } from 'lucide-re
 import type { ModelImportProgress } from '../electron.d';
 import type { ImportForm } from '../hooks/useModelImport';
 import { getBackendDescriptor } from '../utils/backends';
+import { BF16_PRECISION_HINT } from '../utils/precisionHints';
 import { ModalSectionHeader } from './ModalSectionHeader';
 import { ModalShell } from './ModalShell';
 
@@ -205,6 +206,9 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
                     : (importForm.useFp32 ? 'FP32 (build + inference)' : importForm.useBf16 ? 'BF16 (build + inference)' : 'FP16 (build + inference, recommended)')
                   }
                 </p>
+                {backend.importPrecisions.includes('bf16') && !importForm.useFp32 && importForm.useBf16 && (
+                  <p className="text-[11px] text-ink-500 mb-1.5">{BF16_PRECISION_HINT}</p>
+                )}
                 {!backend.importPrecisions.includes('bf16') ? (
                   // Backends without BF16 builds: only FP16 and FP32
                   <div className="flex items-center gap-1.5">

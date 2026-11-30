@@ -3,6 +3,7 @@ import { Edit3, Trash2 } from 'lucide-react';
 import type { BackendId, ModelFile } from '../electron.d';
 import { notify } from '../utils/notifications';
 import { BACKENDS, getBackendDescriptor } from '../utils/backends';
+import { BF16_PRECISION_HINT } from '../utils/precisionHints';
 import { toCategories } from '../utils/categories';
 import { ModalShell } from './ModalShell';
 import { CategoryChipsInput } from './CategoryChipsInput';
@@ -218,6 +219,9 @@ export function ModelEditDialog({
                 <option key={option} value={option}>{PRECISION_LABELS[option]}</option>
               ))}
             </select>
+            {precision === 'bf16' && (
+              <p className="text-[11px] text-ink-500 mt-1">{BF16_PRECISION_HINT}</p>
+            )}
           </div>
         </div>
 

@@ -38,6 +38,8 @@
 - Cast to the engine's own input type from its build manifest, and pad to a model's spatial multiple, cropping the result.
 - Identify CUDA's selected visible GPU without requiring an active context. Keep same-named model packages' metadata separate.
 - Compare against a pinned CPU ONNX Runtime in a separate process with a 60-second timeout, bounded input/output data, and limited CPU threads. Reference failures are explicit; generic vs-mlrt RIFE/DPIR builds retain their existing path.
+- BF16 TensorRT builds keep optical-flow warp coordinates and the final image path in FP32, reducing line wobble on temporal models. Rebuild existing BF16 engines to get the fix.
+- Engine validation uses a moving-edge test pattern.
 
 ### Choose which GPU runs inference
 Settings → Inference Backend → GPU picks the GPU, and every backend uses it. Until now each backend took its API's first GPU, and those differ: DirectML and NCNN often landed on a laptop's integrated GPU while TensorRT used the NVIDIA one.
