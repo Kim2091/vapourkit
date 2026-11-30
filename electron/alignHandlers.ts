@@ -9,6 +9,7 @@
 // cancelling, ends the one before. A run is reading two whole videos' worth
 // of index on its first go, so it has to be stoppable.
 
+import { sendEvent } from './ipc/send';
 import type { WebContents } from 'electron';
 import { spawn, type ChildProcess } from 'child_process';
 import * as path from 'path';
@@ -19,6 +20,7 @@ import { setupVSEnvironment } from './utils';
 import { createWorkloadSpawnOptions, terminateProcessTree } from './processLifecycle';
 import type { SideChainAlignment } from './chainGraph';
 import { handleContract } from './ipc/handle';
+export type { AlignProgress } from './ipc/types';
 
 /** What align_videos.py measured, before the app adds which video it was against. */
 export type MeasuredAlignment = Omit<SideChainAlignment, 'alignedTo'> & {
@@ -30,12 +32,6 @@ export type MeasuredAlignment = Omit<SideChainAlignment, 'alignedTo'> & {
 export type AlignOutcome =
   | { success: true; alignment: SideChainAlignment }
   | { success: false; error: string; cancelled?: boolean };
-
-export interface AlignProgress {
-  id: string;
-  progress: number;
-  message: string;
-}
 
 /**
  * Reads align_videos.py's stdout, one JSON object per line, into progress
@@ -110,7 +106,7 @@ export function runAlignment(
     stop(id);
 
     const report = (progress: number, message: string) => {
-      if (sender && !sender.isDestroyed()) sender.send('align-progress', { id, progress, message } satisfies AlignProgress);
+      sendEvent(sender, 'onAlignProgress', { id, progress, message });
     };
     const reader = new AlignOutputReader(report, line => logger.debug(`[align] ${line}`));
     const child = spawn(

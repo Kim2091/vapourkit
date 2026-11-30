@@ -9,14 +9,24 @@ import type {
   TrackAudioCodec,
 } from '../electron/encodingSettings';
 import type { ContainerTrack, ExternalTrackProbed } from '../electron/mediaTracks';
-import type { ContractApi, ImportModelParams, InitializeModelParams, ModelBuildResult, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
-import type { ColorimetrySettings, GpuInfo, GpuListResult, InstallResult, ModelFile, RocmMode, RocmSetting, RocmSettingResult, RocmStatus, VsMlrtVersionInfo, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from '../electron/ipc/types';
+import type { ContractApi, EventApi, ImportModelParams, InitializeModelParams, ModelBuildResult, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
+import type { AlignProgress, ColorimetrySettings, EngineBuildStatus, GpuInfo, ModelBuildProgress, PluginDependencyProgress, SetupProgress, UpdateProgress, UpscaleProgress, VideoIndexProgress, VsMlrtProgress, GpuListResult, InstallResult, ModelFile, RocmMode, RocmSetting, RocmSettingResult, RocmStatus, VsMlrtVersionInfo, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from '../electron/ipc/types';
 
 export type ImportModelResult = ModelBuildResult;
+export type ModelInitProgress = ModelBuildProgress;
+export type ModelImportProgress = ModelBuildProgress;
+export type UpdateDownloadProgress = UpdateProgress;
 export type InitializeModelResult = ModelBuildResult;
 
 export type {
+  AlignProgress,
   AudioTrackRule,
+  EngineBuildStatus,
+  PluginDependencyProgress,
+  SetupProgress,
+  UpscaleProgress,
+  VideoIndexProgress,
+  VsMlrtProgress,
   ColorimetrySettings,
   GpuInfo,
   GpuListResult,
@@ -49,11 +59,11 @@ export type {
 };
 
 /**
- * window.electronAPI. Every call into main is declared in
- * electron/ipc/contract.ts and comes from ContractApi; what is written out
- * here is event subscriptions, the platform, and the file-path helper.
+ * window.electronAPI. Every call into main and every event from it is
+ * declared in electron/ipc/contract.ts (ContractApi, EventApi); only the
+ * platform and the file-path helper are written out here.
  */
-export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
+export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod>, EventApi {
   // Contract methods whose payloads the renderer types (RendererTypedMethod):
   // the queue, filter templates and workflows are this side's records, which
   // main only checks are objects and stores.
@@ -68,35 +78,9 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
   importWorkflow: (filePath: string) => Promise<{ success: boolean; workflow?: WorkflowData; error?: string }>;
   getFilterConfigurations: () => Promise<Filter[]>;
 
-  // Dependency management
   platform: NodeJS.Platform;
-  onSetupProgress: (callback: (progress: SetupProgress) => void) => () => void;
-
-  // Video operations
-  onAlignProgress: (callback: (progress: { id: string; progress: number; message: string }) => void) => () => void;
-  onVideoIndexProgress: (callback: (progress: { percentage: number; complete: boolean }) => void) => () => void;
-
+  /** The path of a dropped or picked File (webUtils.getPathForFile). */
   getFilePathFromFile: (file: File) => string;
-
-  // Model operations
-  onModelInitProgress: (callback: (progress: ModelInitProgress) => void) => () => void;
-  onModelImportProgress: (callback: (progress: ModelImportProgress) => void) => () => void;
-
-  // Upscaling operations
-  onUpscaleProgress: (callback: (progress: UpscaleProgress) => void) => () => void;
-  onEngineBuildProgress: (callback: (status: EngineBuildStatus) => void) => () => void;
-
-  // Console logs
-  onDevConsoleLog: (callback: (log: DevConsoleLog) => void) => () => void;
-
-  // Plugin dependency operations
-  onPluginDependencyProgress: (callback: (progress: PluginDependencyProgress) => void) => () => void;
-
-  // Update operations
-  onUpdateDownloadProgress: (callback: (progress: UpdateDownloadProgress) => void) => () => void;
-
-  // vs-mlrt version management
-  onVsMlrtUpdateProgress: (callback: (progress: { progress: number; message: string }) => void) => () => void;
 }
 
 /** What the last app update did on its own; see electron/installLedger.ts. */
@@ -131,30 +115,11 @@ export interface UpdateReportSnapshot {
   decisions: TemplateDecision[];
 }
 
-export interface DevConsoleLog {
-  level: 'info' | 'warn' | 'error' | 'debug';
-  message: string;
-  timestamp: string;
-}
-
 /** An install failure as the UI shows it: the sentence up front, the evidence behind "Details". */
 export interface InstallFailureInfo {
   summary: string;
   evidence?: string;
   logPath?: string;
-}
-
-export interface SetupProgress {
-  // 'retrying': an attempt failed and another is starting; 'warning': worth
-  // showing, stops nothing. Only 'complete' and 'error' end a phase.
-  type: 'download' | 'extract' | 'installing' | 'python-setup' | 'retrying' | 'warning' | 'complete' | 'error' | 'model-extract';
-  component: string;
-  progress: number;
-  message: string;
-  summary?: string;
-  evidence?: string;
-  logPath?: string;
-  warnings?: string[];
 }
 
 /** One selectable step of the chain, as the open script exposes it. */
@@ -206,48 +171,11 @@ export interface VideoInfo {
   outputScanType?: string;
 }
 
-export interface ModelInitProgress {
-  type: 'converting' | 'complete' | 'error';
-  progress: number;
-  message: string;
-  enginePath?: string;
-}
-
-export interface ModelImportProgress {
-  type: 'validating' | 'copying' | 'converting' | 'complete' | 'error';
-  progress: number;
-  message: string;
-  enginePath?: string;
-  detectedShape?: string;
-  detectedStatic?: boolean;
-}
-
 /**
  * Status of a TensorRT engine being built at runtime inside vspipe, parsed from
  * the `[vk-build]` stderr protocol (see electron/engineBuildProtocol.ts).
  * `percent` is absent when the emitting tool reports no progress.
  */
-export interface EngineBuildStatus {
-  status: 'building' | 'idle';
-  label?: string;
-  percent?: number;
-}
-
-export interface UpscaleProgress {
-  type: 'progress' | 'complete' | 'error' | 'preview-frame';
-  currentFrame: number;
-  totalFrames: number;
-  fps: number;
-  percentage: number;
-  message: string;
-  previewFrame?: string;
-  isStopping?: boolean;
-  eta?: number | null; // Estimated seconds remaining, null if not yet calculable
-  gpuMemoryUsed?: number; // GPU VRAM used in MB
-  gpuMemoryTotal?: number; // GPU VRAM total in MB
-  gpuUtilization?: number; // GPU utilization percentage 0-100
-}
-
 export interface UpscaleResult {
   success: boolean;
   outputPath?: string;
@@ -491,16 +419,6 @@ export interface WorkflowData {
   };
 }
 
-export interface PluginDependencyProgress {
-  type: 'installing' | 'retrying' | 'warning' | 'complete' | 'error';
-  progress: number;
-  message: string;
-  summary?: string;
-  evidence?: string;
-  logPath?: string;
-  warnings?: string[];
-}
-
 export interface UpdateInfo {
   available: boolean;
   currentVersion: string;
@@ -510,12 +428,6 @@ export interface UpdateInfo {
   publishedAt: string;
   /** How this copy updates; see electron/updateMode.ts. */
   mode?: 'auto' | 'portable' | 'manual' | 'off';
-}
-
-export interface UpdateDownloadProgress {
-  percent: number;
-  transferred: number;
-  total: number;
 }
 
 export type UpdateActionResult =

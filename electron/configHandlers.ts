@@ -371,7 +371,7 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
       // Use the unified VsMlrtManager to download and install TensorRT
       await VsMlrtManager.downloadAndInstall(
         'tensorrt',
-        VsMlrtManager.createWindowProgressCallback(mainWindow, 'vsmlrt-update-progress')
+        VsMlrtManager.createWindowProgressCallback(mainWindow)
       );
 
       // Update the stored version

@@ -22,11 +22,8 @@ export type EngineBuildEvent =
   | { type: 'end'; label: string };
 
 /** Payload sent to the renderer over the `engine-build-progress` channel. */
-export interface EngineBuildStatus {
-  status: 'building' | 'idle';
-  label?: string;
-  percent?: number;
-}
+import type { EngineBuildStatus } from './ipc/types';
+export type { EngineBuildStatus } from './ipc/types';
 
 const MARKER = '[vk-build]';
 

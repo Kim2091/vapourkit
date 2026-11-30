@@ -1,3 +1,4 @@
+import { sendEvent } from './ipc/send';
 import { BrowserWindow } from 'electron';
 import { logger } from './logger';
 
@@ -11,12 +12,7 @@ export function sendModelImportProgress(
   message: string,
   enginePath?: string
 ) {
-  mainWindow?.webContents.send('model-import-progress', {
-    type,
-    progress,
-    message,
-    enginePath
-  });
+  sendEvent(mainWindow, 'onModelImportProgress', { type, progress, message, enginePath });
 }
 
 /**

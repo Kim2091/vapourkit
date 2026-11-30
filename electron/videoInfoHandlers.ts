@@ -3,6 +3,7 @@
 // IPC for reading a source video's metadata (indexing it with BestSource,
 // with progress). Split out of videoHandlers.ts.
 
+import { sendEvent } from './ipc/send';
 import { BrowserWindow } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs-extra';
@@ -21,18 +22,14 @@ export function registerVideoInfoHandlers(mainWindow: BrowserWindow | null) {
 
       // Stream BestSource indexing progress to the renderer
       const onProgress = (percentage: number) => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('video-index-progress', { percentage, complete: false });
-        }
+        sendEvent(mainWindow, 'onVideoIndexProgress', { percentage, complete: false });
       };
 
       let frameCount: number | undefined;
       try {
         frameCount = await getVideoFrameCount(filePath, onProgress);
       } finally {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('video-index-progress', { percentage: 100, complete: true });
-        }
+        sendEvent(mainWindow, 'onVideoIndexProgress', { percentage: 100, complete: true });
       }
 
       const info: SourceVideoInfo = {

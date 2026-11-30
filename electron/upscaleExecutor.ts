@@ -1,3 +1,4 @@
+import { sendEvent } from './ipc/send';
 import { FpsEstimator, JpegFrameSplitter } from './pipelineMonitor';
 import { MatroskaPipe } from './matroskaPipe';
 import { FFmpegProgress } from './ffmpegProgress';
@@ -8,6 +9,8 @@ import * as path from 'path';
 import * as fs from 'fs-extra';
 import { BrowserWindow } from 'electron';
 import { logger } from './logger';
+import type { UpscaleProgress } from './ipc/types';
+export type { UpscaleProgress } from './ipc/types';
 import { PATHS } from './constants';
 import { setupVSEnvironment, pollGpuStats, GpuStats } from './utils';
 import { FFmpegManager } from './ffmpegManager';
@@ -36,21 +39,6 @@ export interface RunProbes {
   sourceTracks?: ContainerTrack[];
   /** The script's output clip, from getOutputInfo(). */
   output: OutputInfo;
-}
-
-export interface UpscaleProgress {
-  type: 'progress' | 'complete' | 'error' | 'preview-frame';
-  currentFrame: number;
-  totalFrames: number;
-  fps: number;
-  percentage: number;
-  message: string;
-  previewFrame?: string; // Base64 encoded PNG
-  isStopping?: boolean; // Indicates if the process is stopping
-  eta?: number | null; // Estimated seconds remaining, null if not yet calculable
-  gpuMemoryUsed?: number; // GPU VRAM used in MB
-  gpuMemoryTotal?: number; // GPU VRAM total in MB
-  gpuUtilization?: number; // GPU utilization percentage 0-100
 }
 
 export class UpscaleExecutor {
@@ -108,7 +96,7 @@ export class UpscaleExecutor {
 
   private sendProgress(progress: UpscaleProgress) {
     if (this.mainWindow && !this.mainWindow.isDestroyed()) {
-      this.mainWindow.webContents.send('upscale-progress', progress);
+      sendEvent(this.mainWindow, 'onUpscaleProgress', progress);
 
       // Update Windows taskbar progress bar
       if (progress.type === 'progress') {
@@ -124,9 +112,7 @@ export class UpscaleExecutor {
    * process close/error/cancel path with `idle` so a banner can never stick.
    */
   private sendEngineBuildStatus(status: EngineBuildStatus) {
-    if (this.mainWindow && !this.mainWindow.isDestroyed()) {
-      this.mainWindow.webContents.send('engine-build-progress', status);
-    }
+    sendEvent(this.mainWindow, 'onEngineBuildProgress', status);
     this.onEngineBuildStatus?.(status);
   }
 

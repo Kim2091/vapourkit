@@ -1,9 +1,12 @@
 // electron/pluginInstaller.ts
+import { sendEvent } from './ipc/send';
 import { BrowserWindow } from 'electron';
 import * as path from 'path';
 import * as os from 'os';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
+import type { PluginDependencyProgress } from './ipc/types';
+export type { PluginDependencyProgress } from './ipc/types';
 import { IS_WINDOWS, PATHS, PYTHON_VERSION } from './constants';
 import { configManager } from './configManager';
 import { getBundledBasePath } from './utils';
@@ -63,20 +66,6 @@ export type InstallMode = 'partial' | 'complete';
  * 'warning' something to tell the user that does not stop the install; only
  * 'complete' and 'error' end one.
  */
-export interface PluginDependencyProgress {
-  type: 'installing' | 'retrying' | 'warning' | 'complete' | 'error';
-  progress: number;
-  message: string;
-  summary?: string;
-  evidence?: string;
-  logPath?: string;
-  warnings?: string[];
-}
-
-interface SetupProgressEvent extends PluginDependencyProgress {
-  component: string;
-}
-
 /**
  * pip's cache only saves downloads, and an NVIDIA install puts ~5 GB in it
  * (a 1.8 GB torch wheel alone). It earns its space within one install - the
@@ -152,12 +141,10 @@ export class PluginInstaller {
   }
 
   private sendProgress(progress: PluginDependencyProgress) {
-    if (!this.mainWindow) return;
     if (this.useSetupChannel) {
-      const setupEvent: SetupProgressEvent = { ...progress, component: 'Plugins' };
-      this.mainWindow.webContents.send('setup-progress', setupEvent);
+      sendEvent(this.mainWindow, 'onSetupProgress', { ...progress, component: 'Plugins' });
     } else {
-      this.mainWindow.webContents.send('plugin-dependency-progress', progress);
+      sendEvent(this.mainWindow, 'onPluginDependencyProgress', progress);
     }
   }
 
@@ -764,14 +751,11 @@ export class PluginInstaller {
     }
   }
 
-  /** Reloads models and configs, and tells the renderer to refresh. Non-fatal. */
+  /** Reloads models and configs. Non-fatal. */
   private async reloadBackend(): Promise<void> {
     try {
       await configManager.load();
       logger.info('Backend reloaded successfully');
-      if (this.mainWindow) {
-        this.mainWindow.webContents.send('backend-reloaded');
-      }
     } catch (error) {
       logger.error('Failed to reload backend:', error);
     }
@@ -781,7 +765,7 @@ export class PluginInstaller {
     logger.info('Checking if plugin dependencies are installed');
 
     // The persisted vendor is refreshed at every app mount by the
-    // detect-cuda-support handler, so the probe is a cold-start fallback only.
+    // get-inference-backend-info handler, so the probe is a cold-start fallback only.
     const vendor = configManager.getGpuVendor() ?? await detectGpuVendor();
 
     // Normalized (PEP 503) names — compared against pip list output with
@@ -899,14 +883,12 @@ export class PluginInstaller {
   }
 
   emitSetupComplete(): void {
-    if (this.mainWindow) {
-      this.mainWindow.webContents.send('setup-progress', {
-        type: 'complete',
-        component: 'All Dependencies',
-        progress: 100,
-        message: 'All dependencies and plugins installed successfully!',
-      });
-    }
+    sendEvent(this.mainWindow, 'onSetupProgress', {
+      type: 'complete',
+      component: 'All Dependencies',
+      progress: 100,
+      message: 'All dependencies and plugins installed successfully!',
+    });
   }
 
   /**

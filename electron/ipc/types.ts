@@ -258,3 +258,87 @@ export interface VsMlrtVersionInfo {
   engineCount: number;
   needsNotification: boolean;
 }
+
+// ---- Events: what main sends the renderer (ipcEvents in contract.ts) ----
+
+/** Setup's progress, the core runtime and then the plugins. */
+export interface SetupProgress {
+  // 'retrying': an attempt failed and another is starting; 'warning': worth
+  // showing, stops nothing. Only 'complete' and 'error' end a phase.
+  type: 'download' | 'extract' | 'installing' | 'python-setup' | 'retrying' | 'warning' | 'complete' | 'error' | 'model-extract';
+  component: string;
+  progress: number;
+  message: string;
+  /** On 'error': the one sentence to show, the lines it came from, and the log */
+  summary?: string;
+  evidence?: string;
+  logPath?: string;
+  warnings?: string[];
+}
+
+/** A plugin package install or uninstall outside setup. */
+export interface PluginDependencyProgress {
+  type: 'installing' | 'retrying' | 'warning' | 'complete' | 'error';
+  progress: number;
+  message: string;
+  summary?: string;
+  evidence?: string;
+  logPath?: string;
+  warnings?: string[];
+}
+
+/** An engine build for a model already in the folder, or an import. */
+export interface ModelBuildProgress {
+  type: 'validating' | 'copying' | 'converting' | 'complete' | 'error';
+  progress: number;
+  message: string;
+  enginePath?: string;
+  /** Set when a static-shape build only worked without shape arguments. */
+  detectedShape?: string;
+  detectedStatic?: boolean;
+}
+
+/** A processing run. */
+export interface UpscaleProgress {
+  type: 'progress' | 'complete' | 'error' | 'preview-frame';
+  currentFrame: number;
+  totalFrames: number;
+  fps: number;
+  percentage: number;
+  message: string;
+  previewFrame?: string;
+  /** The run is stopping */
+  isStopping?: boolean;
+  /** Estimated seconds remaining, null until it can be estimated */
+  eta?: number | null;
+  /** GPU VRAM used and total in MB, and utilisation 0-100 */
+  gpuMemoryUsed?: number;
+  gpuMemoryTotal?: number;
+  gpuUtilization?: number;
+}
+
+/** A TensorRT engine build inside vspipe or the preview (engineBuildProtocol.ts). */
+export interface EngineBuildStatus {
+  status: 'building' | 'idle';
+  label?: string;
+  percent?: number;
+}
+
+/** BestSource indexing a source, which can take a while on a cold cache. */
+export interface VideoIndexProgress {
+  percentage: number;
+  complete: boolean;
+}
+
+/** Lining up a Load Video's file with the main video. */
+export interface AlignProgress {
+  id: string;
+  progress: number;
+  message: string;
+}
+
+/** Downloading and installing a vs-mlrt backend. */
+export interface VsMlrtProgress {
+  progress: number;
+  message: string;
+}

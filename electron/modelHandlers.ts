@@ -1,3 +1,4 @@
+import { sendEvent } from './ipc/send';
 import { modelMetadataKey } from './modelIdentity';
 import { hasBuiltEngine, importModelPackage, listModelFiles } from './modelPackage';
 import { describeModel } from './modelContract';
@@ -44,7 +45,7 @@ async function buildModelEngine(
   mainWindow: BrowserWindow | null,
   provider: InferenceProvider,
   params: EngineBuildParams,
-  channel: 'model-init-progress' | 'model-import-progress',
+  channel: 'onModelInitProgress' | 'onModelImportProgress',
   baseProgress: number,
   progressRange: number,
   onProgress: (message: string, progress: number) => void,
@@ -65,7 +66,7 @@ async function buildModelEngine(
     if (outcome.staticShapeFallback) {
       const { detectedShape } = outcome.staticShapeFallback;
       logger.model('Static shape build succeeded with fallback to no shape parameters');
-      mainWindow?.webContents.send(channel, {
+      sendEvent(mainWindow, channel, {
         type: 'converting',
         progress: baseProgress + progressRange,
         message: `Build succeeded without shape parameters.${detectedShape ? ` Detected shape: ${detectedShape}` : ''}`,
@@ -204,12 +205,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
 
         // Send progress updates
         const sendProgress = (type: 'converting' | 'complete' | 'error', progress: number, message: string, enginePath?: string) => {
-          mainWindow?.webContents.send('model-init-progress', {
-            type,
-            progress,
-            message,
-            enginePath
-          });
+          sendEvent(mainWindow, 'onModelInitProgress', { type, progress, message, enginePath });
         };
 
         const inspected = await inspectResolvedOnnxGraph(params.onnxPath);
@@ -238,7 +234,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
             useStaticShape: params.useStaticShape || false,
             customBuildParams: params.useCustomTrtexecParams ? params.customTrtexecParams : undefined,
           },
-          'model-init-progress',
+          'onModelInitProgress',
           0,
           99,
           (message, progress) => sendProgress('converting', progress, message),
@@ -274,7 +270,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
         const errorMsg = error instanceof Error ? error.message : 'Unknown error';
         logger.error('Model initialization failed:', errorMsg);
         
-        mainWindow?.webContents.send('model-init-progress', {
+        sendEvent(mainWindow, 'onModelInitProgress', {
           type: 'error',
           progress: 0,
           message: `Initialization failed: ${errorMsg}`
@@ -396,7 +392,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
             useStaticShape: params.useStaticShape || false,
             customBuildParams: params.useCustomTrtexecParams ? params.customTrtexecParams : undefined,
           },
-          'model-import-progress',
+          'onModelImportProgress',
           30,
           69,
           (message, progress) => {

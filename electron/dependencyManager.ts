@@ -1,3 +1,4 @@
+import { sendEvent } from './ipc/send';
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import { app, BrowserWindow} from 'electron';
@@ -54,9 +55,7 @@ export class DependencyManager {
   };
 
   private sendProgress(progress: DownloadProgress) {
-    if (this.mainWindow) {
-      this.mainWindow.webContents.send('setup-progress', progress);
-    }
+    sendEvent(this.mainWindow, 'onSetupProgress', progress);
   }
 
 

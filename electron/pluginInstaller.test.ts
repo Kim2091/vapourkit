@@ -89,7 +89,8 @@ type Sent = { channel: string; payload: { type: string; message: string; summary
 
 function createInstaller() {
   const sent: Sent[] = [];
-  const window = { webContents: { send: (channel: string, payload: Sent['payload']) => sent.push({ channel, payload }) } };
+  const webContents = { isDestroyed: () => false, send: (channel: string, payload: Sent['payload']) => sent.push({ channel, payload }) };
+  const window = { isDestroyed: () => false, webContents };
   const installer = new PluginInstaller(window as never);
   return { installer, sent, errors: () => sent.filter(event => event.payload.type === 'error') };
 }

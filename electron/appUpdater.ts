@@ -8,6 +8,7 @@
 // An install never starts while a render, an engine build or a change to the
 // Python environment is running; the user is told what to wait for instead.
 
+import { sendEvent } from './ipc/send';
 import { app, shell, type WebContents } from 'electron';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
@@ -138,7 +139,7 @@ async function downloadPortable(report: (progress: UpdateProgress) => void): Pro
 export function downloadUpdate(sender: WebContents | null): Promise<UpdateResult> {
   if (downloading) return downloading;
   const report = (progress: UpdateProgress) => {
-    if (sender && !sender.isDestroyed()) sender.send('update-download-progress', progress);
+    sendEvent(sender, 'onUpdateDownloadProgress', progress);
   };
   const current = getUpdateMode();
   const run = current === 'auto'

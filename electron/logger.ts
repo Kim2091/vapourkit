@@ -94,28 +94,8 @@ rotateLogIfNeeded().catch(err => {
   console.error('Log rotation failed:', err);
 });
 
-// Helper to format log messages with arguments
-const formatMessage = (message: string, args: any[]): string => {
-  return args.length > 0 
-    ? `${message} ${args.map(a => typeof a === 'object' ? JSON.stringify(a) : String(a)).join(' ')}` 
-    : message;
-};
-
-// NOTE: Real-time IPC log forwarding has been removed to improve performance.
-// The renderer now polls the log file every second instead.
-// This dramatically reduces IPC traffic during long processing sessions and
-// prevents memory/render issues that could cause the UI to go blank.
-// 
-// The sendToRenderer function is kept but commented out for reference:
-// const sendToRenderer = (level: string, message: string, ...args: any[]) => {
-//   if (mainWindowRef && !mainWindowRef.isDestroyed()) {
-//     mainWindowRef.webContents.send('dev-console-log', {
-//       level,
-//       message: formatMessage(message, args),
-//       timestamp: new Date().toISOString()
-//     });
-//   }
-// };
+// Log lines are not pushed to the renderer: it polls the log file instead
+// (read-log-tail), which keeps IPC quiet through long runs.
 
 export const logger = {
   info: (message: string, ...args: any[]) => {

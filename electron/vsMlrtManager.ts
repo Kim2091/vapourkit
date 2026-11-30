@@ -1,4 +1,5 @@
 // electron/vsMlrtManager.ts
+import { sendEvent } from './ipc/send';
 import { BrowserWindow } from 'electron';
 import { VS_MLRT_VERSION, PYPI_EXTRA_INDEX_ARGS } from './constants';
 import { pipInstall, throwIfFailed, withPipLock } from './pip';
@@ -9,10 +10,9 @@ import { getProvider, type BackendId } from './providers/registry';
 
 export type VsMlrtComponent = 'tensorrt';
 
-export interface VsMlrtDownloadProgress {
-  progress: number;
-  message: string;
-}
+/** Shared with the renderer's update dialog (ipc/types.ts). */
+export type { VsMlrtProgress as VsMlrtDownloadProgress } from './ipc/types';
+import type { VsMlrtProgress as VsMlrtDownloadProgress } from './ipc/types';
 
 export type VsMlrtProgressCallback = (progress: VsMlrtDownloadProgress) => void;
 
@@ -107,17 +107,8 @@ export class VsMlrtManager {
     logger.info(`=== ${componentName} installation completed ===`);
   }
 
-  /**
-   * Create a progress callback that sends updates to a BrowserWindow
-   */
-  static createWindowProgressCallback(
-    window: BrowserWindow | null,
-    eventName: string
-  ): VsMlrtProgressCallback {
-    return (progress: VsMlrtDownloadProgress) => {
-      if (window) {
-        window.webContents.send(eventName, progress);
-      }
-    };
+  /** A progress callback that reports to the renderer's vs-mlrt update dialog. */
+  static createWindowProgressCallback(window: BrowserWindow | null): VsMlrtProgressCallback {
+    return progress => sendEvent(window, 'onVsMlrtUpdateProgress', progress);
   }
 }

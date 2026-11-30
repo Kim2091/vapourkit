@@ -5,6 +5,7 @@
 // The preview state lives here because only these handlers change it.
 // Split out of videoHandlers.ts.
 
+import { sendEvent } from './ipc/send';
 import { setPreviewEnabled } from './previewSettings';
 import { BrowserWindow, MessageChannelMain, type MessagePortMain } from 'electron';
 import * as path from 'path';
@@ -171,11 +172,7 @@ export function registerPreviewHandlers(
       // feeds the build banner so a minutes-long open explains itself. It
       // waits in its own slot, so a cancel or the app quitting stops it too.
       const session = new PreviewSession();
-      session.onBuildStatus = status => {
-        if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('engine-build-progress', status);
-        }
-      };
+      session.onBuildStatus = status => sendEvent(mainWindow, 'onEngineBuildProgress', status);
       openingJob = openingPreviewJob.start({
         session,
         removeScript: () => scriptGenerator.cleanupScript(scriptPath),

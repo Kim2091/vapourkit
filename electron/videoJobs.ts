@@ -4,6 +4,7 @@
 // evaluation slots, how a script is evaluated, and how a request becomes a
 // generator config.
 
+import { sendEvent } from './ipc/send';
 import { BrowserWindow } from 'electron';
 import * as path from 'path';
 import { configManager } from './configManager';
@@ -71,11 +72,7 @@ export function createScriptEvaluator(
       dependencyManager.getPythonExecutablePath(),
       path.dirname(vspipePath),
     );
-    extractor.onBuildStatus = status => {
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('engine-build-progress', status);
-      }
-    };
+    extractor.onBuildStatus = status => sendEvent(mainWindow, 'onEngineBuildProgress', status);
     infoJob.start(extractor);
     const info = await extractor.getOutputInfo(scriptPath);
     infoJob.release(extractor);

@@ -9,10 +9,9 @@
 //   - the renderer's ElectronAPI type gains it (src/electron.d.ts extends
 //     ContractApi).
 // So a method cannot take one shape in the renderer and another in main.
-// Every call from the renderer goes through here; contractRatchet.test.ts
-// fails on a handler registered any other way. (Events main sends the other
-// way, and the platform and file-path helpers, are still written out in
-// preload.ts.)
+// The events main sends back are a second table at the end (ipcEvents).
+// Every call and event goes through these; contractRatchet.test.ts fails on
+// a handler registered, or an event sent, any other way.
 //
 // The preload is bundled (scripts/bundlePreload.mjs), so this file may be
 // imported there; keep it to zod, type-only imports and modules that import
@@ -20,7 +19,16 @@
 
 import { z } from 'zod';
 import type {
+  AlignProgress,
   ColorimetrySettings,
+  EngineBuildStatus,
+  ModelBuildProgress,
+  PluginDependencyProgress,
+  SetupProgress,
+  UpdateProgress,
+  UpscaleProgress,
+  VideoIndexProgress,
+  VsMlrtProgress,
   GpuListResult,
   GpuStats,
   InstallResult,
@@ -493,3 +501,42 @@ export type RendererTypedMethod =
   | 'getFilterTemplates' | 'saveFilterTemplate' | 'importTemplateFile'
   | 'exportWorkflow' | 'importWorkflow'
   | 'getFilterConfigurations';
+
+// ---- Events ----------------------------------------------------------------
+//
+// What main sends the renderer unasked, each as an onX subscription on
+// window.electronAPI: main sends with sendEvent (send.ts), the preload builds
+// the subscription from this table, and the renderer's type gains it
+// (EventApi). The payload type is the one place either side learns its shape.
+
+export interface IpcEvent<P = unknown> {
+  channel: string;
+  /** Phantom: carries the payload type, never set. */
+  readonly payload?: P;
+}
+
+function event<P>(channel: string): IpcEvent<P> {
+  return { channel };
+}
+
+export const ipcEvents = {
+  onSetupProgress: event<SetupProgress>('setup-progress'),
+  onPluginDependencyProgress: event<PluginDependencyProgress>('plugin-dependency-progress'),
+  onModelInitProgress: event<ModelBuildProgress>('model-init-progress'),
+  onModelImportProgress: event<ModelBuildProgress>('model-import-progress'),
+  onUpscaleProgress: event<UpscaleProgress>('upscale-progress'),
+  onEngineBuildProgress: event<EngineBuildStatus>('engine-build-progress'),
+  onVideoIndexProgress: event<VideoIndexProgress>('video-index-progress'),
+  onAlignProgress: event<AlignProgress>('align-progress'),
+  onUpdateDownloadProgress: event<UpdateProgress>('update-download-progress'),
+  onVsMlrtUpdateProgress: event<VsMlrtProgress>('vsmlrt-update-progress'),
+} satisfies Record<string, IpcEvent>;
+
+export type IpcEvents = typeof ipcEvents;
+export type EventName = keyof IpcEvents;
+export type EventPayload<K extends EventName> = IpcEvents[K] extends IpcEvent<infer P> ? P : never;
+
+/** The window.electronAPI subscriptions: each returns its unsubscribe. */
+export type EventApi = {
+  [K in EventName]: (callback: (payload: EventPayload<K>) => void) => () => void;
+};

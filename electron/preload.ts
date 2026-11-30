@@ -1,6 +1,6 @@
 // electron/preload.ts
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
-import { ipcContract, type ContractApi } from './ipc/contract';
+import { ipcContract, ipcEvents, type ContractApi, type EventApi } from './ipc/contract';
 
 // The methods ipc/contract.ts declares, one invoke (or sendSync) each. (This
 // file is bundled - scripts/bundlePreload.mjs - since a sandboxed preload
@@ -14,82 +14,24 @@ const contractApi = Object.fromEntries(
   ]),
 ) as ContractApi;
 
+// One subscription per event ipc/contract.ts declares; each returns its
+// unsubscribe.
+const eventApi = Object.fromEntries(
+  Object.entries(ipcEvents).map(([name, { channel }]) => [
+    name,
+    (callback: (payload: unknown) => void) => {
+      const listener = (_event: unknown, payload: unknown) => callback(payload);
+      ipcRenderer.on(channel, listener);
+      return () => { ipcRenderer.removeListener(channel, listener); };
+    },
+  ]),
+) as EventApi;
+
 contextBridge.exposeInMainWorld('electronAPI', {
   ...contractApi,
-  // Dependency management
+  ...eventApi,
   platform: process.platform,
-  onSetupProgress: (callback: (progress: any) => void) => {
-    const listener = (event: any, progress: any) => callback(progress);
-    ipcRenderer.on('setup-progress', listener);
-    return () => ipcRenderer.removeListener('setup-progress', listener);
-  },
-
-  // Video operations
-  onAlignProgress: (callback: (progress: { id: string; progress: number; message: string }) => void) => {
-    const listener = (_event: unknown, progress: { id: string; progress: number; message: string }) => callback(progress);
-    ipcRenderer.on('align-progress', listener);
-    return () => { ipcRenderer.removeListener('align-progress', listener); };
-  },
-  onVideoIndexProgress: (callback: (progress: { percentage: number; complete: boolean }) => void) => {
-    const listener = (event: any, progress: { percentage: number; complete: boolean }) => callback(progress);
-    ipcRenderer.on('video-index-progress', listener);
-    return () => ipcRenderer.removeListener('video-index-progress', listener);
-  },
-
   getFilePathFromFile: (file: File) => webUtils.getPathForFile(file),
-  
-  // Model operations
-  onModelInitProgress: (callback: (progress: any) => void) => {
-    const listener = (event: any, progress: any) => callback(progress);
-    ipcRenderer.on('model-init-progress', listener);
-    return () => ipcRenderer.removeListener('model-init-progress', listener);
-  },
-  onModelImportProgress: (callback: (progress: any) => void) => {
-    const listener = (event: any, progress: any) => callback(progress);
-    ipcRenderer.on('model-import-progress', listener);
-    return () => ipcRenderer.removeListener('model-import-progress', listener);
-  },
-
-  // Upscaling operations
-  onUpscaleProgress: (callback: (progress: any) => void) => {
-    const listener = (event: any, progress: any) => callback(progress);
-    ipcRenderer.on('upscale-progress', listener);
-    return () => ipcRenderer.removeListener('upscale-progress', listener);
-  },
-  // Runtime TensorRT engine builds inside vspipe (see the [vk-build] protocol)
-  onEngineBuildProgress: (callback: (status: any) => void) => {
-    const listener = (event: any, status: any) => callback(status);
-    ipcRenderer.on('engine-build-progress', listener);
-    return () => ipcRenderer.removeListener('engine-build-progress', listener);
-  },
-
-  // Console logs
-  onDevConsoleLog: (callback: (log: any) => void) => {
-    const listener = (event: any, log: any) => callback(log);
-    ipcRenderer.on('dev-console-log', listener);
-    return () => ipcRenderer.removeListener('dev-console-log', listener);
-  },
-
-  // Plugin dependency operations
-  onPluginDependencyProgress: (callback: (progress: any) => void) => {
-    const listener = (event: any, progress: any) => callback(progress);
-    ipcRenderer.on('plugin-dependency-progress', listener);
-    return () => ipcRenderer.removeListener('plugin-dependency-progress', listener);
-  },
-  
-  // Update operations
-  onUpdateDownloadProgress: (callback: (progress: { percent: number; transferred: number; total: number }) => void) => {
-    const listener = (_event: unknown, progress: { percent: number; transferred: number; total: number }) => callback(progress);
-    ipcRenderer.on('update-download-progress', listener);
-    return () => { ipcRenderer.removeListener('update-download-progress', listener); };
-  },
-  
-  // vs-mlrt version management
-  onVsMlrtUpdateProgress: (callback: (progress: any) => void) => {
-    const listener = (event: any, progress: any) => callback(progress);
-    ipcRenderer.on('vsmlrt-update-progress', listener);
-    return () => ipcRenderer.removeListener('vsmlrt-update-progress', listener);
-  },
 });
 
 // Preload is the one main-process file that runs in a renderer, and the

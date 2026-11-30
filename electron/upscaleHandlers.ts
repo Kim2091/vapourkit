@@ -4,6 +4,7 @@
 // workflow produces (its validation), the run itself, cancelling or killing
 // it, and comparing the result. Split out of videoHandlers.ts.
 
+import { sendEvent } from './ipc/send';
 import { nvencPreflight } from './nvencPreflight';
 import { nvencEncoderOf } from './encodingSupport';
 import { BrowserWindow, dialog } from 'electron';
@@ -229,12 +230,12 @@ export function registerUpscaleHandlers(
             lastIndexPct = pct;
             qlog(`Indexing source: ${pct}%`);
           }
-          mainWindow?.webContents.send('video-index-progress', { percentage: pct, complete: false });
+          sendEvent(mainWindow, 'onVideoIndexProgress', { percentage: pct, complete: false });
         });
         const totalFrames = outputInfo.frames;
         qlog(`Total frames to process: ${totalFrames}`);
 
-        mainWindow?.webContents.send('video-index-progress', { percentage: 100, complete: true });
+        sendEvent(mainWindow, 'onVideoIndexProgress', { percentage: 100, complete: true });
         if (executor.isStopped) {
           logger.upscale('Upscale canceled before execution started');
           return { success: false, error: 'Canceled' };
