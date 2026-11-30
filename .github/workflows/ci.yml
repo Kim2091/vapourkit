@@ -7,6 +7,8 @@ on:
       - main
       - dev
   workflow_dispatch:
+  # release.yml runs the whole pipeline on a tag and publishes its packages.
+  workflow_call:
 
 permissions:
   contents: read
@@ -93,6 +95,16 @@ jobs:
         if: failure()
         shell: bash
         run: tail -n 150 "$RUNNER_TEMP/vk-self-test/logs/main.log" || true
+      # The AppImage plus latest-linux.yml, which the in-app updater reads.
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Vapourkit-Linux-x64-AppImage
+          path: |
+            release/*.AppImage
+            release/latest-linux.yml
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
 
   package-windows:
     name: Package Windows x64
@@ -141,10 +153,15 @@ jobs:
         if: failure()
         shell: pwsh
         run: Get-Content "$env:RUNNER_TEMP\vk-self-test\logs\main.log" -Tail 150 -ErrorAction SilentlyContinue
+      # The installer plus latest.yml and its blockmap, which the in-app
+      # updater reads for differential downloads.
       - uses: actions/upload-artifact@v4
         with:
           name: Vapourkit-Windows-x64-Installer
-          path: release/*-SETUP.exe
+          path: |
+            release/*-SETUP.exe
+            release/*-SETUP.exe.blockmap
+            release/latest.yml
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
