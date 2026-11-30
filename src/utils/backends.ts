@@ -14,6 +14,7 @@ import {
   resolveBackendId,
   resolveFilterBackend,
 } from '../../electron/providers/descriptors';
+import type { Capabilities } from '../../electron/platform/capabilities';
 
 export {
   getBackendDescriptor,
@@ -27,14 +28,16 @@ export {
 
 // The shared descriptor registry intentionally contains every implementation
 // so the main process can generate compatible scripts. The renderer only offers
-// the backends supported by the current build. In browser-only test contexts
-// without Electron's platform bridge, retain the complete list.
-const platform = typeof window !== 'undefined' ? window.electronAPI?.platform : undefined;
-export const BACKENDS = platform ? getBackendsForPlatform(platform) : ALL_BACKENDS;
+// the backends this build supports (its capabilities). In browser-only test
+// contexts without the Electron bridge, retain the complete list.
+const capabilities: Capabilities | undefined = typeof window !== 'undefined' ? window.electronAPI?.capabilities : undefined;
+export const BACKENDS = capabilities ? ALL_BACKENDS.filter(backend => capabilities.backends.includes(backend.id)) : ALL_BACKENDS;
 
-/** Normalizes saved/imported state against the active renderer platform. */
+/** Normalizes saved/imported state against the backends this build offers. */
 export function normalizeBackendForCurrentPlatform(value: unknown) {
-  return platform ? normalizeBackendForPlatform(value, platform) : resolveBackendId(value);
+  const backend = resolveBackendId(value);
+  if (!capabilities) return backend;
+  return capabilities.backends.includes(backend) ? backend : capabilities.defaultBackend;
 }
 
 export type {

@@ -1,6 +1,8 @@
 // electron/preload.ts
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
 import { ipcContract, ipcEvents, type ContractApi, type EventApi } from './ipc/contract';
+import { capabilitiesFor } from './platform/capabilities';
+import { hostPlatform } from './platform/types';
 
 // The methods ipc/contract.ts declares, one invoke (or sendSync) each. (This
 // file is bundled - scripts/bundlePreload.mjs - since a sandboxed preload
@@ -30,7 +32,7 @@ const eventApi = Object.fromEntries(
 contextBridge.exposeInMainWorld('electronAPI', {
   ...contractApi,
   ...eventApi,
-  platform: process.platform,
+  capabilities: capabilitiesFor(hostPlatform(process.platform)),
   getFilePathFromFile: (file: File) => webUtils.getPathForFile(file),
 });
 

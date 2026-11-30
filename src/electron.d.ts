@@ -9,6 +9,7 @@ import type {
   TrackAudioCodec,
 } from '../electron/encodingSettings';
 import type { ContainerTrack, ExternalTrackProbed } from '../electron/mediaTracks';
+import type { Capabilities } from '../electron/platform/capabilities';
 import type { ContractApi, EventApi, ImportModelParams, InitializeModelParams, ModelBuildResult, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
 import type { AlignProgress, ColorimetrySettings, EngineBuildStatus, GpuInfo, ModelBuildProgress, PluginDependencyProgress, SetupProgress, UpdateProgress, UpscaleProgress, VideoIndexProgress, VsMlrtProgress, GpuListResult, InstallResult, ModelFile, RocmMode, RocmSetting, RocmSettingResult, RocmStatus, VsMlrtVersionInfo, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from '../electron/ipc/types';
 
@@ -61,7 +62,7 @@ export type {
 /**
  * window.electronAPI. Every call into main and every event from it is
  * declared in electron/ipc/contract.ts (ContractApi, EventApi); only the
- * platform and the file-path helper are written out here.
+ * build's capabilities and the file-path helper are written out here.
  */
 export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod>, EventApi {
   // Contract methods whose payloads the renderer types (RendererTypedMethod):
@@ -78,7 +79,8 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod>, Eve
   importWorkflow: (filePath: string) => Promise<{ success: boolean; workflow?: WorkflowData; error?: string }>;
   getFilterConfigurations: () => Promise<Filter[]>;
 
-  platform: NodeJS.Platform;
+  /** What this build can do (electron/platform/capabilities.ts). */
+  capabilities: Capabilities;
   /** The path of a dropped or picked File (webUtils.getPathForFile). */
   getFilePathFromFile: (file: File) => string;
 }

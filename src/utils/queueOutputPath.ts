@@ -80,8 +80,8 @@ export function outputPathFor(
  * queue item writes to. Compared case-insensitively on Windows, where paths
  * are, and exactly on Linux (see pathKey).
  */
-export function uniqueOutputPath(outputPath: string, taken: Iterable<string>, platform?: string): string {
-  const key = (p: string) => pathKey(p, platform);
+export function uniqueOutputPath(outputPath: string, taken: Iterable<string>, caseSensitive?: boolean): string {
+  const key = (p: string) => pathKey(p, caseSensitive);
   const used = new Set(Array.from(taken, key));
   if (!used.has(key(outputPath))) return outputPath;
   const match = outputPath.match(/^(.*?)(\.[^/.\\]+)?$/);

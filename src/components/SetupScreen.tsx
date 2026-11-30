@@ -32,18 +32,18 @@ export const SetupScreen = memo<SetupScreenProps>(({
   onRetryPlugins,
   onContinueWithoutPlugins,
 }: SetupScreenProps) => {
-  const isLinux = window.electronAPI.platform === 'linux';
+  const { bundledVideoCompare, hostPython, hostFfmpeg } = window.electronAPI.capabilities;
 
   // Define the setup steps with their expected component names, in the order the
   // backend emits them. Component names use startsWith matching because the
   // backend may send versioned names.
   const setupSteps = useMemo(() => {
     const steps = [
-      ...(isLinux ? [] : [{ id: 'video-compare', name: 'Video Compare Tool', description: 'Side-by-side comparison viewer', component: 'Video Compare Tool' }]),
+      ...(!bundledVideoCompare ? [] : [{ id: 'video-compare', name: 'Video Compare Tool', description: 'Side-by-side comparison viewer', component: 'Video Compare Tool' }]),
       {
         id: 'python',
-        name: isLinux ? 'Python virtual environment' : 'Python & VapourSynth',
-        description: isLinux
+        name: hostPython ? 'Python virtual environment' : 'Python & VapourSynth',
+        description: hostPython
           ? 'VapourSynth installed in a Python virtual environment'
           : 'Managed Python runtime with VapourSynth from PyPI',
         component: 'Python Embedded'
@@ -51,8 +51,8 @@ export const SetupScreen = memo<SetupScreenProps>(({
       { id: 'models', name: 'ONNX Models', description: 'Bundled AI upscaling models', component: 'ONNX Models' },
       {
         id: 'ffmpeg',
-        name: isLinux ? 'FFmpeg & FFprobe' : 'FFmpeg',
-        description: isLinux
+        name: hostFfmpeg ? 'FFmpeg & FFprobe' : 'FFmpeg',
+        description: hostFfmpeg
           ? 'Host prerequisite — install with your distribution package manager'
           : 'Video encoding/decoding',
         component: 'FFmpeg'
@@ -68,7 +68,7 @@ export const SetupScreen = memo<SetupScreenProps>(({
     ];
 
     return steps;
-  }, [hasCudaSupport, isLinux]);
+  }, [hasCudaSupport, bundledVideoCompare, hostPython, hostFfmpeg]);
 
   // Track which steps are completed, in progress, or pending
   const stepStatuses = useMemo(() => {
@@ -157,10 +157,10 @@ export const SetupScreen = memo<SetupScreenProps>(({
           {/* Main Card */}
           <div className="bg-ink-850 rounded-xl p-6 border border-ink-800">
             <h2 className="text-lg font-semibold mb-2">
-              {isLinux ? 'Set Up Required Components' : 'Download Required Components'}
+              {hostPython ? 'Set Up Required Components' : 'Download Required Components'}
             </h2>
             <p className="text-ink-400 text-sm mb-4">
-              {isLinux
+              {hostPython
                 ? 'Vapourkit will create a Python virtual environment and install the components below. FFmpeg and FFprobe must already be installed by your distribution.'
                 : "The following components will be downloaded and installed to the application's data folder:"}
             </p>
@@ -185,7 +185,7 @@ export const SetupScreen = memo<SetupScreenProps>(({
                       <CheckCircle2 className="w-5 h-5 text-ok-400 flex-shrink-0" />
                     ) : status === 'in-progress' ? (
                       <Loader2 className="w-5 h-5 text-accent-500 animate-spin flex-shrink-0" />
-                    ) : isLinux && step.id === 'ffmpeg' ? (
+                    ) : hostFfmpeg && step.id === 'ffmpeg' ? (
                       <Terminal className="w-5 h-5 text-accent-400 flex-shrink-0" />
                     ) : (
                       <Download className={`w-5 h-5 flex-shrink-0 ${
@@ -236,7 +236,7 @@ export const SetupScreen = memo<SetupScreenProps>(({
               })}
             </div>
 
-            {isLinux && (
+            {!bundledVideoCompare && (
               <p className="mb-4 text-xs text-ink-500">
                 Optional: install <code className="font-mono text-ink-300">video-compare</code> with your distribution package manager to enable side-by-side comparison.
               </p>
