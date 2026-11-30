@@ -162,5 +162,12 @@
             },
             "artifactName": "Vapourkit-${version}-${arch}.${ext}"
         }
+    },
+    "allowScripts": {
+        "electron@32.3.3": true,
+        "electron-winstaller@5.4.0": true,
+        "esbuild@0.28.2": true,
+        "esbuild@0.21.5": true,
+        "onnxruntime-node@1.27.0": true
     }
 }
