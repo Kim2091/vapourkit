@@ -140,18 +140,17 @@ class ModelRuntimeTests(unittest.TestCase):
         source = self.root / 'model.onnx'; model(source)
         class Frame:
             format = types.SimpleNamespace(num_planes=3)
-            def __getitem__(self, plane): return np.full((64, 64), 0.9, np.float32)
-        class Output:
-            height = width = 64
-            def get_frame(self, index): return Frame()
+            def __init__(self, values): self.values = values
+            def __getitem__(self, plane): return self.values[plane]
+        class Clip:
+            def __init__(self, values): self.values = values; self.height, self.width = values.shape[1], values.shape[2]
+            def get_frame(self, index): return Frame(self.values)
         fake_vs = types.SimpleNamespace(RGBS=32, RGBH=16, core=MagicMock())
-        class InputFrame:
-            def __getitem__(self, plane): return np.full((64,64), [0.2,0.4,0.6][plane], np.float32)
-        fake_vs.core.std.BlankClip.return_value.get_frame.return_value = InputFrame()
         fake_vs.core.resize.Point.side_effect = lambda clip, **kwargs: clip
         opts = {'onnx': str(source), 'adapter': runtime.ADAPTER, 'fp16': False, 'bf16': False}
         bindings = {'inputs': [{'shape': [1, 3, 64, 64], 'dtype': 'DataType.FLOAT'}], 'outputs': [{'shape': [1, 3, 64, 64], 'dtype': 'DataType.FLOAT'}]}
-        with patch.dict(sys.modules, {'vapoursynth': fake_vs}), patch.object(runtime, 'engine_details', return_value=bindings), patch.object(runtime, 'raw_model', return_value=Output()):
+        wrong = Clip(np.full((3, 64, 64), 0.9, np.float32))
+        with patch.dict(sys.modules, {'vapoursynth': fake_vs}), patch.object(runtime, 'make_planes_clip', side_effect=lambda planes, length=3: Clip(planes)), patch.object(runtime, 'engine_details', return_value=bindings), patch.object(runtime, 'raw_model', return_value=wrong):
             with self.assertRaisesRegex(runtime.EngineValidationError, 'accuracy-mismatch'): runtime.validate_engine('candidate', opts)
     def test_reference_uses_exact_engine_input_values_for_image_and_temporal_models(self):
         import onnxruntime as ort
@@ -160,11 +159,9 @@ class ModelRuntimeTests(unittest.TestCase):
             def __init__(self, values): self.values = values
             def __getitem__(self, plane): return self.values[plane]
         class Clip:
-            width = height = 4
-            def __init__(self, values): self.values = values
+            def __init__(self, values): self.values = values; self.height, self.width = values.shape[1], values.shape[2]
             def get_frame(self, index): return Frame(self.values)
         core = types.SimpleNamespace(
-            std=types.SimpleNamespace(BlankClip=lambda **kw: Clip(np.stack([np.full((4,4), c, np.float32) for c in kw['color']]))),
             resize=types.SimpleNamespace(Point=lambda clip,format: Clip(clip.values.astype(np.float16 if format==16 else np.float32))))
         fake_vs = types.SimpleNamespace(RGBS=32, RGBH=16, core=core)
         for channels in (3,15):
@@ -183,7 +180,7 @@ class ModelRuntimeTests(unittest.TestCase):
                     return Clip(session.run(None,{'pixels':values})[0][0])
                 details = {'inputs':[{'shape':[1,channels,4,4],'dtype':'DataType.HALF'}],'outputs':[{'shape':[1,3,4,4],'dtype':'DataType.FLOAT'}]}
                 opts={'onnx':str(source),'adapter':runtime.ADAPTER,'fp16':True,'bf16':False}
-                with patch.dict(sys.modules,{'vapoursynth':fake_vs}),patch.object(runtime,'engine_details',return_value=details),patch.object(runtime,'raw_model',side_effect=simulated_engine),patch.object(runtime,'runtime_identity',return_value={}),patch.object(runtime,'digest',return_value='test'):
+                with patch.dict(sys.modules,{'vapoursynth':fake_vs}),patch.object(runtime,'make_planes_clip',side_effect=lambda planes,length=3:Clip(planes)),patch.object(runtime,'engine_details',return_value=details),patch.object(runtime,'raw_model',side_effect=simulated_engine),patch.object(runtime,'runtime_identity',return_value={}),patch.object(runtime,'digest',return_value='test'):
                     report=runtime.validate_engine(str(self.root / 'candidate.engine'),opts)
                 self.assertEqual(report['validation']['accuracy']['samples'][0]['maxAbsoluteError'],0)
 
@@ -393,24 +390,93 @@ class ModelRuntimeTests(unittest.TestCase):
         class FakeClip:
             def __init__(self, width, height): self.width, self.height = width, height
             def get_frame(self, idx): return FakeFrame(self.height, self.width)
-        def blank_clip(width, height, **kw):
-            seen.append((height, width))
-            return FakeClip(width, height)
+        def run_raw(clips, *a):
+            seen.append((clips[0].height, clips[0].width))
+            return FakeClip(clips[0].width, clips[0].height)
         fake_vs = types.SimpleNamespace(
             RGBS='RGBS', RGBH='RGBH',
             core=types.SimpleNamespace(
-                std=types.SimpleNamespace(BlankClip=blank_clip),
                 resize=types.SimpleNamespace(Point=lambda c, format: c),
             ),
         )
         with patch.dict(sys.modules, {'vapoursynth': fake_vs}), \
+             patch.object(runtime, 'make_planes_clip', side_effect=lambda planes, length=3: FakeClip(planes.shape[2], planes.shape[1])), \
              patch.object(runtime, 'engine_details', return_value=details), \
              patch.object(runtime, 'runtime_identity', return_value={'gpu': 'test'}), \
-             patch.object(runtime, 'raw_model', side_effect=lambda clips, *a: FakeClip(clips[0].width, clips[0].height)), \
+             patch.object(runtime, 'raw_model', side_effect=run_raw), \
              patch.object(runtime, 'reference_output', side_effect=lambda src, i, o, data: np.zeros((1, 3, data.shape[2], data.shape[3]), dtype=np.float32)):
             manifest = runtime.validate_engine(engine, {'onnx': str(source), 'adapter': runtime.ADAPTER, 'fp16': False, 'bf16': False})
         self.assertEqual(seen, [(240, 240), (720, 1280), (1072, 1920)])
         self.assertEqual(manifest['validation']['accuracy']['status'], 'passed')
+
+    def test_validation_pattern_has_edges_and_moves(self):
+        for h, w in ((16, 16), (64, 96), (540, 960)):
+            p = runtime.validation_pattern(9, h, w)
+            self.assertEqual(p.shape, (9, 3, h, w))
+            self.assertTrue((p >= 0.05).all() and (p <= 0.95).all())
+            self.assertGreater(np.abs(np.diff(p[4, 0], axis=0)).max(), 0.2)
+            self.assertGreater(np.abs(p[3] - p[5]).max(), 0.05)
+            self.assertFalse(np.array_equal(p[0], p[8]))
+
+    def test_reduced_precision_tier_tolerates_sparse_edge_error_but_not_corruption(self):
+        ref = np.full((1, 3, 32, 32), 0.5, np.float32)
+        sparse = ref.copy()
+        sparse[0, 0, 0, :3] += 0.05
+        report = runtime.compare_engine_output(sparse, ref, [1, 3, 32, 32], 'half', 'half', precision='bf16')
+        self.assertEqual(report['precision'], 'bf16')
+        self.assertIn('p99AbsoluteError', report)
+        with self.assertRaises(runtime.EngineValidationError):
+            runtime.compare_engine_output(sparse, ref, [1, 3, 32, 32], 'half', 'half')
+        broken = ref.copy()
+        broken[0, 0, 0, 0] = 0.9
+        with self.assertRaises(runtime.EngineValidationError):
+            runtime.compare_engine_output(broken, ref, [1, 3, 32, 32], 'half', 'half', precision='bf16')
+
+    def test_validation_window_frames_are_distinct_and_reach_reference_in_order(self):
+        source = self.root / 'temporal.onnx'
+        model(source, channels=27)
+        engine = self.root / 'temporal.engine'
+        engine.write_bytes(b'engine')
+
+        class Frame:
+            format = types.SimpleNamespace(num_planes=3)
+            def __init__(self, values): self.values = values
+            def __getitem__(self, plane): return self.values[plane]
+
+        class Clip:
+            def __init__(self, values):
+                self.values = values
+                self.height, self.width = values.shape[1], values.shape[2]
+            def get_frame(self, index): return Frame(self.values)
+
+        captured = []
+        def fake_ref(src, inp, out, data):
+            captured.append(data.copy())
+            return np.zeros((1, 3, data.shape[2], data.shape[3]), np.float32)
+
+        core = types.SimpleNamespace(
+            resize=types.SimpleNamespace(
+                Point=lambda clip, format: Clip(clip.values.astype(np.float16 if format == 16 else np.float32))
+            )
+        )
+        fake_vs = types.SimpleNamespace(RGBS=32, RGBH=16, core=core)
+        details = {
+            'inputs': [{'shape': [1, 27, 32, 32], 'dtype': 'DataType.HALF'}],
+            'outputs': [{'shape': [1, 3, 32, 32], 'dtype': 'DataType.HALF'}],
+        }
+        opts = {'onnx': str(source), 'adapter': runtime.ADAPTER, 'fp16': False, 'bf16': True}
+        with patch.dict(sys.modules, {'vapoursynth': fake_vs}), \
+             patch.object(runtime, 'make_planes_clip', side_effect=lambda planes, length=3: Clip(planes)), \
+             patch.object(runtime, 'engine_details', return_value=details), \
+             patch.object(runtime, 'runtime_identity', return_value={'gpu': 'test'}), \
+             patch.object(runtime, 'digest', return_value='hash'), \
+             patch.object(runtime, 'raw_model', side_effect=lambda clips, *a: Clip(np.zeros((3, 32, 32), np.float32))), \
+             patch.object(runtime, 'reference_output', side_effect=fake_ref):
+            runtime.validate_engine(engine, opts)
+
+        expected_pattern = runtime.validation_pattern(9, 32, 32).astype(np.float16).astype(np.float32)
+        np.testing.assert_array_equal(captured[0][0, 0:3], expected_pattern[0])
+        np.testing.assert_array_equal(captured[0][0, -3:], expected_pattern[8])
 
 
 if __name__ == '__main__': unittest.main()

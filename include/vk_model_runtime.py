@@ -244,20 +244,74 @@ class EngineValidationError(RuntimeError):
         super().__init__('Engine validation failed (' + kind + '): ' + json.dumps(report, sort_keys=True))
 
 
-def compare_engine_output(actual, expected, shape, input_dtype, output_dtype):
+def validation_pattern(frames, height, width):
+    """Deterministic moving-edge RGB pattern for layout and accuracy validation."""
+    import numpy as np
+
+    yy, xx = np.mgrid[0:height, 0:width].astype(np.float32)
+    slope = float(np.tan(np.deg2rad(8.0)))
+    norm = float(np.hypot(1.0, slope))
+    spacing = max(4, height // 4)
+    centers = [height / 2.0 + offset * spacing for offset in (-1, 0, 1)]
+    x_rel = xx - width / 2.0
+    grad_x = 0.15 + 0.5 * (xx / float(width))
+
+    pattern = np.empty((frames, 3, height, width), dtype=np.float32)
+    for k in range(frames):
+        shift = (k - frames // 2) * 1.37
+        mask = np.zeros((height, width), dtype=np.float32)
+        for y0 in centers:
+            dist = (yy - y0 - slope * (x_rel - shift)) / norm
+            alpha = np.clip(1.0 - np.abs(dist) / 0.75, 0.0, 1.0)
+            mask = np.maximum(mask, alpha)
+        for c in range(3):
+            base = grad_x + 0.05 * c
+            pattern[k, c] = np.clip(base * (1.0 - mask) + 0.9 * mask, 0.05, 0.95)
+    return pattern
+
+
+def make_planes_clip(planes, length=3):
+    """Build a VapourSynth RGBS clip whose every frame holds `planes` (3, H, W)."""
+    import numpy as np
+    import vapoursynth as vs
+
+    planes = np.ascontiguousarray(planes, dtype=np.float32)
+    _, height, width = planes.shape
+    clip = vs.core.std.BlankClip(width=width, height=height, format=vs.RGBS, length=length)
+
+    def fill(n, f):
+        out = f.copy()
+        for plane in range(3):
+            np.copyto(np.asarray(out[plane]), planes[plane])
+        return out
+
+    return vs.core.std.ModifyFrame(clip, clip, fill)
+
+
+def compare_engine_output(actual, expected, shape, input_dtype, output_dtype, precision='fp32'):
     import numpy as np
     context = {'inputShape': list(shape), 'engineInputType': input_dtype, 'engineOutputType': output_dtype,
-               'actualOutputShape': list(actual.shape), 'referenceOutputShape': list(expected.shape)}
+               'actualOutputShape': list(actual.shape), 'referenceOutputShape': list(expected.shape),
+               'precision': precision}
     if actual.shape != expected.shape: raise EngineValidationError('shape-mismatch', context)
     if not np.isfinite(actual).all() or not np.isfinite(expected).all():
         raise EngineValidationError('nonfinite-output', context)
     error = np.abs(actual.astype(np.float64) - expected.astype(np.float64))
     tolerance = 0.01 + 0.02 * np.abs(expected)
     worst = np.unravel_index(int(error.argmax()), error.shape)
-    context.update(maxAbsoluteError=float(error.max()), meanAbsoluteError=float(error.mean()),
+    mismatch_fraction = float(np.mean(error > tolerance))
+    mean_error = float(error.mean())
+    max_error = float(error.max())
+    context.update(maxAbsoluteError=max_error, meanAbsoluteError=mean_error,
+                   p99AbsoluteError=float(np.percentile(error, 99)),
                    worstCoordinate=[int(i) for i in worst], actualAtWorst=float(actual[worst]), referenceAtWorst=float(expected[worst]),
-                   mismatchFraction=float(np.mean(error > tolerance)), rtol=0.02, atol=0.01)
-    if np.any(error > tolerance): raise EngineValidationError('accuracy-mismatch', context)
+                   mismatchFraction=mismatch_fraction, rtol=0.02, atol=0.01)
+    if precision in ('fp16', 'bf16'):
+        context.update(maxAbsoluteErrorLimit=0.25, mismatchFractionLimit=0.005, meanAbsoluteErrorLimit=0.01)
+        if max_error > 0.25 or mismatch_fraction > 0.005 or mean_error > 0.01:
+            raise EngineValidationError('accuracy-mismatch', context)
+    elif np.any(error > tolerance):
+        raise EngineValidationError('accuracy-mismatch', context)
     return context
 
 
@@ -342,15 +396,15 @@ def validate_engine(engine_path, opts):
     input_type = binding['dtype'].lower()
     if input_type not in ('datatype.float', 'datatype.half', 'float32', 'float16'):
         raise RuntimeError('Unsupported engine input type for RGB validation: ' + input_type)
+    precision = 'fp32' if not (opts['fp16'] or opts['bf16']) else 'bf16' if opts['bf16'] else 'fp16'
     for shape in sorted(set(tuple(s) for s in shapes)):
         n, channels, height, width = shape
         if n != 1 or channels != contract['inputs'][0]['shape'][1]: raise RuntimeError('Engine profile disagrees with the ONNX RGB contract.')
-        clip = vs.core.std.BlankClip(width=width, height=height, format=vs.RGBS, length=3, color=[0.2, 0.4, 0.6])
+        pattern = validation_pattern(channels // 3, height, width)
         # Read the exact planes supplied to TensorRT, after its I/O cast. The
         # original ONNX may expose FP32 while the built engine exposes FP16.
         fmt = vs.RGBH if input_type in ('datatype.half', 'float16') or contract['inputs'][0]['dtype'] == 10 else vs.RGBS
-        supplied = vs.core.resize.Point(clip, format=fmt)
-        window = [supplied] * (channels // 3)
+        window = [vs.core.resize.Point(make_planes_clip(pattern[k]), format=fmt) for k in range(channels // 3)]
         output = raw_model(window, engine_path, 1, details)
         for index in (0, 2):
             frame = output.get_frame(index)
@@ -368,14 +422,14 @@ def validate_engine(engine_path, opts):
             expected = reference_output(opts['onnx'], contract['inputs'][0]['name'], contract['outputs'][0]['name'], data)
             frame = output.get_frame(0)
             actual = np.stack([np.asarray(frame[p], dtype=np.float32) for p in range(3)])[None]
-            report = compare_engine_output(actual, expected, shape, input_type, details['outputs'][0]['dtype'])
+            report = compare_engine_output(actual, expected, shape, input_type, details['outputs'][0]['dtype'], precision=precision)
             accuracy['status'] = 'passed'
             accuracy['reference'] = 'onnxruntime-cpu'
             accuracy['samples'].append(report)
         results.append({'input': list(shape), 'output': [output.height, output.width]})
-        del output, clip, supplied, window
+        del output, window
     return {'schema': SCHEMA, 'contract': contract, 'sourceRelative': os.path.relpath(opts['onnx'], Path(engine_path).parent), 'runtime': runtime_identity(), 'bindings': details,
-            'precision': 'fp32' if not (opts['fp16'] or opts['bf16']) else 'bf16' if opts['bf16'] else 'fp16',
+            'precision': precision,
             'engineSha256': digest(engine_path), 'validation': {'execution': results, 'accuracy': accuracy}}
 
 
