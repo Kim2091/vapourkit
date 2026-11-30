@@ -6,15 +6,14 @@
 // Split out of videoHandlers.ts.
 
 import { setPreviewEnabled } from './previewSettings';
-import { ipcMain, BrowserWindow, MessageChannelMain, type MessagePortMain } from 'electron';
+import { BrowserWindow, MessageChannelMain, type MessagePortMain } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import * as os from 'os';
 import { randomUUID } from 'crypto';
 import { spawn } from 'child_process';
 import { logger } from './logger';
-import { handleValidated } from './ipcValidation';
-import { z } from 'zod';
+import { handleContract } from './ipc/handle';
 import { VapourSynthScriptGenerator } from './scriptGenerator';
 import { JobSlot } from './jobSlot';
 import { DependencyManager } from './dependencyManager';
@@ -100,18 +99,11 @@ export function registerPreviewHandlers(
   dependencyManager: DependencyManager,
   evaluateScript: ScriptEvaluator,
 ) {
-  handleValidated('set-preview-enabled', z.boolean(), async enabled => { setPreviewEnabled(enabled); return { success: true }; });
+  handleContract('setPreviewEnabled', async ([enabled]) => { setPreviewEnabled(enabled); return { success: true }; });
 
-  ipcMain.handle('launch-vse-previewer', async (
-    event,
-    videoPath: string,
-    modelPath: string | null,
-    defaultBackend?: string,
-    upscalingEnabled?: boolean,
-    filters?: any[],
-    numStreams?: number,
-    segment?: { enabled: boolean; startFrame: number; endFrame: number }
-  ) => {
+  handleContract('launchVsePreviewer', async ([videoPath, _modelPath, defaultBackend, _upscalingEnabled, stepObjects, numStreams, segment]) => {
+    // Filters are the renderer's objects; the script renderer reads them.
+    const filters = stepObjects as any[] | undefined;
     logger.info(`Launching vs-view for video: ${videoPath}`);
     try {
       // Generate VapourSynth script with the current workflow, with an output
@@ -158,16 +150,8 @@ export function registerPreviewHandlers(
   // as long as the preview panel is open; a change to the chain closes it and
   // opens a new one, because the output indices move when filters do.
 
-  ipcMain.handle('preview-open', async (
-    event,
-    videoPath: string,
-    modelPath: string | null,
-    defaultBackend?: string,
-    upscalingEnabled?: boolean,
-    filters?: any[],
-    numStreams?: number,
-    segment?: { enabled: boolean; startFrame: number; endFrame: number }
-  ) => {
+  handleContract('previewOpen', async ([videoPath, _modelPath, defaultBackend, _upscalingEnabled, stepObjects, numStreams, segment], event) => {
+    const filters = stepObjects as any[] | undefined;
     const token = ++previewOpenToken;
     const superseded = () => token !== previewOpenToken;
     let openingJob: PreviewJob | null = null;
@@ -262,7 +246,7 @@ export function registerPreviewHandlers(
     }
   });
 
-  ipcMain.handle('preview-cancel', async () => {
+  handleContract('previewCancel', async () => {
     logger.info('Cancelling the preview session');
     // Invalidates any open still in flight, so it tears itself down instead
     // of installing a session after the user asked to stop.
@@ -270,17 +254,9 @@ export function registerPreviewHandlers(
     return { success: true, cancelled: true };
   });
 
-  handleValidated(
-    'preview-play',
-    z.object({
-      stream: z.number().int().nonnegative(),
-      output: z.number().int().nonnegative(),
-      from: z.number().int().nonnegative(),
-      width: z.number().int().nonnegative(),
-      credits: z.number().int().positive().max(64),
-      prefetch: z.number().int().positive().max(16).optional(),
-    }),
-    async (options) => {
+  handleContract(
+    'previewPlay',
+    async ([options]) => {
       const previewSession = openPreviewSession();
       if (!previewSession) return { success: false, error: 'No preview session is open' };
       if (!previewPort) return { success: false, error: 'The preview session has no playback channel' };
@@ -293,10 +269,9 @@ export function registerPreviewHandlers(
     },
   );
 
-  handleValidated(
-    'preview-stop',
-    z.number().int().nonnegative(),
-    async (stream) => {
+  handleContract(
+    'previewStop',
+    async ([stream]) => {
       const previewSession = openPreviewSession();
       if (!previewSession) return { success: true, n: null };
       try {
@@ -307,7 +282,7 @@ export function registerPreviewHandlers(
     },
   );
 
-  ipcMain.handle('preview-select', async (event, index: number) => {
+  handleContract('previewSelect', async ([index]) => {
     const previewSession = openPreviewSession();
     if (!previewSession) return { success: false, error: 'No preview session is open' };
     try {
@@ -321,7 +296,7 @@ export function registerPreviewHandlers(
   // Returns pixels through invoke, which copies them. That is affordable for
   // the one frame this handler serves; playback replaces it with a
   // MessageChannel port so frames are transferred rather than cloned.
-  ipcMain.handle('preview-frame', async (event, n: number, width: number) => {
+  handleContract('previewFrame', async ([n, width]) => {
     const previewSession = openPreviewSession();
     if (!previewSession) return { success: false, error: 'No preview session is open' };
     try {
@@ -341,13 +316,13 @@ export function registerPreviewHandlers(
     }
   });
 
-  ipcMain.handle('preview-close', async () => {
+  handleContract('previewClose', async () => {
     closePreview();
     return { success: true };
   });
 
   // Extract embedded thumbnail from video file
-  ipcMain.handle('get-video-thumbnail', async (event, videoPath: string): Promise<string | null> => {
+  handleContract('getVideoThumbnail', async ([videoPath]): Promise<string | null> => {
     try {
       const ffmpegPath = FFmpegManager.getFFmpegPath();
       if (!ffmpegPath) {
@@ -461,12 +436,7 @@ export function registerPreviewHandlers(
   });
 
   // Extract a frame at a specific frame number from video
-  ipcMain.handle('get-video-frame-at', async (
-    event, 
-    videoPath: string, 
-    frameNumber: number, 
-    fps: number
-  ): Promise<string | null> => {
+  handleContract('getVideoFrameAt', async ([videoPath, frameNumber, fps]): Promise<string | null> => {
     try {
       const ffmpegPath = FFmpegManager.getFFmpegPath();
       if (!ffmpegPath) {

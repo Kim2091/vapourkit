@@ -18,7 +18,7 @@
 // imported there; keep it to zod and type-only imports.
 
 import { z } from 'zod';
-import type { UpdateInfo, UpdateMode, UpdateReport, UpdateResult } from './types';
+import type { PreviewFrameResult, PreviewOutput, UpdateInfo, UpdateMode, UpdateReport, UpdateResult } from './types';
 import type { TemplateDecision } from '../templateReconcile';
 import type { ContainerTrack, ExternalTrackProbed } from '../mediaTracks';
 import type { SideChainAlignment } from '../chainGraph';
@@ -136,6 +136,9 @@ const workflowArgs = {
   segment: z.object({ enabled: z.boolean(), startFrame: z.number(), endFrame: z.number() }).optional(),
 } as const;
 
+/** A frame number, output index, stream id or width. */
+const frameIndex = z.number().int().nonnegative();
+
 /** A workflow to export: main reads its filters and encoding settings. */
 const workflowToExport = z.looseObject({ filters: z.array(record) });
 
@@ -252,6 +255,47 @@ export const ipcContract = {
   cancelUpscale: def('cancel-upscale', none)<{ success: boolean }>(),
   killUpscale: def('kill-upscale', none)<{ success: boolean }>(),
   compareVideos: def('compare-videos', z.tuple([z.string().min(1), z.string().min(1)]))<{ success: boolean; error?: string }>(),
+
+  // Previewing a workflow (previewHandlers.ts): vs-view, the in-app chain
+  // preview (frames for playback arrive on the 'preview-port' MessagePort),
+  // and single frames of a source.
+  setPreviewEnabled: def('set-preview-enabled', z.tuple([z.boolean()]))<{ success: boolean }>(),
+  launchVsePreviewer: def('launch-vse-previewer', z.tuple([
+    workflowArgs.videoPath, workflowArgs.modelPath, workflowArgs.defaultBackend, workflowArgs.upscalingEnabled,
+    workflowArgs.filters, workflowArgs.numStreams, workflowArgs.segment,
+  ]))<{ success: boolean; error?: string }>(),
+  previewOpen: def('preview-open', z.tuple([
+    workflowArgs.videoPath, workflowArgs.modelPath, workflowArgs.defaultBackend, workflowArgs.upscalingEnabled,
+    workflowArgs.filters, workflowArgs.numStreams, workflowArgs.segment,
+  ]))<{
+    success: boolean;
+    error?: string;
+    cancelled?: boolean;
+    outputs?: PreviewOutput[];
+    /** Names the playback port this open handed over. */
+    token?: string;
+  }>(),
+  /** Stops an open in flight, including a preflight sitting in an engine build. */
+  previewCancel: def('preview-cancel', none)<{ success: boolean; cancelled: boolean }>(),
+  previewClose: def('preview-close', none)<{ success: boolean }>(),
+  previewSelect: def('preview-select', z.tuple([frameIndex]))<{ success: boolean; error?: string }>(),
+  previewFrame: def('preview-frame', z.tuple([frameIndex, frameIndex]))<PreviewFrameResult>(),
+  /** Starts pushing frames down the playback port. */
+  previewPlay: def('preview-play', z.tuple([z.object({
+    /** Caller-assigned id, echoed on every frame so stale ones can be dropped. */
+    stream: frameIndex,
+    output: frameIndex,
+    /** First frame, in the output's own numbering. */
+    from: frameIndex,
+    width: frameIndex,
+    /** Frames the server may send before it waits for more credit. */
+    credits: z.number().int().positive().max(64),
+    prefetch: z.number().int().positive().max(16).optional(),
+  })]))<{ success: boolean; error?: string; stream?: number; prefetch?: number; from?: number }>(),
+  previewStop: def('preview-stop', z.tuple([frameIndex]))<{ success: boolean; error?: string; n?: number | null }>(),
+  /** A JPEG data URL, or null when ffmpeg could not make one. */
+  getVideoThumbnail: def('get-video-thumbnail', z.tuple([z.string().min(1)]))<string | null>(),
+  getVideoFrameAt: def('get-video-frame-at', z.tuple([z.string().min(1), z.number().nonnegative(), z.number().positive()]))<string | null>(),
 
   // The model catalog (modelCatalogHandlers.ts)
   listCatalogModels: def('model-catalog-list', none)<ComponentSnapshot>(),

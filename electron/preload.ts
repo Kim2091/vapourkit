@@ -18,7 +18,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   ...contractApi,
   getPipelineSettings: () => ipcRenderer.invoke('get-pipeline-settings'),
   setPipelineSettings: (settings: import('./pipelineSettings').PipelineSettings) => ipcRenderer.invoke('set-pipeline-settings', settings),
-  setPreviewEnabled: (enabled: boolean) => ipcRenderer.invoke('set-preview-enabled', enabled),
   // Dependency management
   platform: process.platform,
   checkEncodingSupport: (request: { encoder: string; pixelFormat: string }) => ipcRenderer.invoke('check-encoding-support', request),
@@ -45,28 +44,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('video-index-progress', listener);
     return () => ipcRenderer.removeListener('video-index-progress', listener);
   },
-  getVideoThumbnail: (filePath: string) => ipcRenderer.invoke('get-video-thumbnail', filePath),
-  getVideoFrameAt: (filePath: string, frameNumber: number, fps: number) => ipcRenderer.invoke('get-video-frame-at', filePath, frameNumber, fps),
 
-  // In-app chain preview — a warm VapourSynth session, one step at a time
-  previewOpen: (
-    videoPath: string,
-    modelPath: string | null,
-    defaultBackend?: string,
-    upscalingEnabled?: boolean,
-    filters?: any[],
-    numStreams?: number,
-    segment?: { enabled: boolean; startFrame: number; endFrame: number }
-  ) => ipcRenderer.invoke('preview-open', videoPath, modelPath, defaultBackend, upscalingEnabled, filters, numStreams, segment),
-  previewSelect: (index: number) => ipcRenderer.invoke('preview-select', index),
-  previewFrame: (n: number, width: number) => ipcRenderer.invoke('preview-frame', n, width),
-  previewCancel: () => ipcRenderer.invoke('preview-cancel'),
-  previewClose: () => ipcRenderer.invoke('preview-close'),
-  previewPlay: (options: {
-    stream: number; output: number; from: number; width: number;
-    credits: number; prefetch?: number;
-  }) => ipcRenderer.invoke('preview-play', options),
-  previewStop: (stream: number) => ipcRenderer.invoke('preview-stop', stream),
   getFilePathFromFile: (file: File) => webUtils.getPathForFile(file),
   
   // Model operations
@@ -108,15 +86,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('engine-build-progress', listener);
     return () => ipcRenderer.removeListener('engine-build-progress', listener);
   },
-  launchVsePreviewer: (
-    videoPath: string,
-    modelPath: string | null,
-    defaultBackend?: string,
-    upscalingEnabled?: boolean,
-    filters?: any[],
-    numStreams?: number,
-    segment?: { enabled: boolean; startFrame: number; endFrame: number }
-  ) => ipcRenderer.invoke('launch-vse-previewer', videoPath, modelPath, defaultBackend, upscalingEnabled, filters, numStreams, segment),
   
   // Shell operations
   

@@ -28,41 +28,9 @@ import { createEngineBuildTracker, type EngineBuildStatus } from './engineBuildP
 /** How much of the server's stderr is kept for explaining a failed open. */
 const STDERR_TAIL = 64 * 1024;
 
-export interface PreviewOutput {
-  index: number;
-  width: number;
-  height: number;
-  frames: number;
-  fpsNum: number;
-  fpsDen: number;
-  format: string | null;
-}
-
-/** Floor, ceiling and 0.1/99.9 percentiles, in 8-bit code values. */
-export interface PreviewSpread {
-  min: number;
-  max: number;
-  low: number;
-  high: number;
-}
-
-export interface PreviewLevels {
-  r: PreviewSpread;
-  g: PreviewSpread;
-  b: PreviewSpread;
-  /** Rec.709 luma — the trace a colourist reads a black level off. */
-  y: PreviewSpread;
-}
-
-/** How the clip feeding this step is tagged, before the RGB conversion. */
-export interface PreviewSourceProps {
-  /** VapourSynth's convention: 0 full, 1 limited, null when the file is silent. */
-  colorRange: number | null;
-  matrix: number | null;
-  transfer: number | null;
-  primaries: number | null;
-  format: string | null;
-}
+// The shapes that also cross to the renderer live in ipc/types.ts.
+import type { PreviewLevels, PreviewOutput, PreviewSourceProps } from './ipc/types';
+export type { PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from './ipc/types';
 
 /** A pushed playback frame, or the end of a stream. */
 export type StreamEvent =

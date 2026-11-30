@@ -10,9 +10,15 @@ import type {
 } from '../electron/encodingSettings';
 import type { ContainerTrack, ExternalTrackProbed } from '../electron/mediaTracks';
 import type { ContractApi, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
+import type { PreviewFrameResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from '../electron/ipc/types';
 
 export type {
   AudioTrackRule,
+  PreviewFrameResult,
+  PreviewLevels,
+  PreviewOutput,
+  PreviewSourceProps,
+  PreviewSpread,
   BackendId,
   ContainerTrack,
   EncodingSettings,
@@ -91,7 +97,6 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
   checkEncodingSupport: (request: { encoder: import('../electron/encodingSupportTypes').NvencEncoder; pixelFormat: string }) => Promise<import('../electron/encodingSupportTypes').EncodingSupport>;
   getPipelineSettings: () => Promise<import('../electron/pipelineSettings').PipelineSettings>;
   setPipelineSettings: (settings: import('../electron/pipelineSettings').PipelineSettings) => Promise<void>;
-  setPreviewEnabled: (enabled: boolean) => Promise<{ success: boolean }>;
   // Dependency management
   platform: NodeJS.Platform;
   checkDependencies: () => Promise<boolean>;
@@ -107,44 +112,7 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
   /** One video file, for a step that matches against footage outside the chain. */
   onAlignProgress: (callback: (progress: { id: string; progress: number; message: string }) => void) => () => void;
   onVideoIndexProgress: (callback: (progress: { percentage: number; complete: boolean }) => void) => () => void;
-  getVideoThumbnail: (filePath: string) => Promise<string | null>;
-  getVideoFrameAt: (filePath: string, frameNumber: number, fps: number) => Promise<string | null>;
 
-  /**
-   * One step of the filter chain, as the preview session reports it. The index
-   * is the script's output index: 0 is the untouched source, and each enabled
-   * filter adds one. Labels come from the app's own filter list, not from here.
-   */
-  previewOpen: (
-    videoPath: string,
-    modelPath: string | null,
-    defaultBackend?: BackendId,
-    upscalingEnabled?: boolean,
-    filters?: Filter[],
-    numStreams?: number,
-    segment?: SegmentSelection
-  ) => Promise<{
-    success: boolean;
-    error?: string;
-    cancelled?: boolean;
-    outputs?: PreviewOutput[];
-    /** Names the playback port this open handed over. */
-    token?: string;
-  }>;
-  previewSelect: (index: number) => Promise<{ success: boolean; error?: string }>;
-  previewFrame: (n: number, width: number) => Promise<PreviewFrameResult>;
-  /** Stops an open in flight, including a preflight sitting in an engine build. */
-  previewCancel: () => Promise<{ success: boolean; cancelled: boolean }>;
-  previewClose: () => Promise<{ success: boolean }>;
-  /** Starts pushing frames down the playback port. */
-  previewPlay: (options: PreviewPlayOptions) => Promise<{
-    success: boolean;
-    error?: string;
-    stream?: number;
-    prefetch?: number;
-    from?: number;
-  }>;
-  previewStop: (stream: number) => Promise<{ success: boolean; error?: string; n?: number | null }>;
   getFilePathFromFile: (file: File) => string;
   
   // Model operations
@@ -165,15 +133,6 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
   // Upscaling operations
   onUpscaleProgress: (callback: (progress: UpscaleProgress) => void) => () => void;
   onEngineBuildProgress: (callback: (status: EngineBuildStatus) => void) => () => void;
-  launchVsePreviewer: (
-    videoPath: string,
-    modelPath: string | null,
-    defaultBackend?: BackendId,
-    upscalingEnabled?: boolean,
-    filters?: Filter[],
-    numStreams?: number,
-    segment?: SegmentSelection
-  ) => Promise<{ success: boolean; error?: string }>;
   
   // Shell operations
   
@@ -383,60 +342,6 @@ export type PreviewStreamMessage =
     }
   | { type: 'end'; stream: number; n: number | null }
   | { type: 'error'; stream: number; n: number; error: string };
-
-export interface PreviewOutput {
-  /** Script output index: 0 is the source, then one per enabled filter. */
-  index: number;
-  width: number;
-  height: number;
-  frames: number;
-  fpsNum: number;
-  fpsDen: number;
-  format: string | null;
-}
-
-/** Floor, ceiling and 0.1/99.9 percentiles, in 8-bit code values. */
-export interface PreviewSpread {
-  min: number;
-  max: number;
-  low: number;
-  high: number;
-}
-
-/**
- * Where the picture actually sits. Luma is the one that answers "are these
- * blacks raised": on anything with saturated colour, a single channel's floor
- * is set by the primaries rather than by the shadows.
- */
-export interface PreviewLevels {
-  r: PreviewSpread;
-  g: PreviewSpread;
-  b: PreviewSpread;
-  y: PreviewSpread;
-}
-
-/** How the clip feeding a step is tagged, before the conversion to RGB. */
-export interface PreviewSourceProps {
-  /** VapourSynth's convention: 0 full, 1 limited, null when untagged. */
-  colorRange: number | null;
-  matrix: number | null;
-  transfer: number | null;
-  primaries: number | null;
-  format: string | null;
-}
-
-/** A rendered preview frame: packed RGB24, three bytes per pixel, no padding. */
-export interface PreviewFrameResult {
-  success: boolean;
-  error?: string;
-  n?: number;
-  width?: number;
-  height?: number;
-  output?: number;
-  data?: Uint8Array;
-  levels?: PreviewLevels | null;
-  source?: PreviewSourceProps | null;
-}
 
 export interface VideoInfo {
   tracks?: import('../electron/mediaTracks').ContainerTrack[];

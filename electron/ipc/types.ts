@@ -43,3 +43,59 @@ export interface UpdateReport {
 
 /** How this copy of Vapourkit is updated; see updateMode.ts. */
 export type UpdateMode = 'auto' | 'portable' | 'manual' | 'off';
+
+/** One step of the chain, as the open preview script exposes it. */
+export interface PreviewOutput {
+  /** Script output index: 0 is the source, then one per enabled filter. */
+  index: number;
+  width: number;
+  height: number;
+  frames: number;
+  fpsNum: number;
+  fpsDen: number;
+  format: string | null;
+}
+
+/** Floor, ceiling and 0.1/99.9 percentiles, in 8-bit code values. */
+export interface PreviewSpread {
+  min: number;
+  max: number;
+  low: number;
+  high: number;
+}
+
+/**
+ * Where the picture actually sits. Luma is the one that answers "are these
+ * blacks raised": on anything with saturated colour, a single channel's floor
+ * is set by the primaries rather than by the shadows.
+ */
+export interface PreviewLevels {
+  r: PreviewSpread;
+  g: PreviewSpread;
+  b: PreviewSpread;
+  /** Rec.709 luma: the trace a colourist reads a black level off. */
+  y: PreviewSpread;
+}
+
+/** How the clip feeding a step is tagged, before the conversion to RGB. */
+export interface PreviewSourceProps {
+  /** VapourSynth's convention: 0 full, 1 limited, null when untagged. */
+  colorRange: number | null;
+  matrix: number | null;
+  transfer: number | null;
+  primaries: number | null;
+  format: string | null;
+}
+
+/** A rendered preview frame: packed RGB24, three bytes per pixel, no padding. */
+export interface PreviewFrameResult {
+  success: boolean;
+  error?: string;
+  n?: number;
+  width?: number;
+  height?: number;
+  output?: number;
+  data?: Uint8Array;
+  levels?: PreviewLevels | null;
+  source?: PreviewSourceProps | null;
+}
