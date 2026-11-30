@@ -1,0 +1,350 @@
+// electron/upscaleHandlers.ts
+//
+// IPC for a processing run and what precedes it: the output resolution a
+// workflow produces (its validation), the run itself, cancelling or killing
+// it, and comparing the result. Split out of videoHandlers.ts.
+
+import { nvencPreflight } from './nvencPreflight';
+import { nvencEncoderOf } from './encodingSupport';
+import { ipcMain, BrowserWindow, dialog } from 'electron';
+import * as fs from 'fs-extra';
+import { logger } from './logger';
+import { PATHS } from './constants';
+import { configManager } from './configManager';
+import { withLogSeparator } from './utils';
+import { probeVideo } from './videoUtils';
+import { handleValidated } from './ipcValidation';
+import { z } from 'zod';
+import { VapourSynthScriptGenerator } from './scriptGenerator';
+import { resolveProvider } from './providers/registry';
+import { UpscaleExecutor } from './upscaleExecutor';
+import { DependencyManager } from './dependencyManager';
+import { FFmpegSettingsManager } from './ffmpegSettingsManager';
+import { splitArgs } from './encodingSettings';
+import { FFmpegManager } from './ffmpegManager';
+import { QueueItemLogger } from './queueItemLogger';
+import { ReportedRunError } from './errorMessageHandler';
+import {
+  getVideoCompareUnavailableMessage,
+  launchVideoCompare,
+  resolveVideoCompareCommand,
+} from './videoCompare';
+import { buildScriptConfig, drainingUpscales, infoJob, upscaleJob, type ScriptEvaluator } from './videoJobs';
+
+export function registerUpscaleHandlers(
+  mainWindow: BrowserWindow | null,
+  scriptGenerator: VapourSynthScriptGenerator,
+  dependencyManager: DependencyManager,
+  evaluateScript: ScriptEvaluator,
+) {
+  ipcMain.handle('get-output-resolution', async (
+    event,
+    videoPath: string,
+    modelPath: string | null,
+    defaultBackend?: string,
+    upscalingEnabled?: boolean,
+    filters?: any[],
+    upscalePosition?: number,
+    numStreams?: number,
+    sourceFps?: number
+  ) => {
+    logger.info(`Getting output info for: ${videoPath} (validation mode - first 5 seconds)`);
+    try {
+      // Validation always evaluates only the first seconds, without a segment.
+      const config = buildScriptConfig(
+        { videoPath, defaultBackend, filters, numStreams },
+        { validationMode: true, sourceFps },
+      );
+      
+      const scriptPath = await scriptGenerator.generateScript(config);
+
+      // A cold-cache validation run can spend minutes building a TensorRT
+      // engine; evaluateScript shows that in the build banner.
+      const info = await evaluateScript(scriptPath);
+      
+      // Check if vspipe returned an error
+      if (info.error) {
+        await scriptGenerator.cleanupScript(scriptPath);
+        logger.error('Workflow validation error:', info.error);
+        return { resolution: null, fps: null, error: info.error };
+      }
+      
+      // Get codec from settings
+      const ffmpegConfig = await FFmpegSettingsManager.loadFFmpegConfig(configManager);
+      // Infer codec from videoArgs or default
+      let codec = 'H.264'; // Default assumption if not specified
+      if (ffmpegConfig.videoArgs) {
+          const args = ffmpegConfig.videoArgs.join(' ');
+          if (args.includes('libx265') || args.includes('hevc')) codec = 'H.265 (HEVC)';
+          else if (args.includes('libx264')) codec = 'H.264 (AVC)';
+          else if (args.includes('prores')) codec = 'ProRes';
+          else if (args.includes('vp9')) codec = 'VP9';
+          else if (args.includes('av1')) codec = 'AV1';
+          else {
+              // Extract codec name directly from -c:v for custom/unknown codecs
+              const codecMatch = args.match(/-c:v\s+(\S+)/);
+              if (codecMatch) codec = codecMatch[1].toUpperCase();
+          }
+      }
+
+      await scriptGenerator.cleanupScript(scriptPath);
+      
+      return {
+        resolution: info.resolution,
+        fps: info.fps,
+        pixelFormat: info.pixelFormat,
+        codec: codec,
+        scanType: 'Progressive' // AI upscaling output is typically progressive
+      };
+    } catch (error) {
+      const errorMsg = error instanceof Error ? error.message : String(error);
+      logger.error('Error getting output info:', errorMsg);
+      return { resolution: null, fps: null, error: errorMsg };
+    }
+  });
+
+  // Cancel validation handler
+  ipcMain.handle('cancel-validation', async () => {
+    logger.info('Cancelling workflow validation');
+    infoJob.stop();
+    return { success: true, cancelled: true };
+  });
+
+  ipcMain.handle('start-upscale', async (
+    event,
+    videoPath: string,
+    modelPath: string | null,
+    outputPath: string,
+    defaultBackend?: string,
+    upscalingEnabled?: boolean,
+    filters?: any[],
+    upscalePosition?: number,
+    numStreams?: number,
+    segment?: { enabled: boolean; startFrame: number; endFrame: number },
+    benchmarkMode?: boolean
+  ) => {
+    return await withLogSeparator(async () => {
+      const isUpscaling = upscalingEnabled !== false; // Default to true for backward compatibility
+      
+      // Create per-item log file for this processing run
+      const videoName = videoPath.split(/[\\/]/).pop() || 'unknown';
+      const itemLogger = new QueueItemLogger(videoName);
+      await itemLogger.open();
+
+      const vspipePath = dependencyManager.getVSPipePath();
+      const pythonPath = dependencyManager.getPythonExecutablePath();
+      const executor = new UpscaleExecutor(vspipePath, pythonPath, mainWindow);
+
+      // The job is in the slot from here on, so a cancel at any later await
+      // reaches it. Any previous run, and any validation, is stopped first.
+      infoJob.stop();
+      const job = upscaleJob.start(
+        { executor, log: itemLogger },
+        { mode: 'kill', note: 'Processing stopped: a new run started' },
+      );
+
+      // Helper to log to both main log and per-item log
+      const qlog = (message: string) => {
+        logger.upscale(message);
+        itemLogger.write(message);
+      };
+      const qerror = (message: string) => {
+        logger.error(message);
+        itemLogger.error(message);
+      };
+
+      qlog('Starting processing');
+      qlog(`Input: ${videoPath}`);
+      qlog(`Upscaling: ${isUpscaling ? 'enabled' : 'disabled'}`);
+      if (isUpscaling && modelPath) {
+        qlog(`Model: ${modelPath}`);
+        qlog(`Default backend: ${resolveProvider(defaultBackend).descriptor.label}`);
+      }
+      qlog(`Output: ${benchmarkMode ? '(benchmark - null output)' : outputPath}`);
+      if (benchmarkMode) qlog('BENCHMARK MODE: Output will be discarded');
+      qlog(`Item log: ${itemLogger.getLogPath()}`);
+      
+      // Log segment selection
+      if (segment?.enabled) {
+        qlog(`Segment: frames ${segment.startFrame} to ${segment.endFrame === -1 ? 'end' : segment.endFrame}`);
+      }
+      
+      // Log filter status
+      if (filters && filters.length > 0) {
+        const enabledFilters = filters.filter(f => f.enabled);
+        qlog(`Filters: ${enabledFilters.length} enabled`);
+        enabledFilters.forEach(f => {
+          itemLogger.write(`  Filter: ${f.templateName || f.id} (enabled)`);
+        });
+      }
+      
+      let temporaryScript: string | null = null;
+      try {
+        executor.onDiagnostic = message => itemLogger.write(message);
+        const nvenc = nvencEncoderOf(configManager.getFfmpegArgs());
+        if (nvenc && !benchmarkMode) {
+          const ffmpeg = FFmpegManager.getFFmpegPath();
+          if (!ffmpeg) throw new Error('FFmpeg is missing. Repair it using Start Setup in Settings.');
+          await nvencPreflight(ffmpeg, nvenc, configManager.getProcessingFormat(), () => executor.isStopped, async support => {
+            const options = {
+              type: 'warning' as const, title: 'NVENC capability test failed',
+              message: support.message,
+              detail: 'This test uses default encoder options, not your full settings. Your render may still work. Continue with your selected settings, or cancel and choose CPU encoding in Output settings.\n\n' + (support.details ?? ''),
+              buttons: ['Cancel', 'Continue anyway'], defaultId: 0, cancelId: 0,
+            };
+            const result = mainWindow ? await dialog.showMessageBox(mainWindow, options) : await dialog.showMessageBox(options);
+            return result.response === 1;
+          });
+        }
+        // Generate VapourSynth script
+        qlog('Generating VapourSynth script');
+        
+        const config = buildScriptConfig({ videoPath, defaultBackend, filters, numStreams, segment });
+
+        if (isUpscaling && modelPath) {
+          qlog(`Model type: ${configManager.getModelType(modelPath)}`);
+        }
+
+        const scriptPath = await scriptGenerator.generateScript(config);
+        temporaryScript = scriptPath;
+        qlog(`Script generated: ${scriptPath}`);
+
+        // Log script content to per-item log for troubleshooting
+        try {
+          const scriptContent = await fs.readFile(scriptPath, 'utf-8');
+          itemLogger.write('=== VapourSynth Script Content ===');
+          itemLogger.write(scriptContent);
+          itemLogger.write('=== End Script Content ===');
+        } catch { /* ignore read errors */ }
+
+        // One ffmpeg probe serves both the fps (needed for audio segment
+        // trimming) and the stream layout the encode maps.
+        const sourceProbe = await probeVideo(videoPath);
+        const fps = sourceProbe.display.fps || 24;
+        qlog(`Input video fps: ${fps}`);
+
+        qlog(`VSPipe: ${vspipePath}`);
+        qlog(`Python: ${pythonPath}`);
+
+        // Record runtime engine builds per item — they can add minutes to a run,
+        // so the item log should show why. The banner covers the live view.
+        let buildLabel: string | null = null;
+        executor.onEngineBuildStatus = (status) => {
+          if (status.status === 'building' && status.label && status.label !== buildLabel) {
+            buildLabel = status.label;
+            qlog(`Engine build started: ${status.label}`);
+          } else if (status.status === 'idle' && buildLabel) {
+            qlog(`Engine build finished: ${buildLabel}`);
+            buildLabel = null;
+          }
+        };
+
+        // Evaluate the graph once for the frame count and output format. Stream
+        // BestSource indexing progress so a cold cache doesn't look like a hang.
+        // A stop during it kills the probe, and execute() then refuses to run.
+        qlog('Getting frame count');
+        let lastIndexPct = -1;
+        const outputInfo = await executor.getOutputInfo(scriptPath, (pct) => {
+          if (pct !== lastIndexPct) {
+            lastIndexPct = pct;
+            qlog(`Indexing source: ${pct}%`);
+          }
+          mainWindow?.webContents.send('video-index-progress', { percentage: pct, complete: false });
+        });
+        const totalFrames = outputInfo.frames;
+        qlog(`Total frames to process: ${totalFrames}`);
+
+        mainWindow?.webContents.send('video-index-progress', { percentage: 100, complete: true });
+        if (executor.isStopped) {
+          logger.upscale('Upscale canceled before execution started');
+          return { success: false, error: 'Canceled' };
+        }
+
+        qlog('Starting execution');
+        await executor.execute(scriptPath, outputPath, videoPath, { source: sourceProbe.streams, sourceTracks: sourceProbe.display.tracks, output: outputInfo }, segment?.enabled ? segment : undefined, fps, benchmarkMode);
+
+        qlog('Processing completed successfully');
+        return { success: true, outputPath };
+      } catch (error) {
+        const errorMsg = error instanceof Error ? error.message : 'Unknown error';
+        if (executor.isStopped) {
+          logger.upscale(`Processing stopped: ${errorMsg}`);
+        } else if (error instanceof ReportedRunError) {
+          // The executor has written it to the main log already.
+          itemLogger.error(`Processing failed: ${errorMsg}`);
+        } else {
+          qerror(`Processing failed: ${errorMsg}`);
+        }
+        return { success: false, error: executor.isStopped ? 'Canceled' : errorMsg };
+      } finally {
+        if (temporaryScript) await scriptGenerator.cleanupScript(temporaryScript).catch(error => logger.warn('Script cleanup deferred:', error));
+        upscaleJob.release(job);
+        drainingUpscales.delete(executor);
+        itemLogger.close();
+      }
+    });
+  });
+
+  ipcMain.handle('cancel-upscale', async () => {
+    logger.upscale('Canceling upscale process');
+    if (upscaleJob.stop({ mode: 'cancel', note: 'Processing canceled by user' })) {
+      logger.upscale('Upscale canceled');
+    }
+    return { success: true };
+  });
+
+  ipcMain.handle('kill-upscale', async () => {
+    logger.upscale('Force killing upscale process');
+    if (upscaleJob.stop({ mode: 'kill', note: 'Processing force killed' })) {
+      logger.upscale('Upscale force killed');
+    }
+    // A run cancelled earlier may still be letting ffmpeg finish.
+    for (const executor of drainingUpscales) executor.kill();
+    return { success: true };
+  });
+
+  handleValidated('compare-videos', z.tuple([z.string().min(1), z.string().min(1)]), async ([inputPath, outputPath]) => {
+    logger.info(`Launching video comparison tool`);
+    logger.info(`Input: ${inputPath}`);
+    logger.info(`Output: ${outputPath}`);
+    try {
+      // Windows ships an app-managed binary. Linux uses an optional host
+      // command, so resolve it through PATH rather than fs.existsSync on the
+      // literal string "video-compare".
+      const videoComparePath = resolveVideoCompareCommand(PATHS.VIDEO_COMPARE_EXE);
+      if (!videoComparePath) {
+        throw new Error(getVideoCompareUnavailableMessage());
+      }
+      
+      // Check if both video files exist
+      if (!fs.existsSync(inputPath)) {
+        throw new Error(`Input video not found: ${inputPath}`);
+      }
+      if (!fs.existsSync(outputPath)) {
+        throw new Error(`Output video not found: ${outputPath}`);
+      }
+      
+      // Launch video-compare with both videos
+      logger.info(`Launching: ${videoComparePath}`);
+      
+      // Get custom args from config
+      const videoCompareArgsString = configManager.getVideoCompareArgs();
+      const customArgs = splitArgs(videoCompareArgsString);
+      
+      // Combine args with video paths
+      const allArgs = [...customArgs, inputPath, outputPath];
+      logger.info(`Video compare args: ${allArgs.join(' ')}`);
+      
+      await launchVideoCompare(videoComparePath, allArgs);
+      
+      logger.info('Video comparison tool launched successfully');
+      return { success: true };
+    } catch (error) {
+      logger.error('Error launching video comparison tool:', error);
+      const errorMsg = error instanceof Error ? error.message : String(error);
+      return { success: false, error: errorMsg };
+    }
+  });
+
+  // Launch vs-view with a VapourSynth script
+}
