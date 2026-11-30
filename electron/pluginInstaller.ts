@@ -47,6 +47,7 @@ import {
   getBackendsForVendor,
   getCheckPackageNames,
   getPluginInstallSteps,
+  type PipInstallStep,
   normalizePackageName,
   UNINSTALL_PACKAGE_NAMES,
   type InstalledPackage,
@@ -87,6 +88,19 @@ interface SetupProgressEvent extends PluginDependencyProgress {
 const PIP_CACHE_LIMIT_BYTES = 1024 ** 3;
 
 const CANCELLED: InstallResult = { success: false, cancelled: true, error: 'Installation cancelled by user' };
+
+interface InstallContext {
+  vendor: GpuVendor;
+  mode: InstallMode;
+  /** The pip runs, with the lock applied when there is one. */
+  pipSteps: PipInstallStep[];
+}
+
+/** One step of a plugin install. Returning a failed result stops the install. */
+interface InstallStep {
+  title: string;
+  run: (context: InstallContext) => Promise<InstallResult | void>;
+}
 
 /**
  * Turns the stderr of a failed `import torch, torchgen` into the dialog text.
@@ -461,6 +475,11 @@ export class PluginInstaller {
    * One pass through the install. Returns what happened without telling the
    * renderer it failed; the callers above decide when a failure is final.
    */
+  /**
+   * One install attempt: detect the vendor, refuse what cannot fit, then run
+   * the steps of installSteps() in order. A step stops the install by
+   * returning a failed result; a cancel is honoured before every step.
+   */
   private async runInstallAttempt(mode: InstallMode = 'partial'): Promise<InstallResult> {
     // Warnings belong to the attempt that raised them; a retry raises its own.
     this.warnings = [];
@@ -493,302 +512,34 @@ export class PluginInstaller {
       // outright, so nothing below can succeed until it is cleared.
       await this.repairEnvironmentIntegrity();
 
-      // Step 0: Ensure setuptools and wheel are installed (0-3% progress)
-      logger.info('=== Step 0: Ensuring setuptools and wheel are installed ===');
-      const setupResult = await this.runPipInstall(
-        'Installing setuptools and wheel',
-        ['setuptools', 'wheel'],
-        0,
-        3,
-        ['--upgrade']
-      );
-      if (!setupResult.success) {
-        return setupResult;
-      }
-
-      if (this.isCancelled) {
-        return CANCELLED;
-      }
-
-      // Step 0.4, complete reinstall only: remove the plugin packages so every
-      // one installs fresh, which --upgrade alone never does for a damaged
-      // package at the version already there. The core runtime stays, as
-      // Uninstall leaves it. Non-fatal: the install below repairs what it can.
-      if (mode === 'complete') {
-        logger.info('=== Step 0.4: Removing plugin packages for a complete reinstall ===');
-        this.sendProgress({
-          type: 'installing',
-          progress: 2,
-          message: 'Removing the installed plugin packages for a clean reinstall...'
-        });
-        const clean = await this.runPipUninstall(UNINSTALL_PACKAGE_NAMES);
-        if (!clean.success) {
-          logger.warn(`Could not remove every plugin package first (continuing anyway): ${clean.error}`);
-        }
-        if (this.isCancelled) {
-          return CANCELLED;
-        }
-      }
-
-      // Step 0.5: remove packages belonging to a different GPU vendor, computed
-      // fresh from pip list. Runs BEFORE the --upgrade install so pip re-resolves
-      // anything that is actually still required. Non-fatal: a failure only costs
-      // the torch flavor switch and some disk space.
-      const purge = computeVendorPurge(vendor, await this.listInstalledPackages());
-      if (purge.length > 0) {
-        logger.info('=== Step 0.5: Removing packages from a different GPU configuration ===');
-        logger.info(`Packages to remove: ${purge.join(', ')}`);
-        this.sendProgress({
-          type: 'installing',
-          progress: 3,
-          message: 'Removing packages from a different GPU configuration...'
-        });
-        const purgeResult = await this.runPipUninstall(purge);
-        if (!purgeResult.success) {
-          logger.warn(`Failed to remove mismatched packages (continuing anyway): ${purgeResult.error}`);
-        }
-      }
-      // The Windows MIGraphX runtime is not a pip package, so the purge above
-      // never sees it: drop it here when this machine no longer gets MIGraphX.
-      if (process.platform === 'win32' && !getBackendsForVendor(vendor).includes('migraphx')) {
-        await MigxRuntimeManager.remove().catch((error) => {
-          logger.warn('Failed to remove the MIGraphX runtime (continuing anyway):', error);
-        });
-      }
-
-      if (this.isCancelled) {
-        return CANCELLED;
-      }
-
-      // Step 1: PyTorch (3-35% progress) — needed by the bundled (non-PyPI)
-      // vs_deepdeinterlace scripts; everything else runs on TensorRT/ONNX Runtime.
-      // CUDA wheels on NVIDIA, CPU wheels from the default PyPI index elsewhere.
-      logger.info('=== Step 1: Installing PyTorch and torchvision ===');
-      // The three pip runs below come from getPluginInstallSteps, which the
-      // weekly canary also resolves.
-      // Pinned by the lock for this platform, vendor and Python when there is
-      // one (see pythonLock.ts), so the install gets the tested set.
+      // The pip runs come from getPluginInstallSteps, which the weekly canary
+      // also resolves, pinned by the lock for this platform, vendor and Python
+      // when there is one (see pythonLock.ts), so the install gets the tested set.
       const pythonVersion = IS_WINDOWS ? PYTHON_VERSION.split('.').slice(0, 2).join('.') : pythonVersionFromSitePackages(PATHS.SITE_PACKAGES);
       const lockFile = findLock(getBundledBasePath(), process.platform, vendor, pythonVersion);
       logger.info(lockFile ? `Installing under the lock ${path.basename(lockFile)}` : `No lock for Python ${pythonVersion ?? 'unknown'}; installing the newest compatible versions`);
-      const steps = applyLock(getPluginInstallSteps(vendor), lockFile);
-      const torchInstall = steps.find(s => s.id === 'torch')!;
-      const pytorchResult = await this.runPipInstall(
-        'Installing PyTorch',
-        torchInstall.packages,
-        3,
-        32,
-        torchInstall.args
-      );
-      if (!pytorchResult.success) {
-        return pytorchResult;
-      }
+      const context: InstallContext = { vendor, mode, pipSteps: applyLock(getPluginInstallSteps(vendor), lockFile) };
 
-      // A package can retain valid dist-info metadata even when files from its
-      // wheel are absent. In that state, an ordinary plugin reinstall is a
-      // no-op because pip prints "Requirement already satisfied". Repair the
-      // wheel explicitly before continuing; torchgen ships inside torch and
-      // must never be installed from the unrelated `torchgen` project on PyPI.
-      if (!this.isCancelled && !(await this.checkTorchRuntime()).ok) {
-        logger.warn('PyTorch runtime is incomplete; repairing torch and torchvision in place');
-        this.sendProgress({
-          type: 'installing',
-          progress: 32,
-          message: 'Repairing the PyTorch installation...'
-        });
-
-        const repairResult = await this.runPipInstall(
-          'Repairing PyTorch',
-          torchInstall.packages,
-          32,
-          3,
-          // Do not uninstall the partial wheel first: a previously successful
-          // short-prefix install can itself contain paths that are too long to
-          // remove through the normal prefix. Overwrite it from the complete
-          // cached wheel instead.
-          [...torchInstall.args, '--ignore-installed']
-        );
-        if (!repairResult.success) {
-          return repairResult;
+      for (const step of this.installSteps(context)) {
+        if (this.isCancelled) {
+          return CANCELLED;
         }
-        const recheck = await this.checkTorchRuntime();
-        if (!recheck.ok) {
-          return failureResult(describeTorchImportFailure(recheck.error), logger.getLogPath());
+        logger.info(`=== ${step.title} ===`);
+        const result = await step.run(context);
+        if (result && !result.success) {
+          return result;
         }
-      }
-
-      if (this.isCancelled) {
-        return CANCELLED;
-      }
-
-      // Step 2: Extract bundled plugins without a PyPI counterpart (35-40% progress).
-      // This runs BEFORE the pip install so that when a bundled DLL and a pip
-      // wheel share a filename, the pip-managed (newer) copy wins.
-      logger.info('=== Step 2: Extracting plugins from plugins folder ===');
-      await this.extractAllPlugins();
-      // The bundled archive still contains DLLs that PyPI wheels now provide —
-      // remove those so the pip-managed versions are the only ones autoloaded.
-      await removeSupersededPlugins();
-
-      if (this.isCancelled) {
-        return CANCELLED;
-      }
-
-      // Step 3: VapourSynth ecosystem from PyPI (40-80% progress).
-      // vsjetpack and the pifroggi packages pull all native plugins (akarin,
-      // vszip, bestsource, vs-mlrt, zsmooth, ...) as dependencies — and on
-      // NVIDIA, TensorRT itself through the vs-mlrt TRT wheel.
-      logger.info('=== Step 3: Installing VapourSynth ecosystem from PyPI ===');
-      // The vendor-selected ecosystem (vsjetpack extras, CUDA-only plugins)
-      // plus the inference backend wheels (vs-mlrt, pinned so the
-      // stored-version engine rebuild check stays truthful). This is where
-      // "which backends does this machine get" is decided at install time:
-      // the vendor selects the backends, each backend declares its own
-      // packages in electron/providers/.
-      const ecosystem = steps.find(s => s.id === 'ecosystem')!;
-      const pypiResult = await this.runPipInstall(
-        'Installing the VapourSynth plugin packages',
-        ecosystem.packages,
-        40,
-        40,
-        ecosystem.args
-      );
-      if (!pypiResult.success) {
-        return pypiResult;
-      }
-
-      // Packages whose declared dependencies this vendor cannot use - off
-      // NVIDIA, vs_undistort's 3.8 GB TensorRT stack (getNoDepsPackages).
-      const noDeps = steps.find(s => s.id === 'no-deps');
-      if (noDeps && !this.isCancelled) {
-        const noDepsResult = await this.runPipInstall(
-          'Installing the remaining plugin packages',
-          noDeps.packages,
-          80,
-          2,
-          noDeps.args
-        );
-        if (!noDepsResult.success) {
-          return noDepsResult;
-        }
-      }
-
-      // Remove plugin builds that crash VapourSynth autoload and resolve the
-      // ort/ort-cuda duplicate in favor of the build this vendor can use
-      await applyPluginCompatibilityFixes(vendor);
-
-      if (this.isCancelled) {
-        return CANCELLED;
-      }
-
-      // Step 4: VapourSynth scripts, from every source in scriptSources.ts
-      // (85-90% progress). A reinstall restores the shipped files, backing up
-      // any the user edited. Not fatal: the Hybrid scripts come from GitHub,
-      // and failing a whole install - torch and all - over them strands the
-      // user with nothing. Only the filters importing a missing script are
-      // affected, and the next launch retries the source. This step cannot be
-      // aborted part-way (scriptSync takes no signal); it is a few MB, and the
-      // cancel is honoured as soon as it returns.
-      logger.info('=== Step 4: Syncing VapourSynth scripts ===');
-      // A partial reinstall keeps edited scripts, as an app update does; a
-      // complete one restores the shipped files, backing up edited ones.
-      const scripts = await syncInstalledScripts(mode === 'complete' ? 'install' : 'update', (message) => {
-        this.sendProgress({ type: 'installing', progress: 87, message });
-      });
-      await removeSupersededScripts();
-      for (const failure of scripts.failed) {
-        this.warn(
-          `Some VapourSynth scripts could not be installed (${failure.error}); a few filters may not work until the next launch retries.`,
-          88,
-        );
-      }
-
-      if (this.isCancelled) {
-        return CANCELLED;
-      }
-
-      // Step 4.5: vs-mlrt model zoo for the bundled RIFE/DPIR templates (the
-      // pip wheels ship no models folder). Non-fatal: a download failure only
-      // affects those templates, and startup re-attempts it (checkDependencies).
-      if (await VsMlrtModelsManager.needsDownload()) {
-        logger.info('=== Step 4.5: Downloading vs-mlrt model zoo (RIFE/DPIR) ===');
-        try {
-          await VsMlrtModelsManager.ensureModels((message) => {
-            this.sendProgress({ type: 'installing', progress: 90, message });
-          }, this.abortController?.signal);
-        } catch (error) {
-          if (this.isCancelled) {
-            return CANCELLED;
-          }
-          logger.warn('vs-mlrt model zoo download failed (continuing; retried at next startup):', error);
-        }
-      }
-
-      // Step 4.55: MIGraphX on Windows. No pip index carries it, so the plugin
-      // and its HIP runtime come from the vs-mlrt GitHub release. Non-fatal
-      // like the model zoo: only the MIGraphX backend is affected, and startup
-      // re-attempts it (checkDependencies).
-      if (process.platform === 'win32' && getBackendsForVendor(vendor).includes('migraphx')
-        && await MigxRuntimeManager.needsInstall()) {
-        logger.info('=== Step 4.55: Installing the MIGraphX runtime ===');
-        try {
-          await MigxRuntimeManager.ensureRuntime((message) => {
-            this.sendProgress({ type: 'installing', progress: 91, message });
-          }, this.abortController?.signal);
-        } catch (error) {
-          if (this.isCancelled) {
-            return CANCELLED;
-          }
-          logger.warn('MIGraphX runtime install failed (continuing; retried at next startup):', error);
-        }
-      }
-
-      // Step 4.6: trtexec shim so vsmlrt's script-side TensorRT backend can
-      // build engines at runtime (pip TensorRT ships no trtexec binary).
-      // Non-fatal, and re-attempted at every startup by checkDependencies.
-      try {
-        await ensureTrtexecShim();
-      } catch (error) {
-        logger.warn('Failed to write the trtexec shim (continuing; retried at next startup):', error);
-      }
-
-      if (this.isCancelled) {
-        return CANCELLED;
-      }
-
-      // Step 5: Copy filter templates (95-100% progress)
-      logger.info('=== Step 5: Copying filter templates ===');
-      await installPluginTemplates(mode, () => this.sendProgress({
-        type: 'installing',
-        progress: 95,
-        message: 'Copying filter templates...'
-      }));
-
-      // Step 7: Reload backend to refresh models and configs
-      logger.info('=== Step 7: Reloading backend ===');
-      try {
-        await configManager.load();
-        logger.info('Backend reloaded successfully');
-
-        // Notify frontend to refresh models
-        if (this.mainWindow) {
-          this.mainWindow.webContents.send('backend-reloaded');
-        }
-      } catch (error) {
-        logger.error('Failed to reload backend:', error);
-        // Don't fail the entire installation if backend reload fails
       }
 
       // Record the vendor the installed set targets only after a fully
       // successful install, so a failed AMD run can't mask a working NVIDIA one.
       await configManager.setPluginsGpuVendor(vendor);
 
-      // Step 8: trim the pip cache. Only here: this runs inside the one
-      // operation this class allows at a time, after its last pip has exited,
-      // so nothing of ours is writing to the cache while it goes.
+      // Trim the pip cache. Only here: this runs inside the one operation this
+      // class allows at a time, after its last pip has exited, so nothing of
+      // ours is writing to the cache while it goes.
       await prunePipCache(PATHS.PIP_CACHE, PIP_CACHE_LIMIT_BYTES);
 
-      // All installations complete
       logger.info('All plugin dependencies and plugins installed successfully');
       logger.info('='.repeat(50));
       logger.info('✓ All dependencies installed successfully!');
@@ -806,6 +557,223 @@ export class PluginInstaller {
       }
       logger.error('Plugin dependency installation error:', error);
       return failureResult(describeInstallFailure(error, 'Installing plugins'), logger.getLogPath());
+    }
+  }
+
+  /** The steps of an install, in order; see runInstallAttempt. */
+  private installSteps(context: InstallContext): InstallStep[] {
+    const pipStep = (id: PipInstallStep['id']) => context.pipSteps.find(step => step.id === id);
+    const migraphx = process.platform === 'win32' && getBackendsForVendor(context.vendor).includes('migraphx');
+    return [
+      { title: 'Ensuring setuptools and wheel are installed', run: () => this.runPipInstall('Installing setuptools and wheel', ['setuptools', 'wheel'], 0, 3, ['--upgrade']) },
+      ...(context.mode === 'complete' ? [{ title: 'Removing plugin packages for a complete reinstall', run: () => this.removePluginPackages() }] : []),
+      { title: 'Removing packages from a different GPU configuration', run: () => this.purgeOtherVendor(context.vendor) },
+      { title: 'Installing PyTorch and torchvision', run: () => this.installTorch(pipStep('torch')!) },
+      { title: 'Extracting plugins from plugins folder', run: () => this.extractBundledPlugins() },
+      // vsjetpack and the pifroggi packages pull all native plugins (akarin,
+      // vszip, bestsource, vs-mlrt, zsmooth, ...) as dependencies - and on
+      // NVIDIA, TensorRT itself through the vs-mlrt TRT wheel. The vendor
+      // selects the backends; each backend declares its own packages in
+      // electron/providers/.
+      { title: 'Installing VapourSynth ecosystem from PyPI', run: () => this.runPip(pipStep('ecosystem')!, 'Installing the VapourSynth plugin packages', 40, 40) },
+      // Off NVIDIA, vs_undistort without its 3.8 GB TensorRT stack (getNoDepsPackages).
+      ...(pipStep('no-deps') ? [{ title: 'Installing packages without their dependencies', run: () => this.runPip(pipStep('no-deps')!, 'Installing the remaining plugin packages', 80, 2) }] : []),
+      // Remove plugin builds that crash VapourSynth autoload and resolve the
+      // ort/ort-cuda duplicate in favor of the build this vendor can use.
+      { title: 'Applying plugin compatibility fixes', run: () => applyPluginCompatibilityFixes(context.vendor) },
+      { title: 'Syncing VapourSynth scripts', run: () => this.syncScripts(context.mode) },
+      { title: 'Downloading vs-mlrt model zoo (RIFE/DPIR)', run: () => this.downloadModelZoo() },
+      ...(migraphx ? [{ title: 'Installing the MIGraphX runtime', run: () => this.installMigxRuntime() }] : []),
+      { title: 'Writing the trtexec shim', run: () => this.writeTrtexecShim() },
+      {
+        title: 'Copying filter templates',
+        run: () => installPluginTemplates(context.mode, () => this.sendProgress({ type: 'installing', progress: 95, message: 'Copying filter templates...' })),
+      },
+      { title: 'Reloading backend', run: () => this.reloadBackend() },
+    ];
+  }
+
+  private runPip(step: PipInstallStep, label: string, startProgress: number, progressRange: number): Promise<InstallResult> {
+    return this.runPipInstall(label, step.packages, startProgress, progressRange, step.args);
+  }
+
+  /**
+   * Complete reinstall only: remove the plugin packages so every one installs
+   * fresh, which --upgrade alone never does for a damaged package at the
+   * version already there. The core runtime stays, as Uninstall leaves it.
+   * Non-fatal: the install after it repairs what it can.
+   */
+  private async removePluginPackages(): Promise<void> {
+    this.sendProgress({ type: 'installing', progress: 2, message: 'Removing the installed plugin packages for a clean reinstall...' });
+    const clean = await this.runPipUninstall(UNINSTALL_PACKAGE_NAMES);
+    if (!clean.success) {
+      logger.warn(`Could not remove every plugin package first (continuing anyway): ${clean.error}`);
+    }
+  }
+
+  /**
+   * Removes packages belonging to a different GPU vendor, computed fresh from
+   * pip list, BEFORE the --upgrade install so pip re-resolves anything still
+   * required. Non-fatal: a failure only costs the torch flavor switch and some
+   * disk space.
+   */
+  private async purgeOtherVendor(vendor: GpuVendor): Promise<void> {
+    const purge = computeVendorPurge(vendor, await this.listInstalledPackages());
+    if (purge.length > 0) {
+      logger.info(`Packages to remove: ${purge.join(', ')}`);
+      this.sendProgress({ type: 'installing', progress: 3, message: 'Removing packages from a different GPU configuration...' });
+      const purgeResult = await this.runPipUninstall(purge);
+      if (!purgeResult.success) {
+        logger.warn(`Failed to remove mismatched packages (continuing anyway): ${purgeResult.error}`);
+      }
+    }
+    // The Windows MIGraphX runtime is not a pip package, so the purge above
+    // never sees it: drop it here when this machine no longer gets MIGraphX.
+    if (process.platform === 'win32' && !getBackendsForVendor(vendor).includes('migraphx')) {
+      await MigxRuntimeManager.remove().catch((error) => {
+        logger.warn('Failed to remove the MIGraphX runtime (continuing anyway):', error);
+      });
+    }
+  }
+
+  /**
+   * PyTorch (3-35% progress), needed by the bundled (non-PyPI)
+   * vs_deepdeinterlace scripts; everything else runs on TensorRT/ONNX Runtime.
+   * CUDA wheels on NVIDIA, CPU wheels elsewhere.
+   */
+  private async installTorch(torchInstall: PipInstallStep): Promise<InstallResult> {
+    const pytorchResult = await this.runPip(torchInstall, 'Installing PyTorch', 3, 32);
+    if (!pytorchResult.success) {
+      return pytorchResult;
+    }
+
+    // A package can retain valid dist-info metadata even when files from its
+    // wheel are absent. In that state, an ordinary plugin reinstall is a
+    // no-op because pip prints "Requirement already satisfied". Repair the
+    // wheel explicitly before continuing; torchgen ships inside torch and
+    // must never be installed from the unrelated `torchgen` project on PyPI.
+    if (!this.isCancelled && !(await this.checkTorchRuntime()).ok) {
+      logger.warn('PyTorch runtime is incomplete; repairing torch and torchvision in place');
+      this.sendProgress({ type: 'installing', progress: 32, message: 'Repairing the PyTorch installation...' });
+
+      const repairResult = await this.runPipInstall(
+        'Repairing PyTorch',
+        torchInstall.packages,
+        32,
+        3,
+        // Do not uninstall the partial wheel first: a previously successful
+        // short-prefix install can itself contain paths that are too long to
+        // remove through the normal prefix. Overwrite it from the complete
+        // cached wheel instead.
+        [...torchInstall.args, '--ignore-installed']
+      );
+      if (!repairResult.success) {
+        return repairResult;
+      }
+      const recheck = await this.checkTorchRuntime();
+      if (!recheck.ok) {
+        return failureResult(describeTorchImportFailure(recheck.error), logger.getLogPath());
+      }
+    }
+    return { success: true };
+  }
+
+  /**
+   * Bundled plugins without a PyPI counterpart (35-40% progress). Runs BEFORE
+   * the pip install so that when a bundled DLL and a pip wheel share a
+   * filename, the pip-managed (newer) copy wins.
+   */
+  private async extractBundledPlugins(): Promise<void> {
+    await this.extractAllPlugins();
+    // The bundled archive still contains DLLs that PyPI wheels now provide —
+    // remove those so the pip-managed versions are the only ones autoloaded.
+    await removeSupersededPlugins();
+  }
+
+  /**
+   * VapourSynth scripts, from every source in scriptSources.ts (85-90%). A
+   * partial reinstall keeps edited scripts, as an app update does; a complete
+   * one restores the shipped files, backing up edited ones. Not fatal: the
+   * Hybrid scripts come from GitHub, and failing a whole install - torch and
+   * all - over them strands the user with nothing. Only the filters importing
+   * a missing script are affected, and the next launch retries the source.
+   * It cannot be aborted part-way (scriptSync takes no signal); it is a few
+   * MB, and the cancel is honoured as soon as it returns.
+   */
+  private async syncScripts(mode: InstallMode): Promise<void> {
+    const scripts = await syncInstalledScripts(mode === 'complete' ? 'install' : 'update', (message) => {
+      this.sendProgress({ type: 'installing', progress: 87, message });
+    });
+    await removeSupersededScripts();
+    for (const failure of scripts.failed) {
+      this.warn(
+        `Some VapourSynth scripts could not be installed (${failure.error}); a few filters may not work until the next launch retries.`,
+        88,
+      );
+    }
+  }
+
+  /**
+   * vs-mlrt model zoo for the bundled RIFE/DPIR templates (the pip wheels ship
+   * no models folder). Non-fatal: a download failure only affects those
+   * templates, and startup re-attempts it (checkDependencies).
+   */
+  private async downloadModelZoo(): Promise<InstallResult | void> {
+    if (!await VsMlrtModelsManager.needsDownload()) return;
+    try {
+      await VsMlrtModelsManager.ensureModels((message) => {
+        this.sendProgress({ type: 'installing', progress: 90, message });
+      }, this.abortController?.signal);
+    } catch (error) {
+      if (this.isCancelled) {
+        return CANCELLED;
+      }
+      logger.warn('vs-mlrt model zoo download failed (continuing; retried at next startup):', error);
+    }
+  }
+
+  /**
+   * MIGraphX on Windows. No pip index carries it, so the plugin and its HIP
+   * runtime come from the vs-mlrt GitHub release. Non-fatal like the model
+   * zoo: only the MIGraphX backend is affected, and startup re-attempts it.
+   */
+  private async installMigxRuntime(): Promise<InstallResult | void> {
+    if (!await MigxRuntimeManager.needsInstall()) return;
+    try {
+      await MigxRuntimeManager.ensureRuntime((message) => {
+        this.sendProgress({ type: 'installing', progress: 91, message });
+      }, this.abortController?.signal);
+    } catch (error) {
+      if (this.isCancelled) {
+        return CANCELLED;
+      }
+      logger.warn('MIGraphX runtime install failed (continuing; retried at next startup):', error);
+    }
+  }
+
+  /**
+   * The trtexec shim, so vsmlrt's script-side TensorRT backend can build
+   * engines at runtime (pip TensorRT ships no trtexec binary). Non-fatal, and
+   * re-attempted at every startup by checkDependencies.
+   */
+  private async writeTrtexecShim(): Promise<void> {
+    try {
+      await ensureTrtexecShim();
+    } catch (error) {
+      logger.warn('Failed to write the trtexec shim (continuing; retried at next startup):', error);
+    }
+  }
+
+  /** Reloads models and configs, and tells the renderer to refresh. Non-fatal. */
+  private async reloadBackend(): Promise<void> {
+    try {
+      await configManager.load();
+      logger.info('Backend reloaded successfully');
+      if (this.mainWindow) {
+        this.mainWindow.webContents.send('backend-reloaded');
+      }
+    } catch (error) {
+      logger.error('Failed to reload backend:', error);
     }
   }
 
