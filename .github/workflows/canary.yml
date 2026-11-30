@@ -1,0 +1,85 @@
+name: Install canary
+
+# Weekly: resolve what a fresh install would get today, for every platform,
+# GPU vendor and Python version the app installs into, and compare it with
+# .github/canary/resolved.json. It fails when a fresh install stops resolving
+# (no wheel for a Python version, a conflict) or when anything in the tree
+# moves to a new major version, which is how vsjetpack 3.0 broke three
+# templates on the day it was released. See scripts/canary_resolve.py.
+#
+# To accept the changes after checking them: download the `resolved` artifact
+# from the run and commit it as .github/canary/resolved.json.
+
+on:
+  schedule:
+    - cron: '17 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    name: ${{ matrix.platform }} ${{ matrix.vendor }} py${{ matrix.python }}
+    runs-on: ${{ matrix.platform == 'win32' && 'windows-latest' || 'ubuntu-latest' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        vendor: [nvidia, amd, intel]
+        platform: [linux]
+        # The Linux venv is made from the host python3, 3.12 to 3.14.
+        python: ['3.12', '3.13', '3.14']
+        include:
+          # Windows ships its own embedded 3.13.
+          - { platform: win32, vendor: nvidia, python: '3.13' }
+          - { platform: win32, vendor: amd, python: '3.13' }
+          - { platform: win32, vendor: intel, python: '3.13' }
+    env:
+      KEY: ${{ matrix.platform }}-${{ matrix.vendor }}-py${{ matrix.python }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      # Only tsx and the modules the package lists import are needed; no
+      # Electron download.
+      - run: npm ci --ignore-scripts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install --upgrade pip packaging
+      - name: Write the install plan
+        run: npx tsx scripts/printInstallPlan.ts --platform ${{ matrix.platform }} --vendor ${{ matrix.vendor }} --out plan.json
+      - name: Resolve and compare
+        run: python scripts/canary_resolve.py --plan plan.json --key ${{ env.KEY }} --baseline .github/canary/resolved.json --out result.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: result-${{ env.KEY }}
+          path: result.json
+          if-no-files-found: ignore
+
+  merge:
+    name: Merge results
+    needs: resolve
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: result-*
+      - name: Merge into one resolved.json
+        run: |
+          python - <<'EOF'
+          import json, pathlib
+          merged = {}
+          for path in sorted(pathlib.Path('.').glob('result-*/result.json')):
+              merged.update(json.loads(path.read_text()))
+          pathlib.Path('resolved.json').write_text(json.dumps(dict(sorted(merged.items())), indent=2) + '\n')
+          print(f'{len(merged)} entries')
+          EOF
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resolved
+          path: resolved.json

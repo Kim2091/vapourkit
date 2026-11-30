@@ -4,7 +4,7 @@ import * as path from 'path';
 import * as os from 'os';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
-import { PATHS, PYPI_EXTRA_INDEX_ARGS } from './constants';
+import { PATHS } from './constants';
 import { configManager } from './configManager';
 import { getBundledBasePath } from './utils';
 import { canImportModules, pipInstall, pipList, pipUninstall, PipLockAbortedError, withPipLock, type ImportCheck } from './pip';
@@ -42,12 +42,9 @@ import {
 import {
   computeVendorPurge,
   evaluateInstallState,
-  getBackendPipPackages,
   getBackendsForVendor,
   getCheckPackageNames,
-  getPypiPackages,
-  getTorchInstall,
-  getNoDepsPackages,
+  getPluginInstallSteps,
   normalizePackageName,
   UNINSTALL_PACKAGE_NAMES,
   type InstalledPackage,
@@ -565,13 +562,16 @@ export class PluginInstaller {
       // vs_deepdeinterlace scripts; everything else runs on TensorRT/ONNX Runtime.
       // CUDA wheels on NVIDIA, CPU wheels from the default PyPI index elsewhere.
       logger.info('=== Step 1: Installing PyTorch and torchvision ===');
-      const torchInstall = getTorchInstall(vendor);
+      // The three pip runs below come from getPluginInstallSteps, which the
+      // weekly canary also resolves.
+      const steps = getPluginInstallSteps(vendor);
+      const torchInstall = steps.find(s => s.id === 'torch')!;
       const pytorchResult = await this.runPipInstall(
         'Installing PyTorch',
         torchInstall.packages,
         3,
         32,
-        torchInstall.extraArgs
+        torchInstall.args
       );
       if (!pytorchResult.success) {
         return pytorchResult;
@@ -599,7 +599,7 @@ export class PluginInstaller {
           // short-prefix install can itself contain paths that are too long to
           // remove through the normal prefix. Overwrite it from the complete
           // cached wheel instead.
-          [...torchInstall.extraArgs, '--ignore-installed']
+          [...torchInstall.args, '--ignore-installed']
         );
         if (!repairResult.success) {
           return repairResult;
@@ -632,23 +632,19 @@ export class PluginInstaller {
       // vszip, bestsource, vs-mlrt, zsmooth, ...) as dependencies — and on
       // NVIDIA, TensorRT itself through the vs-mlrt TRT wheel.
       logger.info('=== Step 3: Installing VapourSynth ecosystem from PyPI ===');
-      const pypiPackages = [
-        // Vendor-selected ecosystem (vsjetpack extras, torch-adjacent extras,
-        // CUDA-only plugins) — see electron/vendorPackages.ts
-        ...getPypiPackages(vendor),
-        // Inference backend plugin wheels (vs-mlrt, pinned so the
-        // stored-version engine rebuild check stays truthful). This is where
-        // "which backends does this machine get" is decided at install time:
-        // the vendor selects the backends, each backend declares its own
-        // packages in electron/providers/
-        ...getBackendPipPackages(vendor),
-      ];
+      // The vendor-selected ecosystem (vsjetpack extras, CUDA-only plugins)
+      // plus the inference backend wheels (vs-mlrt, pinned so the
+      // stored-version engine rebuild check stays truthful). This is where
+      // "which backends does this machine get" is decided at install time:
+      // the vendor selects the backends, each backend declares its own
+      // packages in electron/providers/.
+      const ecosystem = steps.find(s => s.id === 'ecosystem')!;
       const pypiResult = await this.runPipInstall(
         'Installing the VapourSynth plugin packages',
-        pypiPackages,
+        ecosystem.packages,
         40,
         40,
-        ['--upgrade', ...PYPI_EXTRA_INDEX_ARGS]
+        ecosystem.args
       );
       if (!pypiResult.success) {
         return pypiResult;
@@ -656,14 +652,14 @@ export class PluginInstaller {
 
       // Packages whose declared dependencies this vendor cannot use - off
       // NVIDIA, vs_undistort's 3.8 GB TensorRT stack (getNoDepsPackages).
-      const noDepsPackages = getNoDepsPackages(vendor);
-      if (noDepsPackages.length > 0 && !this.isCancelled) {
+      const noDeps = steps.find(s => s.id === 'no-deps');
+      if (noDeps && !this.isCancelled) {
         const noDepsResult = await this.runPipInstall(
           'Installing the remaining plugin packages',
-          noDepsPackages,
+          noDeps.packages,
           80,
           2,
-          ['--upgrade', '--no-deps', ...PYPI_EXTRA_INDEX_ARGS]
+          noDeps.args
         );
         if (!noDepsResult.success) {
           return noDepsResult;

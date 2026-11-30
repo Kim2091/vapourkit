@@ -19,7 +19,7 @@ vi.mock('./logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-import { VAPOURSYNTH_PIP_SPEC } from './constants';
+import { PYPI_EXTRA_INDEX_ARGS, VAPOURSYNTH_PIP_SPEC } from './constants';
 import type { GpuVendor } from './gpuDetection';
 import { ONNXRUNTIME_PIP_SPECS } from './onnxruntimePin';
 import { evaluatePythonVersionMarker, parseRequirement } from './launchRequirements';
@@ -32,6 +32,7 @@ import {
   getPypiPackages,
   getTorchInstall,
   getNoDepsPackages,
+  getPluginInstallSteps,
   UNINSTALL_PACKAGE_NAMES,
 } from './vendorPackages';
 
@@ -181,6 +182,22 @@ describe('getTorchInstall', () => {
   it('uses the CUDA wheel index on Linux NVIDIA too', () => {
     expect(getTorchInstall('nvidia', 'linux').extraArgs)
       .toEqual(['--index-url', 'https://download.pytorch.org/whl/cu130']);
+  });
+});
+
+describe('getPluginInstallSteps', () => {
+  it.each(['win32', 'linux'] as const)('on %s NVIDIA: torch, then the ecosystem with the backends, no --no-deps step', (platform) => {
+    const steps = getPluginInstallSteps('nvidia', platform);
+    expect(steps.map(s => s.id)).toEqual(['torch', 'ecosystem']);
+    expect(steps[0]).toEqual({ id: 'torch', packages: ['torch', 'torchvision'], args: getTorchInstall('nvidia', platform).extraArgs });
+    expect(steps[1].packages).toEqual([...getPypiPackages('nvidia', platform), ...getBackendPipPackages('nvidia', platform)]);
+    expect(steps[1].args).toEqual(['--upgrade', ...PYPI_EXTRA_INDEX_ARGS]);
+  });
+
+  it.each(NON_NVIDIA)('on %s ends with the --no-deps step', (vendor) => {
+    const steps = getPluginInstallSteps(vendor, 'linux');
+    expect(steps.map(s => s.id)).toEqual(['torch', 'ecosystem', 'no-deps']);
+    expect(steps[2]).toEqual({ id: 'no-deps', packages: getNoDepsPackages(vendor), args: ['--upgrade', '--no-deps', ...PYPI_EXTRA_INDEX_ARGS] });
   });
 });
 

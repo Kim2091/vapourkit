@@ -10,7 +10,7 @@
 // Pure functions only — no electron API calls at call time, so the install,
 // check and uninstall paths can all share (and tests can exercise) them.
 
-import { VAPOURSYNTH_PIP_SPEC, VSVIEW_MIN_VERSION } from './constants';
+import { PYPI_EXTRA_INDEX_ARGS, VAPOURSYNTH_PIP_SPEC, VSVIEW_MIN_VERSION } from './constants';
 import type { GpuVendor } from './gpuDetection';
 import { getProvider, type BackendId } from './providers/registry';
 
@@ -188,6 +188,34 @@ export function getPypiPackages(vendor: GpuVendor, platform: NodeJS.Platform = p
     'positional-encodings',
     'einops',
     'timm',
+  ];
+}
+
+export interface PipInstallStep {
+  id: 'torch' | 'ecosystem' | 'no-deps';
+  packages: string[];
+  /** pip install arguments besides the packages. */
+  args: string[];
+}
+
+/**
+ * The pip runs of a plugin install, in order. pluginInstaller runs exactly
+ * these, and the weekly canary (.github/workflows/canary.yml) resolves them
+ * for every platform and vendor, so the two cannot drift apart.
+ */
+export function getPluginInstallSteps(vendor: GpuVendor, platform: NodeJS.Platform = process.platform): PipInstallStep[] {
+  const torch = getTorchInstall(vendor, platform);
+  const noDeps = getNoDepsPackages(vendor);
+  return [
+    { id: 'torch', packages: torch.packages, args: torch.extraArgs },
+    {
+      id: 'ecosystem',
+      packages: [...getPypiPackages(vendor, platform), ...getBackendPipPackages(vendor, platform)],
+      args: ['--upgrade', ...PYPI_EXTRA_INDEX_ARGS],
+    },
+    ...(noDeps.length > 0
+      ? [{ id: 'no-deps' as const, packages: noDeps, args: ['--upgrade', '--no-deps', ...PYPI_EXTRA_INDEX_ARGS] }]
+      : []),
   ];
 }
 

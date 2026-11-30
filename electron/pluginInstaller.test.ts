@@ -62,11 +62,11 @@ vi.mock('./pythonEnvIntegrity', () => ({
 vi.mock('./vendorPackages', () => ({
   computeVendorPurge: vi.fn(() => []),
   evaluateInstallState: vi.fn(),
-  getBackendPipPackages: vi.fn(() => []),
   getCheckPackageNames: vi.fn(() => []),
-  getPypiPackages: vi.fn(() => []),
-  getTorchInstall: vi.fn(() => ({ packages: ['torch'], extraArgs: [] })),
-  getNoDepsPackages: vi.fn(() => []),
+  getPluginInstallSteps: vi.fn(() => [
+    { id: 'torch', packages: ['torch'], args: [] },
+    { id: 'ecosystem', packages: [], args: ['--upgrade'] },
+  ]),
   normalizePackageName: (name: string) => name,
   UNINSTALL_PACKAGE_NAMES: ['torch'],
 }));
