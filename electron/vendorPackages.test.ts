@@ -21,6 +21,8 @@ vi.mock('./logger', () => ({
 
 import { VAPOURSYNTH_PIP_SPEC } from './constants';
 import type { GpuVendor } from './gpuDetection';
+import { ONNXRUNTIME_PIP_SPECS } from './onnxruntimePin';
+import { evaluatePythonVersionMarker, parseRequirement } from './launchRequirements';
 import {
   computeVendorPurge,
   evaluateInstallState,
@@ -378,6 +380,18 @@ describe('computeVendorPurge', () => {
 });
 
 it('reconciles the pinned CPU reference runtime for NVIDIA installations', () => {
-  expect(getPypiPackages('nvidia')).toContain('onnxruntime==1.23.2');
-  expect(getPypiPackages('amd')).not.toContain('onnxruntime==1.23.2');
+  for (const spec of ONNXRUNTIME_PIP_SPECS) {
+    expect(getPypiPackages('nvidia')).toContain(spec);
+    expect(getPypiPackages('amd')).not.toContain(spec);
+  }
+});
+
+it('pins an onnxruntime with wheels for every supported Python, exactly one per version', () => {
+  for (const python of ['3.12', '3.13', '3.14']) {
+    const applicable = ONNXRUNTIME_PIP_SPECS.filter(spec =>
+      evaluatePythonVersionMarker(parseRequirement(spec).marker ?? '', python) === true);
+    expect(applicable, python).toHaveLength(1);
+  }
+  // 1.23.2 has no cp314 wheels; 1.24.1 is the first release that does.
+  expect(ONNXRUNTIME_PIP_SPECS).toContain('onnxruntime==1.24.1; python_version >= "3.14"');
 });

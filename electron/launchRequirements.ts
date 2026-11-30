@@ -24,6 +24,8 @@ export interface ParsedRequirement {
   minVersion?: string;
   /** `==` pin, when the spec has one */
   exactVersion?: string;
+  /** PEP 508 environment marker (after `;`), when the spec has one */
+  marker?: string;
 }
 
 /**
@@ -38,12 +40,50 @@ export function parseRequirement(spec: string): ParsedRequirement {
   const clauses = spec.slice(name.length).replace(/^\s*\[[^\]]*\]/, '').split(';')[0];
   const min = />=\s*([^,\s]+)/.exec(clauses);
   const exact = /==\s*([^,\s]+)/.exec(clauses);
+  const markerStart = spec.indexOf(';');
+  const marker = markerStart >= 0 ? spec.slice(markerStart + 1).trim() : '';
   return {
     spec,
     project,
     ...(min ? { minVersion: min[1] } : {}),
     ...(exact ? { exactVersion: exact[1] } : {}),
+    ...(marker ? { marker } : {}),
   };
+}
+
+const PYTHON_VERSION_CLAUSE = /^python_version\s*(<=|>=|==|!=|<|>)\s*(["'])(\d+(?:\.\d+)*)\2$/;
+
+/**
+ * Whether a marker holds for the environment's Python X.Y. Only
+ * `python_version` comparisons joined by `and` are understood - the only
+ * markers the package lists use. Anything else, or an unknown Python version,
+ * gives null: launch cannot tell whether the spec applies, so it leaves it
+ * alone rather than reinstalling every launch.
+ */
+export function evaluatePythonVersionMarker(marker: string, pythonVersion: string | undefined): boolean | null {
+  if (!pythonVersion) return null;
+  const xy = pythonVersion.split('.').slice(0, 2).join('.');
+  let holds = true;
+  for (const clause of marker.trim().split(/\s+and\s+/)) {
+    const match = PYTHON_VERSION_CLAUSE.exec(clause.trim());
+    if (!match) return null;
+    const comparison = compareReleaseVersions(xy, match[3]);
+    if (comparison === null) return null;
+    const op = match[1];
+    const result = op === '<' ? comparison < 0
+      : op === '<=' ? comparison <= 0
+      : op === '>' ? comparison > 0
+      : op === '>=' ? comparison >= 0
+      : op === '==' ? comparison === 0
+      : comparison !== 0;
+    holds = holds && result;
+  }
+  return holds;
+}
+
+/** The Python X.Y a POSIX venv's site-packages path belongs to (`.../lib/python3.14/site-packages`). */
+export function pythonVersionFromSitePackages(sitePackages: string): string | undefined {
+  return /python(\d+\.\d+)[\\/]site-packages[\\/]?$/i.exec(sitePackages)?.[1];
 }
 
 /** Every installed project in site-packages, mapped to its version. */
@@ -68,9 +108,18 @@ export async function readInstalledProjects(sitePackages: string): Promise<Map<s
 /**
  * The specs an environment does not satisfy. An unparseable installed version
  * is left alone, as the core pin does, rather than reinstalled every launch.
+ * A spec whose marker does not hold for `pythonVersion` (or cannot be
+ * evaluated) is not this environment's requirement and is never unmet.
  */
-export function unmetRequirements(installed: ReadonlyMap<string, string>, specs: readonly string[]): ParsedRequirement[] {
+export function unmetRequirements(
+  installed: ReadonlyMap<string, string>,
+  specs: readonly string[],
+  pythonVersion?: string,
+): ParsedRequirement[] {
   return specs.map(parseRequirement).filter(requirement => {
+    if (requirement.marker && evaluatePythonVersionMarker(requirement.marker, pythonVersion) !== true) {
+      return false;
+    }
     const version = installed.get(requirement.project);
     if (version === undefined) return true;
 

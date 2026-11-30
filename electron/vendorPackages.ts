@@ -15,6 +15,7 @@ import type { GpuVendor } from './gpuDetection';
 import { getProvider, type BackendId } from './providers/registry';
 
 import { normalizePackageName } from './packageNames';
+import { ONNXRUNTIME_PIP_SPECS } from './onnxruntimePin';
 
 export { normalizePackageName };
 
@@ -125,7 +126,7 @@ export function getPypiPackages(vendor: GpuVendor): string[] {
   return [
     VAPOURSYNTH_PIP_SPEC,
     // Included in launch-time requirement reconciliation as well as fresh installs.
-    ...(isNvidia ? ['onnxruntime==1.23.2'] : []),
+    ...(isNvidia ? ONNXRUNTIME_PIP_SPECS : []),
     getVsJetpackSpec(vendor),
     `vsview[full]>=${VSVIEW_MIN_VERSION}`,
     'vs_temporalfix',

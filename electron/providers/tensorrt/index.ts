@@ -7,6 +7,7 @@
 
 import { PATHS, VS_MLRT_VERSION } from '../../constants';
 import { getBackendDescriptor } from '../descriptors';
+import { ONNXRUNTIME_PIP_SPECS } from '../../onnxruntimePin';
 import type { InferenceProvider, ModelCallOptions, ModelBuildJob } from '../types';
 import { TrtEngineBuildJob } from './engineBuilder';
 
@@ -53,7 +54,7 @@ export const tensorrtProvider: InferenceProvider = {
       'onnxscript',
       'onnxslim',
       'polygraphy',
-      'onnxruntime==1.23.2',
+      ...ONNXRUNTIME_PIP_SPECS,
       // Imported unconditionally by modelopt.onnx.trt_utils, which AutoCast
       // pulls in through its graph sanitizer — so it is required despite
       // nothing here touching TRT plugin binaries. Only the [onnx] extra

@@ -21,7 +21,8 @@ vi.mock('./logger', () => ({
 }));
 
 import { getPypiPackages } from './vendorPackages';
-import { parseRequirement, readInstalledProjects, unmetRequirements } from './launchRequirements';
+import { evaluatePythonVersionMarker, parseRequirement, pythonVersionFromSitePackages, readInstalledProjects, unmetRequirements } from './launchRequirements';
+import { ONNXRUNTIME_PIP_SPECS } from './onnxruntimePin';
 
 describe('launch requirements', () => {
   it('parses the spec shapes the package list uses', () => {
@@ -55,6 +56,40 @@ describe('launch requirements', () => {
 
   it('treats a .dev floor as its release, so a dev build satisfies it', () => {
     expect(unmetRequirements(new Map([['vs-tiletools', '1.0.0.dev3']]), ['vs_tiletools>=1.0.0.dev0'])).toEqual([]);
+  });
+
+  it('parses a python_version marker apart from the version clause', () => {
+    expect(parseRequirement('onnxruntime==1.24.1; python_version >= "3.14"')).toEqual({
+      spec: 'onnxruntime==1.24.1; python_version >= "3.14"',
+      project: 'onnxruntime',
+      exactVersion: '1.24.1',
+      marker: 'python_version >= "3.14"',
+    });
+  });
+
+  it('evaluates python_version markers, and gives up on anything else', () => {
+    expect(evaluatePythonVersionMarker('python_version < "3.14"', '3.13')).toBe(true);
+    expect(evaluatePythonVersionMarker('python_version < "3.14"', '3.14')).toBe(false);
+    expect(evaluatePythonVersionMarker('python_version >= "3.14"', '3.14.0')).toBe(true);
+    expect(evaluatePythonVersionMarker("python_version >= '3.12' and python_version != '3.13'", '3.13')).toBe(false);
+    expect(evaluatePythonVersionMarker('sys_platform == "linux"', '3.13')).toBeNull();
+    expect(evaluatePythonVersionMarker('python_version < "3.14"', undefined)).toBeNull();
+  });
+
+  it('only checks the onnxruntime pin whose marker holds for the environment', () => {
+    const on314 = new Map([['onnxruntime', '1.24.1']]);
+    expect(unmetRequirements(on314, ONNXRUNTIME_PIP_SPECS, '3.14')).toEqual([]);
+    const on313 = new Map([['onnxruntime', '1.23.2']]);
+    expect(unmetRequirements(on313, ONNXRUNTIME_PIP_SPECS, '3.13')).toEqual([]);
+    expect(unmetRequirements(new Map([['onnxruntime', '1.24.1']]), ONNXRUNTIME_PIP_SPECS, '3.13').map(r => r.spec))
+      .toEqual(['onnxruntime==1.23.2; python_version < "3.14"']);
+    // Without a known Python, marker specs are left alone rather than retried every launch.
+    expect(unmetRequirements(new Map(), ONNXRUNTIME_PIP_SPECS, undefined)).toEqual([]);
+  });
+
+  it('reads the Python version from a venv site-packages path', () => {
+    expect(pythonVersionFromSitePackages('/home/u/.config/vk/data/vapoursynth-portable/lib/python3.14/site-packages')).toBe('3.14');
+    expect(pythonVersionFromSitePackages('C:\\vk\\data\\vapoursynth-portable\\Lib\\site-packages')).toBeUndefined();
   });
 
   it('leaves an unparseable version alone rather than reinstalling every launch', () => {

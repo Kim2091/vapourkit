@@ -17,7 +17,7 @@ import {
   VAPOURSYNTH_PIP_SPEC,
   VAPOURSYNTH_VERSION,
 } from './constants';
-import { readInstalledProjects, unmetRequirements } from './launchRequirements';
+import { pythonVersionFromSitePackages, readInstalledProjects, unmetRequirements } from './launchRequirements';
 import { getBackendsForVendor, getNoDepsPackages, getPypiPackages } from './vendorPackages';
 import { staleScriptSources, syncInstalledScripts } from './scriptSync';
 import { downloadToFile } from './download';
@@ -339,13 +339,17 @@ export class DependencyManager {
    */
   private async ensurePackageRequirements(report: UpdateReportDraft): Promise<void> {
     const vendor = configManager.getPluginsGpuVendor();
-    const installed = await readInstalledProjects(PATHS.SITE_PACKAGES);
+    const sitePackages = PATHS.SITE_PACKAGES;
+    const installed = await readInstalledProjects(sitePackages);
     if (!vendor || !installed.has('vsjetpack')) return;
 
-    const unmet = unmetRequirements(installed, getPypiPackages(vendor))
+    // Markers in the package list are evaluated against the environment's own
+    // Python: the embedded runtime on Windows, the host's on Linux.
+    const pythonVersion = IS_WINDOWS ? PYTHON_VERSION : pythonVersionFromSitePackages(sitePackages);
+    const unmet = unmetRequirements(installed, getPypiPackages(vendor), pythonVersion)
       .filter(requirement => requirement.project !== 'vapoursynth');
     // Installed separately with --no-deps, as the plugin phase does.
-    const unmetNoDeps = unmetRequirements(installed, getNoDepsPackages(vendor));
+    const unmetNoDeps = unmetRequirements(installed, getNoDepsPackages(vendor), pythonVersion);
     if (unmet.length === 0 && unmetNoDeps.length === 0) return;
 
     const resolvedSpecs = unmet.map(requirement => requirement.spec);
