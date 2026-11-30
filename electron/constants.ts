@@ -71,8 +71,11 @@ const PYTHON_XY = PYTHON_VERSION.split('.').slice(0, 2).join('.');
 
 // Windows keeps its portable data folder beside the executable. AppImages are
 // mounted read-only, so packaged Linux builds must use Electron's writable
-// per-user data directory instead.
-export const APP_DATA_PATH = app.isPackaged
+// per-user data directory instead. VAPOURKIT_DATA_DIR replaces all of that;
+// --self-test sets it so a verification run never touches a real install.
+export const APP_DATA_PATH = process.env.VAPOURKIT_DATA_DIR
+  ? path.resolve(process.env.VAPOURKIT_DATA_DIR)
+  : app.isPackaged
   ? IS_WINDOWS
     ? path.join(path.dirname(app.getPath('exe')), 'data')
     : path.join(app.getPath('userData'), 'data')

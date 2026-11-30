@@ -19,7 +19,10 @@ import * as fsSync from 'fs';
 
 // Windows keeps portable logs beside the executable. AppImages are mounted
 // read-only, so packaged Linux builds must use Electron's XDG-backed data path.
-const appDataPath = app.isPackaged
+// Must agree with APP_DATA_PATH in constants.ts, VAPOURKIT_DATA_DIR included.
+const appDataPath = process.env.VAPOURKIT_DATA_DIR
+  ? path.resolve(process.env.VAPOURKIT_DATA_DIR)
+  : app.isPackaged
   ? process.platform === 'win32'
     ? path.join(path.dirname(app.getPath('exe')), 'data')
     : path.join(app.getPath('userData'), 'data')

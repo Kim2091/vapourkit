@@ -76,6 +76,22 @@ jobs:
           test -n "$appimage"
           test -x "$appimage"
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout --signal=TERM 30s "$appimage" --version
+      - name: Install the self-test prerequisites
+        run: sudo apt-get install -y --no-install-recommends ffmpeg python3-venv
+      # The core environment the self-test sets up; rebuilt when its definition changes.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vk-self-test
+          key: self-test-linux-${{ hashFiles('electron/vapoursynthCore.ts', 'electron/constants.ts', 'electron/dependencyManager.ts', 'electron/venvHealth.ts') }}
+      - name: Self-test the packaged AppImage (setup, script, vspipe into FFmpeg)
+        shell: bash
+        run: |
+          appimage="$(find release -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout --signal=TERM 15m "$appimage" --no-sandbox --self-test="$RUNNER_TEMP/vk-self-test"
+      - name: Show the self-test log
+        if: failure()
+        shell: bash
+        run: tail -n 150 "$RUNNER_TEMP/vk-self-test/logs/main.log" || true
 
   package-windows:
     name: Package Windows x64
@@ -106,6 +122,24 @@ jobs:
             throw 'Packaged Windows executable did not exit within 30 seconds'
           }
           if ($app.ExitCode -ne 0) { throw "Packaged Windows executable exited with $($app.ExitCode)" }
+      # The core environment the self-test sets up; rebuilt when its definition changes.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/vk-self-test
+          key: self-test-windows-${{ hashFiles('electron/vapoursynthCore.ts', 'electron/constants.ts', 'electron/dependencyManager.ts') }}
+      - name: Self-test the packaged executable (setup, script, vspipe into FFmpeg)
+        shell: pwsh
+        run: |
+          $app = Start-Process -FilePath "$PWD/release/win-unpacked/Vapourkit.exe" -ArgumentList "--self-test=$env:RUNNER_TEMP\vk-self-test" -PassThru -NoNewWindow
+          if (!$app.WaitForExit(900000)) {
+            Stop-Process -Id $app.Id -Force
+            throw 'Self-test did not finish within 15 minutes'
+          }
+          if ($app.ExitCode -ne 0) { throw "Self-test failed with exit code $($app.ExitCode)" }
+      - name: Show the self-test log
+        if: failure()
+        shell: pwsh
+        run: Get-Content "$env:RUNNER_TEMP\vk-self-test\logs\main.log" -Tail 150 -ErrorAction SilentlyContinue
       - uses: actions/upload-artifact@v4
         with:
           name: Vapourkit-Windows-x64-Installer
