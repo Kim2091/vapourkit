@@ -91,7 +91,8 @@ function bundledNow(): Map<string, string> {
   return bundled;
 }
 
-describe.skipIf(!hasHistory)('the pre-ledger template migrations', { timeout: 30_000 }, () => {
+// CI fetches full history, so there a shallow clone fails instead of skipping.
+describe.skipIf(!hasHistory && !process.env.CI)('the pre-ledger template migrations', { timeout: 30_000 }, () => {
   const bundled = bundledNow();
 
   for (const [file, { codes, expected }] of Object.entries(MIGRATED_CODE)) {

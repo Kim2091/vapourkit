@@ -39,8 +39,13 @@ import * as os from 'os';
 import * as path from 'path';
 
 const repo = path.resolve(__dirname, '..');
-const python = path.join(repo, 'data', 'vapoursynth-portable', 'python.exe');
-const sitePackages = path.join(repo, 'data', 'vapoursynth-portable', 'Lib', 'site-packages');
+const vsRoot = path.join(repo, 'data', 'vapoursynth-portable');
+// Windows: the embedded Python, which needs its site-packages on PYTHONPATH.
+// Linux: the venv interpreter, which finds its own.
+const python = process.platform === 'win32' ? path.join(vsRoot, 'python.exe') : path.join(vsRoot, 'bin', 'python3');
+const pythonEnv = process.platform === 'win32'
+  ? { ...process.env, PYTHONPATH: path.join(vsRoot, 'Lib', 'site-packages') }
+  : process.env;
 const script = path.join(repo, 'scripts', 'verify_filters.py');
 const baselinePath = path.join(__dirname, 'filterTemplates.baseline.json');
 
@@ -66,7 +71,7 @@ function run(): Result[] {
   // that, and pulling only frame 0 called it healthy.
   const result = spawnSync(python, [script, '--render', '--json', out], {
     cwd: repo,
-    env: { ...process.env, PYTHONPATH: sitePackages },
+    env: pythonEnv,
     encoding: 'utf8',
     timeout: 900_000,
     maxBuffer: 64 * 1024 * 1024,

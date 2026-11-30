@@ -72,7 +72,9 @@ const hasTag = (() => {
 })();
 
 // Each step digests the real template tree; slow under a parallel run.
-describe.skipIf(!hasTag)('updating a 2.0.0 install', { timeout: 30_000 }, () => {
+// CI fetches the tags, so there a missing tag fails the run instead of
+// skipping it unseen.
+describe.skipIf(!hasTag && !process.env.CI)('updating a 2.0.0 install', { timeout: 30_000 }, () => {
   const report = emptyReportDraft();
   const bundledQtgmc = path.join(root, 'include', 'plugins', 'plugin_filters', 'QTGMC _Old_.vkfilter');
 

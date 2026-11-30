@@ -22,12 +22,19 @@ jobs:
           - windows-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The template update and migration tests read git history and the
+          # release tags; with a shallow checkout they would have nothing to read.
+          fetch-depth: 0
+          fetch-tags: true
       - uses: actions/setup-node@v4
         with:
           node-version: 20
           cache: npm
       - run: npm ci
       - run: npm run build
+      # The build config leaves tests out of dist/; this still type-checks them.
+      - run: npm run typecheck:electron
       - run: npm test
       - run: npm run test:electron
 
