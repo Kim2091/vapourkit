@@ -8,7 +8,9 @@ import { MigxRuntimeManager } from './migxRuntimeManager';
 import { ensureTrtexecShim } from './trtexecShim';
 import { logger } from './logger';
 import * as os from 'os';
-import { pipInstall, probePip, QUICK_PIP_NETWORK_ARGS, runGetPip, throwIfFailed, withPipLock } from './pip';
+import { pipInstall, probePip, QUICK_PIP_NETWORK_ARGS, runGetPip, runPython, throwIfFailed, withPipLock } from './pip';
+import { findLock } from './pythonLock';
+import { applyChanges, parseLock, planReconcile, reconcileIndexArgs, torchClosure } from './lockReconcile';
 import {
   PATHS,
   PYTHON_VERSION,
@@ -20,7 +22,7 @@ import {
 } from './constants';
 import { staleVenvReason } from './venvHealth';
 import { pythonVersionFromSitePackages, readInstalledProjects, unmetRequirements } from './launchRequirements';
-import { getBackendsForVendor, getNoDepsPackages, getPypiPackages } from './vendorPackages';
+import { getBackendsForVendor, getNoDepsPackages, getPypiPackages, getTorchInstall } from './vendorPackages';
 import { staleScriptSources, syncInstalledScripts } from './scriptSync';
 import { downloadToFile } from './download';
 import { APP_OWNED_PLUGIN_ARCHIVES, retireDroppedPluginArchives, shouldExtractBundledPluginArchives } from './bundledPluginArchives';
@@ -541,7 +543,94 @@ export class DependencyManager {
       await applyPluginCompatibilityFixes(fixVendor).catch((error) =>
         logger.warn('Plugin compatibility fixes failed at launch:', error));
     }
-    await this.ensurePackageRequirements(report);
+    // The lock for this environment when the release ships one; the
+    // per-package requirement check for a Python no lock was made for.
+    if (!await this.reconcileWithLock(report)) {
+      await this.ensurePackageRequirements(report);
+    }
+  }
+
+  /**
+   * Moves the environment to this release's lock (see lockReconcile.ts).
+   * Returns false when there is no lock to go by, so the caller falls back.
+   * Non-fatal, and backs off for a day after a failure, like the check it
+   * replaces.
+   */
+  private async reconcileWithLock(report: UpdateReportDraft): Promise<boolean> {
+    const vendor = configManager.getPluginsGpuVendor();
+    const sitePackages = PATHS.SITE_PACKAGES;
+    const installed = await readInstalledProjects(sitePackages);
+    if (!vendor || !installed.has('vsjetpack')) return false;
+
+    const pythonVersion = IS_WINDOWS ? PYTHON_VERSION.split('.').slice(0, 2).join('.') : pythonVersionFromSitePackages(sitePackages);
+    const lockFile = findLock(getBundledBasePath(), process.platform, vendor, pythonVersion);
+    if (!lockFile) return false;
+
+    const changes = planReconcile(
+      parseLock(await fs.readFile(lockFile, 'utf8')),
+      installed,
+      await torchClosure(sitePackages, installed),
+    );
+    if (changes.length === 0) return true;
+
+    const specs = changes.map(change => `${change.name}==${change.to}`);
+    const ledger = await readLedger();
+    const lastFailure = ledger.packageFailure;
+    if (lastFailure && Date.now() - Date.parse(lastFailure.at) < 24 * 60 * 60 * 1000
+      && specs.every(spec => lastFailure.specs.includes(spec))) {
+      logger.dependency(`Not retrying ${specs.join(', ')} yet: the last attempt failed at ${lastFailure.at}`);
+      return true;
+    }
+
+    const described = changes.map(c => `${c.name} ${c.from ?? '(new)'} -> ${c.to}`).join(', ');
+    logger.dependency(`Bringing packages to this version's set (${path.basename(lockFile)}): ${described}`);
+    this.sendProgress({
+      type: 'python-setup',
+      component: 'Python packages',
+      progress: 50,
+      message: `Updating ${changes.length} Python package${changes.length === 1 ? '' : 's'} for this version...`,
+    });
+
+    const step = 'Updating packages to this version\'s set';
+    const indexArgs = reconcileIndexArgs(PYPI_EXTRA_INDEX_ARGS, getTorchInstall(vendor).extraArgs);
+    const outcome = await withPipLock(() => applyChanges(changes, path.join(PATHS.APP_DATA, 'pip-staging'), {
+      download: async (pins, dir) => {
+        throwIfFailed(await runPython([
+          '-m', 'pip', 'download', '--no-deps', '--cache-dir', PATHS.PIP_CACHE, '-d', dir,
+          ...QUICK_PIP_NETWORK_ARGS, ...indexArgs, ...pins,
+        ], { step, logLines: true }), step);
+      },
+      installFromStaging: async (pins, dir) => {
+        throwIfFailed(await pipInstall(pins, {
+          step, shortPrefix: true, networkArgs: [], extraArgs: ['--no-index', '--find-links', dir, '--no-deps'],
+        }), step);
+      },
+      reinstall: async (pins) => {
+        throwIfFailed(await pipInstall(pins, {
+          step: 'Restoring the previous packages', shortPrefix: true, networkArgs: QUICK_PIP_NETWORK_ARGS, extraArgs: [...indexArgs, '--no-deps'],
+        }), 'Restoring the previous packages');
+      },
+      smokeCheck: async () => {
+        const check = await runPython(['-c', 'import vapoursynth; print(vapoursynth.core.core_version.release_major)'], { step: 'Checking VapourSynth' });
+        if (!check.ok || check.stdout.trim() !== VAPOURSYNTH_VERSION) {
+          throw new Error(`VapourSynth did not load after the update (${check.stdout.trim() || check.stderr.trim().split('\n').pop() || 'no output'})`);
+        }
+      },
+    }), { label: step });
+
+    if (outcome.status === 'applied') {
+      report.packagesInstalled.push(...specs);
+      delete ledger.packageFailure;
+      logger.dependency(`Packages now match ${path.basename(lockFile)}`);
+      // A reinstalled plugin package brings back any file the fixes remove.
+      await applyPluginCompatibilityFixes(vendor).catch((error) =>
+        logger.warn('Plugin compatibility fixes failed after the package update:', error));
+    } else if (outcome.status === 'failed') {
+      ledger.packageFailure = { at: new Date().toISOString(), specs };
+      logger.error(`Updating packages failed at the ${outcome.stage} stage (${outcome.rolledBack ? 'previous versions restored' : 'previous versions NOT restored'}; will retry in a day):`, outcome.error);
+    }
+    await writeLedger(ledger);
+    return true;
   }
 
   private readonly checkFlight = new SingleFlight<'check', boolean>();
