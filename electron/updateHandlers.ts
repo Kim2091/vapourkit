@@ -1,16 +1,17 @@
-import { ipcMain, shell } from 'electron';
+import { shell } from 'electron';
 import { checkForUpdates, getReleasesPageUrl } from './updateChecker';
 import { downloadUpdate, getUpdateMode, installUpdate } from './appUpdater';
+import { handleContract } from './ipc/handle';
 import { logger } from './logger';
 
+const errorMessage = (error: unknown) => (error instanceof Error ? error.message : 'Unknown error');
+
 /**
- * Registers IPC handlers for update operations
+ * Registers IPC handlers for update operations (contract: ipc/contract.ts).
  */
 export function registerUpdateHandlers(): void {
-  // Check for updates
-  ipcMain.handle('check-for-updates', async () => {
+  handleContract('checkForUpdates', async () => {
     try {
-      logger.info('IPC: check-for-updates called');
       const mode = getUpdateMode();
       if (mode === 'off') {
         logger.info('Update checks are turned off for this copy');
@@ -20,50 +21,37 @@ export function registerUpdateHandlers(): void {
       return { success: true, data: { ...updateInfo, mode } };
     } catch (error) {
       logger.error('Error checking for updates:', error);
-      return { 
-        success: false, 
-        error: error instanceof Error ? error.message : 'Unknown error' 
-      };
+      return { success: false, error: errorMessage(error) };
     }
   });
 
-  // Open releases page in browser
-  ipcMain.handle('open-releases-page', async () => {
+  handleContract('openReleasesPage', async () => {
     try {
-      logger.info('IPC: open-releases-page called');
-      const url = getReleasesPageUrl();
-      await shell.openExternal(url);
+      await shell.openExternal(getReleasesPageUrl());
       return { success: true };
     } catch (error) {
       logger.error('Error opening releases page:', error);
-      return { 
-        success: false, 
-        error: error instanceof Error ? error.message : 'Unknown error' 
-      };
+      return { success: false, error: errorMessage(error) };
     }
   });
 
-  // Open specific release URL
-  ipcMain.handle('open-release-url', async (_event, url: string) => {
+  // The contract only lets through Vapourkit's own release pages.
+  handleContract('openReleaseUrl', async ([url]) => {
     try {
-      logger.info(`IPC: open-release-url called with URL: ${url}`);
       await shell.openExternal(url);
       return { success: true };
     } catch (error) {
       logger.error('Error opening release URL:', error);
-      return { 
-        success: false, 
-        error: error instanceof Error ? error.message : 'Unknown error' 
-      };
+      return { success: false, error: errorMessage(error) };
     }
   });
-  
+
   // Download the update the last check found (see appUpdater.ts); progress
   // arrives as 'update-download-progress' events.
-  ipcMain.handle('update-download', (event) => downloadUpdate(event.sender));
+  handleContract('downloadUpdate', (_args, event) => downloadUpdate(event.sender));
 
   // Restart into the installer, or show the verified portable archive.
-  ipcMain.handle('update-install', () => installUpdate());
+  handleContract('installUpdate', () => installUpdate());
 
   logger.info('Update handlers registered');
 }

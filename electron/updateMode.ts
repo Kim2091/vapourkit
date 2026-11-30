@@ -19,7 +19,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 
-export type UpdateMode = 'auto' | 'portable' | 'manual' | 'off';
+export type { UpdateMode } from './ipc/types';
+import type { UpdateMode } from './ipc/types';
 
 export interface UpdateModeInput {
   platform: NodeJS.Platform;

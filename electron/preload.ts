@@ -1,7 +1,16 @@
 // electron/preload.ts
 import { contextBridge, ipcRenderer, webUtils } from 'electron';
+import { ipcContract, type ContractApi } from './ipc/contract';
+
+// The methods ipc/contract.ts declares, one invoke each. (This file is
+// bundled - scripts/bundlePreload.mjs - since a sandboxed preload cannot
+// require the app's own modules.)
+const contractApi = Object.fromEntries(
+  Object.entries(ipcContract).map(([method, { channel }]) => [method, (...args: unknown[]) => ipcRenderer.invoke(channel, ...args)]),
+) as ContractApi;
 
 contextBridge.exposeInMainWorld('electronAPI', {
+  ...contractApi,
   getPipelineSettings: () => ipcRenderer.invoke('get-pipeline-settings'),
   setPipelineSettings: (settings: import('./pipelineSettings').PipelineSettings) => ipcRenderer.invoke('set-pipeline-settings', settings),
   setPreviewEnabled: (enabled: boolean) => ipcRenderer.invoke('set-preview-enabled', enabled),
@@ -140,15 +149,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openVSPluginsFolder: () => ipcRenderer.invoke('open-vs-plugins-folder'),
   openVSScriptsFolder: () => ipcRenderer.invoke('open-vs-scripts-folder'),
 
-  // Post-update notice: what the last update did, and the edited templates it asks about
-  getUpdateReport: () => ipcRenderer.invoke('update-report-get'),
-  markUpdateReportSeen: () => ipcRenderer.invoke('update-report-mark-seen'),
-  clearUpdateReport: () => ipcRenderer.invoke('update-report-clear'),
-  resolveTemplateDecision: (file: string, choice: 'replace' | 'keep' | 'remove') =>
-    ipcRenderer.invoke('update-report-resolve', file, choice),
-  openTemplateBackups: () => ipcRenderer.invoke('update-report-open-backups'),
-  getMissingBundledTemplates: () => ipcRenderer.invoke('templates-missing-bundled'),
-  restoreMissingBundledTemplates: () => ipcRenderer.invoke('templates-restore-bundled'),
 
   // Console logs
   onDevConsoleLog: (callback: (log: any) => void) => {
@@ -262,11 +262,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   listCatalogModels: () => ipcRenderer.invoke('model-catalog-list'),
   installCatalogModel: (request: { id: string; version: string; experimental: boolean; accepted: boolean }) => ipcRenderer.invoke('model-catalog-install', request),
   // Update operations
-  checkForUpdates: () => ipcRenderer.invoke('check-for-updates'),
-  openReleasesPage: () => ipcRenderer.invoke('open-releases-page'),
-  openReleaseUrl: (url: string) => ipcRenderer.invoke('open-release-url', url),
-  downloadUpdate: () => ipcRenderer.invoke('update-download'),
-  installUpdate: () => ipcRenderer.invoke('update-install'),
   onUpdateDownloadProgress: (callback: (progress: { percent: number; transferred: number; total: number }) => void) => {
     const listener = (_event: unknown, progress: { percent: number; transferred: number; total: number }) => callback(progress);
     ipcRenderer.on('update-download-progress', listener);

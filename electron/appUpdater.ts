@@ -20,15 +20,8 @@ import { isRenderActive } from './videoHandlers';
 import { isModelOperationActive } from './modelHandlers';
 import { pipLockHolder } from './pip';
 
-export interface UpdateProgress {
-  percent: number;
-  transferred: number;
-  total: number;
-}
-
-export type UpdateResult =
-  | { success: true; path?: string }
-  | { success: false; error: string; busy?: boolean };
+export type { UpdateProgress, UpdateResult } from './ipc/types';
+import type { UpdateProgress, UpdateResult } from './ipc/types';
 
 let mode: UpdateMode | null = null;
 let downloadedPortable: string | null = null;

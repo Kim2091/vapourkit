@@ -9,6 +9,7 @@ import type {
   TrackAudioCodec,
 } from '../electron/encodingSettings';
 import type { ContainerTrack, ExternalTrackProbed } from '../electron/mediaTracks';
+import type { ContractApi } from '../electron/ipc/contract';
 
 export type {
   AudioTrackRule,
@@ -69,7 +70,11 @@ export interface RocmSettingResult {
   status: RocmStatus;
 }
 
-export interface ElectronAPI {
+/**
+ * window.electronAPI. Methods declared in electron/ipc/contract.ts come from
+ * ContractApi; the rest are still written out here and in preload.ts.
+ */
+export interface ElectronAPI extends ContractApi {
   listFilterRepository: (refresh: boolean) => Promise<import('../electron/filterRepositoryTypes').RepositoryEntry[]>;
   lookupRepositoryFilter: (name: string) => Promise<import('../electron/filterRepositoryTypes').RepositoryEntry>;
   installRepositoryFilter: (id: string) => Promise<{ message: string }>;
@@ -236,17 +241,6 @@ export interface ElectronAPI {
   openConfigFolder: () => Promise<{ success: boolean }>;
   openVSPluginsFolder: () => Promise<{ success: boolean }>;
   openVSScriptsFolder: () => Promise<{ success: boolean }>;
-
-  // Post-update notice
-  getUpdateReport: () => Promise<UpdateReportSnapshot>;
-  markUpdateReportSeen: () => Promise<void>;
-  clearUpdateReport: () => Promise<void>;
-  resolveTemplateDecision: (file: string, choice: TemplateDecisionChoice) => Promise<UpdateReportSnapshot & { backupPath?: string }>;
-  openTemplateBackups: () => Promise<void>;
-  /** Built-in filter files this install deleted, which updates never restore */
-  getMissingBundledTemplates: () => Promise<string[]>;
-  /** Puts them back; answers the files restored */
-  restoreMissingBundledTemplates: () => Promise<string[]>;
   
   // Console logs
   onDevConsoleLog: (callback: (log: DevConsoleLog) => void) => () => void;
@@ -351,14 +345,7 @@ export interface ElectronAPI {
   cancelPluginDependencyInstall: () => Promise<{ success: boolean }>;
   onPluginDependencyProgress: (callback: (progress: PluginDependencyProgress) => void) => () => void;
   
-  // Update operations
-  checkForUpdates: () => Promise<{ success: boolean; data?: UpdateInfo; error?: string }>;
-  openReleasesPage: () => Promise<{ success: boolean; error?: string }>;
-  openReleaseUrl: (url: string) => Promise<{ success: boolean; error?: string }>;
-  /** Downloads the update the last check found; see electron/appUpdater.ts. */
-  downloadUpdate: () => Promise<UpdateActionResult>;
-  /** Restarts into the downloaded update, or shows the portable archive. */
-  installUpdate: () => Promise<UpdateActionResult>;
+  // Update operations (the rest are in the contract, electron/ipc/contract.ts)
   onUpdateDownloadProgress: (callback: (progress: UpdateDownloadProgress) => void) => () => void;
   
   // Queue operations

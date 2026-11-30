@@ -19,14 +19,8 @@ interface GitHubRelease {
   draft: boolean;
 }
 
-export interface UpdateInfo {
-  available: boolean;
-  currentVersion: string;
-  latestVersion: string;
-  releaseUrl: string;
-  changelog: string;
-  publishedAt: string;
-}
+export type { UpdateInfo } from './ipc/types';
+import type { UpdateInfo } from './ipc/types';
 
 /** The newest release the last check found, for the portable download. */
 let lastRelease: { version: string; assets: GitHubReleaseAsset[] } | null = null;

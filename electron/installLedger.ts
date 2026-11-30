@@ -50,22 +50,8 @@ export interface InstallLedger {
   packageFailure?: { at: string; specs: string[] };
 }
 
-export interface UpdateReport {
-  /** null when the install predates version tracking */
-  fromVersion: string | null;
-  toVersion: string;
-  createdAt: string;
-  /** The notice opens itself once; after that it waits in Settings */
-  seen: boolean;
-  templatesAdded: string[];
-  templatesUpdated: string[];
-  templatesRemoved: string[];
-  packagesInstalled: string[];
-  pluginsUpdated: string[];
-  scriptsUpdated: string[];
-  /** Scripts the user edited, left as they were; the new versions were not installed */
-  scriptsKept: string[];
-}
+export type { UpdateReport } from './ipc/types';
+import type { UpdateReport } from './ipc/types';
 
 /** What one launch did, before it is merged into the report on disk. */
 export type UpdateReportDraft = Pick<UpdateReport,

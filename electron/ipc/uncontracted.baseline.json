@@ -1,0 +1,18 @@
+{
+  "alignHandlers.ts": 2,
+  "avsPluginHandlers.ts": 5,
+  "configHandlers.ts": 37,
+  "dependencyHandlers.ts": 12,
+  "dialogHandlers.ts": 14,
+  "discordRichPresenceHandlers.ts": 4,
+  "filterRepositoryHandlers.ts": 4,
+  "lutHandlers.ts": 4,
+  "modelCatalogHandlers.ts": 2,
+  "modelHandlers.ts": 13,
+  "previewHandlers.ts": 11,
+  "queueHandlers.ts": 4,
+  "templateHandlers.ts": 5,
+  "upscaleHandlers.ts": 6,
+  "videoInfoHandlers.ts": 2,
+  "workflowHandlers.ts": 2
+}
