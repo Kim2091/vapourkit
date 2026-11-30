@@ -1,3 +1,4 @@
+import { FpsEstimator, JpegFrameSplitter } from './pipelineMonitor';
 import { MatroskaPipe } from './matroskaPipe';
 import { FFmpegProgress } from './ffmpegProgress';
 import { isPreviewEnabled } from './previewSettings';
@@ -429,18 +430,14 @@ export class UpscaleExecutor {
     let producerSeconds: number | null = null;
     let ffmpegClosed = false;
     let currentFPS = 0;
-    let smoothedFPS = 0;
-    let fpsInitialized = false;
-    const EMA_ALPHA = 0.15; // Smoothing factor for FPS EMA
-    const ETA_WARMUP_FRAMES = 30; // Don't report ETA until this many frames processed
+    const fpsEstimator = new FpsEstimator();
     let vspipeStderrBuffer = '';
     let ffmpegStderrBuffer = '';
     // Engine builds normally happen during the earlier graph evaluation, but a
     // filter can defer one to the first frame — track this stderr stream too
     const buildTracker = createEngineBuildTracker(status => this.sendEngineBuildStatus(status));
     const MAX_STDERR_BUFFER_SIZE = 1024 * 1024; // 1MB max per stderr buffer
-    let previewFrameBuffer = Buffer.alloc(0);
-    const MAX_PREVIEW_BUFFER_SIZE = 5 * 1024 * 1024; // 5MB max buffer
+    const previewFrames = new JpegFrameSplitter();
     let lastPreviewSentTime = 0;
     const MIN_PREVIEW_INTERVAL_MS = 750; // Throttle to ~1.3 previews per second to reduce GUI blocking
     let isProcessingPreview = false; // Prevent concurrent preview processing
@@ -448,62 +445,36 @@ export class UpscaleExecutor {
     // Capture preview frames from ffmpeg stdout
     if (ffmpeg.stdout) {
       ffmpeg.stdout.on('data', (data: Buffer) => {
-        if (!isPreviewEnabled()) { previewFrameBuffer = Buffer.alloc(0); return; }
-        // Prevent memory overflow: if buffer is too large, drop incoming data
-        if (previewFrameBuffer.length > MAX_PREVIEW_BUFFER_SIZE) {
-          logger.warn(`Preview buffer overflow (${previewFrameBuffer.length} bytes), dropping frames`);
-          previewFrameBuffer = Buffer.alloc(0); // Clear buffer to prevent crash
+        if (!isPreviewEnabled()) { previewFrames.clear(); return; }
+        const before = previewFrames.bufferedBytes;
+        const { frames, overflowed } = previewFrames.push(data);
+        if (overflowed) {
+          logger.warn(`Preview buffer overflow (${before} bytes), dropping frames`);
           return;
         }
-        
-        previewFrameBuffer = Buffer.concat([previewFrameBuffer, data]);
-        
-        // JPEG starts with: FF D8 (SOI)
-        // JPEG ends with: FF D9 (EOI)
-        const startMarker = Buffer.from([0xFF, 0xD8]);
-        const endMarker = Buffer.from([0xFF, 0xD9]);
-        
-        let startIdx = previewFrameBuffer.indexOf(startMarker);
-        let endIdx = previewFrameBuffer.indexOf(endMarker);
-        
-        while (startIdx !== -1 && endIdx !== -1 && endIdx > startIdx) {
-          const jpegFrame = previewFrameBuffer.slice(startIdx, endIdx + 2);
-          
+        for (const jpegFrame of frames) {
           // Throttle preview sending to prevent overwhelming the renderer
           const now = Date.now();
-          if (now - lastPreviewSentTime >= MIN_PREVIEW_INTERVAL_MS && !isProcessingPreview) {
-            lastPreviewSentTime = now;
-            isProcessingPreview = true;
-            
-            // Copy frame data and current state for async processing
-            const frameData = Buffer.from(jpegFrame);
-            const frameInfo = { currentFrame, totalFrames, fps: currentFPS };
-            
-            // Use setImmediate to defer base64 encoding and IPC send,
-            // preventing GUI blocking during video processing
-            setImmediate(() => {
-              if (!isPreviewEnabled()) { isProcessingPreview = false; return; }
-              const base64Frame = frameData.toString('base64');
-              
-              // Send preview frame asynchronously
-              this.sendProgress({
-                type: 'preview-frame',
-                currentFrame: frameInfo.currentFrame,
-                totalFrames: frameInfo.totalFrames,
-                fps: frameInfo.fps,
-                percentage: frameInfo.totalFrames > 0 ? Math.round((frameInfo.currentFrame / frameInfo.totalFrames) * 100) : 0,
-                message: '',
-                previewFrame: base64Frame
-              });
-              
-              isProcessingPreview = false;
+          if (now - lastPreviewSentTime < MIN_PREVIEW_INTERVAL_MS || isProcessingPreview) continue;
+          lastPreviewSentTime = now;
+          isProcessingPreview = true;
+          const frameInfo = { currentFrame, totalFrames, fps: currentFPS };
+
+          // Use setImmediate to defer base64 encoding and IPC send,
+          // preventing GUI blocking during video processing
+          setImmediate(() => {
+            if (!isPreviewEnabled()) { isProcessingPreview = false; return; }
+            this.sendProgress({
+              type: 'preview-frame',
+              currentFrame: frameInfo.currentFrame,
+              totalFrames: frameInfo.totalFrames,
+              fps: frameInfo.fps,
+              percentage: frameInfo.totalFrames > 0 ? Math.round((frameInfo.currentFrame / frameInfo.totalFrames) * 100) : 0,
+              message: '',
+              previewFrame: jpegFrame.toString('base64'),
             });
-          }
-          
-          // Remove processed frame from buffer
-          previewFrameBuffer = previewFrameBuffer.slice(endIdx + 2);
-          startIdx = previewFrameBuffer.indexOf(startMarker);
-          endIdx = previewFrameBuffer.indexOf(endMarker);
+            isProcessingPreview = false;
+          });
         }
       });
     }
@@ -527,23 +498,8 @@ export class UpscaleExecutor {
           if (this.isStopped) return;
           if (firstProgress) { firstProgress = false; logger.upscale(`[pipeline] First encoded progress: ${Date.now() - this.runStartedAt} ms`); }
 
-          // Update smoothed FPS using exponential moving average
-          if (currentFPS > 0) {
-            if (!fpsInitialized) {
-              smoothedFPS = currentFPS;
-              fpsInitialized = true;
-            } else {
-              smoothedFPS = EMA_ALPHA * currentFPS + (1 - EMA_ALPHA) * smoothedFPS;
-            }
-          }
-
           const percentage = totalFrames > 0 ? Math.round((currentFrame / totalFrames) * 100) : 0;
-
-          // Calculate ETA from smoothed FPS
-          let eta: number | null = null;
-          if (smoothedFPS > 0 && totalFrames > 0 && currentFrame >= ETA_WARMUP_FRAMES) {
-            eta = Math.round((totalFrames - currentFrame) / smoothedFPS);
-          }
+          const eta = fpsEstimator.update(currentFrame, currentFPS, totalFrames);
 
           // Log progress every 100 frames
           if (currentFrame % 100 === 0) {
