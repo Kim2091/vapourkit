@@ -6,16 +6,21 @@ import { PATHS } from './constants';
 import { createIpcHandler } from './ipcUtilities';
 import { handleValidated } from './ipcValidation';
 import { clearUpdateReport, markUpdateReportSeen, readUpdateReport } from './installLedger';
-import type { DependencyManager } from './dependencyManager';
+import {
+  getMissingBundledTemplates,
+  getTemplateDecisions,
+  resolveTemplateDecision,
+  restoreMissingBundledTemplates,
+} from './templateInstaller';
 
 /**
  * IPC for the post-update notice: what the last update did on its own, and the
  * edited filter templates it left for the user to decide about.
  */
-export function registerUpdateReportHandlers(dependencyManager: DependencyManager) {
+export function registerUpdateReportHandlers() {
   const snapshot = async () => ({
     report: await readUpdateReport(),
-    decisions: await dependencyManager.getTemplateDecisions(),
+    decisions: await getTemplateDecisions(),
   });
 
   ipcMain.handle('update-report-get', createIpcHandler('update-report-get', snapshot, { throwOnError: true }));
@@ -34,19 +39,19 @@ export function registerUpdateReportHandlers(dependencyManager: DependencyManage
     'update-report-resolve',
     z.tuple([z.string().min(1), z.enum(['replace', 'keep', 'remove'])]),
     async ([file, choice]) => {
-      const { backupPath } = await dependencyManager.resolveTemplateDecision(file, choice);
+      const { backupPath } = await resolveTemplateDecision(file, choice);
       return { backupPath, ...await snapshot() };
     },
   );
 
   ipcMain.handle(
     'templates-missing-bundled',
-    createIpcHandler('templates-missing-bundled', () => dependencyManager.getMissingBundledTemplates(), { throwOnError: true }),
+    createIpcHandler('templates-missing-bundled', () => getMissingBundledTemplates(), { throwOnError: true }),
   );
 
   ipcMain.handle(
     'templates-restore-bundled',
-    createIpcHandler('templates-restore-bundled', () => dependencyManager.restoreMissingBundledTemplates(), { throwOnError: true }),
+    createIpcHandler('templates-restore-bundled', () => restoreMissingBundledTemplates(), { throwOnError: true }),
   );
 
   ipcMain.handle(

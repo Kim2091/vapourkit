@@ -46,6 +46,6 @@ export function registerAllIpcHandlers(
   registerUpdateHandlers();
   registerQueueHandlers();
   registerDiscordRichPresenceHandlers();
-  registerUpdateReportHandlers(dependencyManager);
+  registerUpdateReportHandlers();
   registerAlignHandlers();
 }
