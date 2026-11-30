@@ -92,6 +92,15 @@ describe('launch requirements', () => {
     expect(pythonVersionFromSitePackages('C:\\vk\\data\\vapoursynth-portable\\Lib\\site-packages')).toBeUndefined();
   });
 
+  it('moves an install past a < cap back under it', () => {
+    expect(parseRequirement('vsjetpack[full,nvidia]<3')).toMatchObject({ project: 'vsjetpack', belowVersion: '3' });
+    expect(parseRequirement('foo>=1,<2')).toMatchObject({ minVersion: '1', belowVersion: '2' });
+    expect(parseRequirement('foo<=2')).not.toHaveProperty('belowVersion');
+    expect(unmetRequirements(new Map([['vsjetpack', '3.0.0']]), ['vsjetpack[full,nvidia]<3']).map(r => r.project)).toEqual(['vsjetpack']);
+    expect(unmetRequirements(new Map([['vsjetpack', '2.2.7']]), ['vsjetpack[full,nvidia]<3'])).toEqual([]);
+    expect(unmetRequirements(new Map([['foo', '0.9']]), ['foo>=1,<2']).map(r => r.project)).toEqual(['foo']);
+  });
+
   it('leaves an unparseable version alone rather than reinstalling every launch', () => {
     expect(unmetRequirements(new Map([['vs-undistort', 'weird']]), ['vs_undistort>=2.3.1'])).toEqual([]);
   });

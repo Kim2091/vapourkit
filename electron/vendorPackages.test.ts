@@ -50,8 +50,8 @@ describe('getBackendsForVendor', () => {
     expect(getBackendsForVendor(vendor, 'win32')).toEqual(['directml', 'ncnn']);
   });
 
-  it('uses NCNN as the Linux default, with TensorRT on NVIDIA and MIGraphX on AMD as options', () => {
-    expect(getBackendsForVendor('nvidia', 'linux')).toEqual(['ncnn', 'tensorrt']);
+  it('defaults Linux NVIDIA to TensorRT (NCNN as option), and everything else to NCNN, with MIGraphX on AMD as an option', () => {
+    expect(getBackendsForVendor('nvidia', 'linux')).toEqual(['tensorrt', 'ncnn']);
     expect(getBackendsForVendor('amd', 'linux')).toEqual(['ncnn', 'migraphx']);
     for (const vendor of ['intel', 'unknown'] as GpuVendor[]) {
       expect(getBackendsForVendor(vendor, 'linux')).toEqual(['ncnn']);
@@ -106,15 +106,15 @@ describe('getBackendPipPackages', () => {
 
 describe('getPypiPackages', () => {
   it('installs the NVIDIA vsjetpack extras and the CUDA-only extras on NVIDIA', () => {
-    const packages = getPypiPackages('nvidia');
-    expect(packages).toContain('vsjetpack[full,nvidia]');
+    const packages = getPypiPackages('nvidia', 'win32');
+    expect(packages).toContain('vsjetpack[full,nvidia]<3');
     expect(packages).toContain('vs_colorfix[tensorrt]');
     expect(packages).toContain('vapoursynth-nlm-cuda');
   });
 
   it('installs the AMD vsjetpack extras and no TensorRT/CUDA entries on AMD', () => {
     const packages = getPypiPackages('amd');
-    expect(packages).toContain('vsjetpack[full,amd]');
+    expect(packages).toContain('vsjetpack[full,amd]<3');
     expect(packages).toContain('vs_colorfix');
     expect(packages).not.toContain('vs_colorfix[tensorrt]');
     expect(packages).not.toContain('vapoursynth-nlm-cuda');
@@ -123,7 +123,7 @@ describe('getPypiPackages', () => {
 
   it.each<GpuVendor>(['intel', 'unknown'])('uses the vendor-neutral vsjetpack extras on %s', (vendor) => {
     const packages = getPypiPackages(vendor);
-    expect(packages).toContain('vsjetpack[full,cl,vulkan]');
+    expect(packages).toContain('vsjetpack[full,cl,vulkan]<3');
     expect(packages).toContain('vs_colorfix');
     expect(packages).not.toContain('vapoursynth-nlm-cuda');
   });
@@ -394,4 +394,17 @@ it('pins an onnxruntime with wheels for every supported Python, exactly one per 
   }
   // 1.23.2 has no cp314 wheels; 1.24.1 is the first release that does.
   expect(ONNXRUNTIME_PIP_SPECS).toContain('onnxruntime==1.24.1; python_version >= "3.14"');
+});
+
+it('caps vsjetpack below 3.0 for every vendor', () => {
+  for (const vendor of ['nvidia', 'amd', 'intel', 'unknown'] as const) {
+    expect(getPypiPackages(vendor).filter(spec => spec.startsWith('vsjetpack[')).every(spec => spec.endsWith('<3'))).toBe(true);
+  }
+});
+
+it('leaves the API 3-only wnnm and nlm-cuda wheels out on Linux only', () => {
+  expect(getPypiPackages('nvidia', 'linux')).not.toContain('vapoursynth-wnnm');
+  expect(getPypiPackages('nvidia', 'linux')).not.toContain('vapoursynth-nlm-cuda');
+  expect(getPypiPackages('nvidia', 'win32')).toContain('vapoursynth-wnnm');
+  expect(getPypiPackages('nvidia', 'win32')).toContain('vapoursynth-nlm-cuda');
 });

@@ -31,10 +31,13 @@ function distNameOf(spec: string): string {
  */
 export function getBackendsForVendor(vendor: GpuVendor, platform: NodeJS.Platform = process.platform): BackendId[] {
   if (platform === 'linux') {
-    // DirectML is Windows-only. NCNN/Vulkan is the Linux default for every
-    // GPU vendor; NVIDIA users additionally receive TensorRT and AMD users
-    // MIGraphX as an option (it needs a system ROCm install, so never default).
-    if (vendor === 'nvidia') return ['ncnn', 'tensorrt'];
+    // DirectML is Windows-only. NCNN/Vulkan is the Linux default for AMD and
+    // everything else, and AMD users also get MIGraphX as an option (it needs
+    // a system ROCm install, so never default). NVIDIA defaults to TensorRT,
+    // as on Windows: NCNN's ONNX import cannot load 7 of the 12 bundled
+    // models (TSPAN, FDAT/TFDAT, AnimeSharpV4, AnimeJaNai V2 and animefilm v3
+    // fail to load or crash vspipe), while TensorRT builds and runs them.
+    if (vendor === 'nvidia') return ['tensorrt', 'ncnn'];
     if (vendor === 'amd') return ['ncnn', 'migraphx'];
     return ['ncnn'];
   }
@@ -108,21 +111,34 @@ export function getNoDepsPackages(vendor: GpuVendor): string[] {
 function getVsJetpackSpec(vendor: GpuVendor): string {
   switch (vendor) {
     case 'nvidia':
-      return 'vsjetpack[full,nvidia]';
+      return `vsjetpack[full,nvidia]${VSJETPACK_CAP}`;
     case 'amd':
-      return 'vsjetpack[full,amd]';
+      return `vsjetpack[full,amd]${VSJETPACK_CAP}`;
     default:
-      return 'vsjetpack[full,cl,vulkan]';
+      return `vsjetpack[full,cl,vulkan]${VSJETPACK_CAP}`;
   }
 }
+
+/**
+ * vsjetpack 3.0 (2026-11-06) changed APIs the bundled templates call: the
+ * nl_means ISPC backend is gone (NLM Denoise), QTGMC's sharpen() lost
+ * `clamp` (QTGMC _New_), and its denoise extras moved to
+ * vapoursynth-mvutensils 10, whose AnalyseMany no longer takes the `fields`
+ * argument vs_temporalfix passes (TemporalFix _Classic_). Every fresh install
+ * since then got 3.0. The 2.x line keeps mvutensils < 10 and nlm-ispc.
+ * Lift this once the templates are ported to 3.0. Launch reconciliation
+ * reads the `<` bound, so an install that already took 3.0 is moved back.
+ */
+const VSJETPACK_CAP = '<3';
 
 /**
  * The VapourSynth ecosystem installed from PyPI, minus the inference backend
  * wheels (those come from getBackendPipPackages, so the vs-mlrt pins live in
  * the provider modules only).
  */
-export function getPypiPackages(vendor: GpuVendor): string[] {
+export function getPypiPackages(vendor: GpuVendor, platform: NodeJS.Platform = process.platform): string[] {
   const isNvidia = vendor === 'nvidia';
+  const isLinux = platform === 'linux';
   return [
     VAPOURSYNTH_PIP_SPEC,
     // Included in launch-time requirement reconciliation as well as fresh installs.
@@ -143,11 +159,14 @@ export function getPypiPackages(vendor: GpuVendor): string[] {
     'vapoursynth-mvtools',
     'vapoursynth-cas',
     'vapoursynth-adaptivegrain',
-    'vapoursynth-wnnm',
+    // wnnm and nlm-cuda only publish API 3 Linux builds, which R80+ refuses
+    // and Linux has no bridge for (see removeLinuxApi3Plugins). No bundled
+    // Linux template uses either.
+    ...(isLinux ? [] : ['vapoursynth-wnnm']),
     // KNLMeansCL's CUDA build. Off NVIDIA the "NLM Denoise" template runs on
-    // nlm-ispc (shipped by vsjetpack's denoise extra, part of [full]); only the
-    // "NLM Denoise _CUDA_" template is NVIDIA-only.
-    ...(isNvidia ? ['vapoursynth-nlm-cuda'] : []),
+    // nlm-ispc (shipped by vsjetpack 2.x's denoise extra, part of [full]); only
+    // the "NLM Denoise _CUDA_" template is NVIDIA-only, and Windows-only.
+    ...(isNvidia && !isLinux ? ['vapoursynth-nlm-cuda'] : []),
     'vapoursynth-scxvid',
     'vapoursynth-dctfilter',
     // Applies 3D LUTs for the "Apply LUT" template. Without it that filter
@@ -183,7 +202,7 @@ export function getPypiPackages(vendor: GpuVendor): string[] {
 export function getCheckPackageNames(vendor: GpuVendor, platform: NodeJS.Platform = process.platform): string[] {
   return [...new Set([
     ...getTorchInstall(vendor, platform).packages,
-    ...getPypiPackages(vendor),
+    ...getPypiPackages(vendor, platform),
     ...getNoDepsPackages(vendor),
     ...getBackendPipPackages(vendor, platform),
   ].map(distNameOf))];

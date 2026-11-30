@@ -24,13 +24,15 @@ export interface ParsedRequirement {
   minVersion?: string;
   /** `==` pin, when the spec has one */
   exactVersion?: string;
+  /** `<` cap (exclusive), when the spec has one */
+  belowVersion?: string;
   /** PEP 508 environment marker (after `;`), when the spec has one */
   marker?: string;
 }
 
 /**
  * The parts of a pip spec launch acts on. Anything beyond a bare name, extras,
- * `>=` and `==` is checked for presence only: acting on an operator it does
+ * `>=`, `<` and `==` is checked for presence only: acting on an operator it does
  * not understand would mean reinstalling on every launch.
  */
 export function parseRequirement(spec: string): ParsedRequirement {
@@ -40,6 +42,7 @@ export function parseRequirement(spec: string): ParsedRequirement {
   const clauses = spec.slice(name.length).replace(/^\s*\[[^\]]*\]/, '').split(';')[0];
   const min = />=\s*([^,\s]+)/.exec(clauses);
   const exact = /==\s*([^,\s]+)/.exec(clauses);
+  const below = /(?:^|,)\s*<(?!=)\s*([^,\s]+)/.exec(clauses.trim());
   const markerStart = spec.indexOf(';');
   const marker = markerStart >= 0 ? spec.slice(markerStart + 1).trim() : '';
   return {
@@ -47,6 +50,7 @@ export function parseRequirement(spec: string): ParsedRequirement {
     project,
     ...(min ? { minVersion: min[1] } : {}),
     ...(exact ? { exactVersion: exact[1] } : {}),
+    ...(below ? { belowVersion: below[1] } : {}),
     ...(marker ? { marker } : {}),
   };
 }
@@ -129,7 +133,11 @@ export function unmetRequirements(
     }
     if (requirement.minVersion) {
       const comparison = compareReleaseVersions(version, requirement.minVersion);
-      return comparison !== null && comparison < 0;
+      if (comparison !== null && comparison < 0) return true;
+    }
+    if (requirement.belowVersion) {
+      const comparison = compareReleaseVersions(version, requirement.belowVersion);
+      if (comparison !== null && comparison >= 0) return true;
     }
     return false;
   });
