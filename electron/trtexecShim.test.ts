@@ -93,3 +93,24 @@ describe('ensureTrtexecShim', () => {
     expect(second).toBe(first);
   });
 });
+
+describe('trtexecShimText, for either platform on any host', () => {
+  it('writes a CRLF .cmd on Windows that restores SystemRoot and PATH', async () => {
+    const { trtexecShimText } = await import('./trtexecShim');
+    const text = trtexecShimText('win32', 'C:\\VK\\data\\vapoursynth-portable\\python.exe', 'C:\\VK\\data\\build_trt_engine.py', 'D:\\Win');
+    const lines = text.split('\r\n');
+    expect(lines[0]).toBe('@echo off');
+    expect(text).not.toMatch(/[^\r]\n/);
+    expect(lines).toContain('set "SystemRoot=D:\\Win"');
+    expect(lines).toContain('set "PATH=D:\\Win\\System32;C:\\VK\\data\\vapoursynth-portable"');
+    expect(lines).toContain('"C:\\VK\\data\\vapoursynth-portable\\python.exe" -u "C:\\VK\\data\\build_trt_engine.py" %*');
+  });
+
+  it('writes an LF sh script elsewhere that execs the venv Python', async () => {
+    const { trtexecShimText } = await import('./trtexecShim');
+    const text = trtexecShimText('linux', '/d/vapoursynth-portable/bin/python3', '/d/build_trt_engine.py', 'unused');
+    expect(text.startsWith('#!/bin/sh\n')).toBe(true);
+    expect(text).not.toContain('\r');
+    expect(text).toContain('exec "/d/vapoursynth-portable/bin/python3" -u "/d/build_trt_engine.py" "$@"');
+  });
+});

@@ -1,6 +1,8 @@
 import * as path from 'path';
 import * as fs from 'fs-extra';
-import { IS_WINDOWS, PATHS } from './constants';
+import { PATHS } from './constants';
+import { HOST } from './platform/host';
+import { ffmpegIsBundled } from './platform/tools';
 import { downloadToFile } from './download';
 import { logger } from './logger';
 import { isCommandAvailable } from './utils';
@@ -11,9 +13,9 @@ import { isCommandAvailable } from './utils';
  */
 export class FFmpegManager {
   private static readonly FFMPEG_URL = 'https://www.gyan.dev/ffmpeg/builds/ffmpeg-git-full.7z';
-  private static readonly FFMPEG_DIR = path.join(PATHS.APP_DATA, 'ffmpeg');
-  private static readonly FFMPEG_EXE = PATHS.FFMPEG;
-  private static readonly FFPROBE_EXE = PATHS.FFPROBE;
+  private static get FFMPEG_DIR(): string { return PATHS.FFMPEG_DIR; }
+  private static get FFMPEG_EXE(): string { return PATHS.FFMPEG; }
+  private static get FFPROBE_EXE(): string { return PATHS.FFPROBE; }
 
   static getHostPrerequisiteMessage(): string {
     return 'FFmpeg and ffprobe are required on Linux. Install them with your distribution package manager (for example: apt install ffmpeg, dnf install ffmpeg, or pacman -S ffmpeg), then restart Vapourkit.';
@@ -25,7 +27,7 @@ export class FFmpegManager {
    * is absent. Linux availability is checked during setup.
    */
   static getFFmpegPath(): string | null {
-    if (!IS_WINDOWS) {
+    if (!ffmpegIsBundled(HOST)) {
       return 'ffmpeg';
     }
     if (fs.existsSync(FFmpegManager.FFMPEG_EXE)) {
@@ -40,7 +42,7 @@ export class FFmpegManager {
    * is absent. Linux availability is checked during setup.
    */
   static getFFprobePath(): string | null {
-    if (!IS_WINDOWS) {
+    if (!ffmpegIsBundled(HOST)) {
       return 'ffprobe';
     }
     if (fs.existsSync(FFmpegManager.FFPROBE_EXE)) {
@@ -53,7 +55,7 @@ export class FFmpegManager {
    * Checks if ffmpeg is installed
    */
   static async isInstalled(): Promise<boolean> {
-    if (!IS_WINDOWS) {
+    if (!ffmpegIsBundled(HOST)) {
       const [ffmpeg, ffprobe] = await Promise.all([
         isCommandAvailable('ffmpeg', ['-version']),
         isCommandAvailable('ffprobe', ['-version']),
@@ -68,7 +70,7 @@ export class FFmpegManager {
    * @param onProgress Optional progress callback
    */
   static async install(onProgress?: (message: string, progress: number) => void): Promise<void> {
-    if (!IS_WINDOWS) {
+    if (!ffmpegIsBundled(HOST)) {
       throw new Error(FFmpegManager.getHostPrerequisiteMessage());
     }
 
@@ -193,7 +195,7 @@ export class FFmpegManager {
    * Removes the installed ffmpeg
    */
   static async uninstall(): Promise<void> {
-    if (!IS_WINDOWS) {
+    if (!ffmpegIsBundled(HOST)) {
       logger.dependency('FFmpeg is managed by the Linux distribution package manager');
       return;
     }

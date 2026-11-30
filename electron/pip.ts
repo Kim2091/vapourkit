@@ -11,6 +11,8 @@ import { promises as nodeFs } from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { logger } from './logger';
+import { HOST } from './platform/host';
+import type { Platform } from './platform/types';
 import { PATHS, PIP_NETWORK_ARGS } from './constants';
 import { createWorkloadSpawnOptions, terminateProcessTree } from './processLifecycle';
 import { appendBounded, CommandError, type PipProbe } from './installFlow';
@@ -177,6 +179,19 @@ export interface RunOptions {
   workload?: boolean;
 }
 
+/**
+ * The environment pip and other Python runs get; undefined inherits the
+ * app's as is. On Linux the venv interpreter runs, and an inherited
+ * PYTHONHOME would point it at another Python's standard library (see
+ * setupVSEnvironment).
+ */
+export function pythonProcessEnv(platform: Platform, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv | undefined {
+  if (platform === 'win32') return undefined;
+  const copy = { ...env };
+  delete copy['PYTHONHOME'];
+  return copy;
+}
+
 /** Runs the interpreter with `args` and settles once it has exited; never rejects. */
 export function runPython(args: string[], options: RunOptions): Promise<PipOutcome> {
   const python = options.python ?? PATHS.PYTHON;
@@ -237,10 +252,7 @@ export function runPython(args: string[], options: RunOptions): Promise<PipOutco
       return;
     }
 
-    // On Linux pip runs the venv interpreter, which an inherited PYTHONHOME
-    // would point at another Python's standard library (see setupVSEnvironment).
-    const env = process.platform === 'win32' ? undefined : { ...process.env };
-    if (env) delete env['PYTHONHOME'];
+    const env = pythonProcessEnv(HOST, process.env);
     const spawnOptions = { cwd: options.cwd ?? PATHS.VS, windowsHide: true, ...(env ? { env } : {}) };
     try {
       child = spawn(python, args, options.workload ? createWorkloadSpawnOptions(spawnOptions) : spawnOptions);

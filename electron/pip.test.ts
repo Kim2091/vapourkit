@@ -366,3 +366,17 @@ describe('EnvLock', () => {
     await holder;
   });
 });
+
+describe('pythonProcessEnv', () => {
+  it('inherits the environment as is on Windows', async () => {
+    const { pythonProcessEnv } = await import('./pip');
+    expect(pythonProcessEnv('win32', { PYTHONHOME: 'C:\\Python', PATH: 'x' })).toBeUndefined();
+  });
+
+  it('drops PYTHONHOME elsewhere, without touching the original', async () => {
+    const { pythonProcessEnv } = await import('./pip');
+    const env = { PYTHONHOME: '/usr', PATH: '/bin' };
+    expect(pythonProcessEnv('linux', env)).toEqual({ PATH: '/bin' });
+    expect(env.PYTHONHOME).toBe('/usr');
+  });
+});

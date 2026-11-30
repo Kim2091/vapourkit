@@ -10,6 +10,7 @@ import { cancelAllVideoProcessing } from './videoHandlers';
 import { stopAllAlignments } from './alignHandlers';
 import { shutdownDiscordRichPresence } from './discordRichPresence';
 import { handleVideoRequest, VIDEO_SCHEME } from './videoProtocol';
+import { HOST } from './platform/host';
 
 // ============================================================================
 // INITIALIZATION
@@ -19,7 +20,7 @@ const windowManager = new WindowManager();
 
 // Keep Windows' portable install behaviour. AppImages are mounted read-only,
 // so Linux must retain Electron's XDG-backed userData location.
-if (app.isPackaged && process.platform === 'win32') {
+if (app.isPackaged && HOST === 'win32') {
   const portableUserDataPath = path.join(path.dirname(app.getPath('exe')), 'data', 'user-data');
   app.setPath('userData', portableUserDataPath);
   logger.info(`Using portable userData path: ${portableUserDataPath}`);

@@ -3,7 +3,10 @@ import { spawn, spawnSync, ChildProcess } from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
 import { logger } from './logger';
-import { PATHS, IS_WINDOWS } from './constants';
+import { PATHS } from './constants';
+import { HOST } from './platform/host';
+import type { Platform } from './platform/types';
+import type { Paths } from './platform/paths';
 import { appendBounded, CommandError } from './installFlow';
 import { applyRocmEnvironment } from './rocmEnvironment';
 import { applyGpuEnvironment } from './gpuSelection';
@@ -126,16 +129,24 @@ export async function runCommand(
 }
 
 /**
- * Setup VapourSynth environment variables
+ * The environment a VapourSynth process gets on `platform`, from `base`:
+ * the pure part of setupVSEnvironment, so both platforms' answers can be
+ * tested anywhere.
  */
-export function setupVSEnvironment(pythonPath?: string): NodeJS.ProcessEnv {
-  const env = { ...process.env };
+export function vsEnvironment(
+  platform: Platform,
+  paths: Pick<Paths, 'SITE_PACKAGES' | 'PLUGINS' | 'AVS_PLUGINS'>,
+  base: NodeJS.ProcessEnv,
+  pythonPath?: string,
+): NodeJS.ProcessEnv {
+  const p = platform === 'win32' ? path.win32 : path.posix;
+  const env = { ...base };
 
   // Setup Python environment if path provided
   if (pythonPath) {
-    const pythonDir = path.dirname(pythonPath);
-    env['PATH'] = `${pythonDir}${path.delimiter}${env['PATH']}`;
-    if (IS_WINDOWS) {
+    const pythonDir = p.dirname(pythonPath);
+    env['PATH'] = `${pythonDir}${p.delimiter}${env['PATH']}`;
+    if (platform === 'win32') {
       // Embedded Python only — a venv must not have PYTHONHOME set
       env['PYTHONHOME'] = pythonDir;
     } else {
@@ -143,21 +154,27 @@ export function setupVSEnvironment(pythonPath?: string): NodeJS.ProcessEnv {
       // venv interpreter at another Python's standard library.
       delete env['PYTHONHOME'];
     }
-    env['PYTHONPATH'] = PATHS.SITE_PACKAGES;
+    env['PYTHONPATH'] = paths.SITE_PACKAGES;
   }
 
   // Setup VapourSynth plugin paths
-  env['VS_PLUGINS_PATH'] = PATHS.PLUGINS;
-  env['VAPOURSYNTH_PLUGINS_PATH'] = PATHS.PLUGINS;
-  if (IS_WINDOWS && PATHS.AVS_PLUGINS) {
-    env['VK_AVS_PLUGINS_DIR'] = PATHS.AVS_PLUGINS;
+  env['VS_PLUGINS_PATH'] = paths.PLUGINS;
+  env['VAPOURSYNTH_PLUGINS_PATH'] = paths.PLUGINS;
+  if (platform === 'win32' && paths.AVS_PLUGINS) {
+    env['VK_AVS_PLUGINS_DIR'] = paths.AVS_PLUGINS;
   }
+  return env;
+}
+
+/**
+ * Setup VapourSynth environment variables
+ */
+export function setupVSEnvironment(pythonPath?: string): NodeJS.ProcessEnv {
+  const env = vsEnvironment(HOST, PATHS, process.env, pythonPath);
 
   // NVRTC and friends from NVIDIA's pip wheels (Linux only; see pipCudaLibraries.ts).
   // vsview starts without a pythonPath and loads the same plugins, so this is unconditional.
-  if (!IS_WINDOWS) {
-    applyPipCudaLibraryPath(env, PATHS.SITE_PACKAGES);
-  }
+  applyPipCudaLibraryPath(env, PATHS.SITE_PACKAGES, HOST);
 
   // The ROCm install the MIGraphX backend runs against (Settings, Linux only)
   applyRocmEnvironment(env);

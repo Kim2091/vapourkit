@@ -1,0 +1,10 @@
+// electron/platform/host.ts
+//
+// The platform this process runs on: the one place outside a default
+// parameter that the app reads process.platform for its own behaviour.
+// Functions take a Platform and are called with HOST, so tests can pass the
+// other one.
+
+import { hostPlatform, type Platform } from './types';
+
+export const HOST: Platform = hostPlatform();
