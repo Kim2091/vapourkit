@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audioTrimFor, parseTimecodesV2, timecodesPathFor, videoTimescaleFor } from './sourceTiming';
+import { audioTrimFor, frameRateFixFor, parseTimecodesV2, timecodesPathFor, videoTimescaleFor } from './sourceTiming';
 
 // 24 fps for 4 frames, then 30 fps, as BestSource writes it (milliseconds, two decimals).
 const VFR = '# timecode format v2\r\n0.00\r\n41.67\r\n83.33\r\n125.00\r\n166.67\r\n200.00\r\n233.33\r\n';
@@ -68,5 +68,27 @@ describe('the output video time base', () => {
     expect(videoTimescaleFor('107000000/3966667', true)).toBe(1000000);
     expect(videoTimescaleFor('107000000/3966667', false)).toBe(1000000);
     expect(videoTimescaleFor(null, false)).toBe(1000000);
+  });
+});
+
+describe('frameRateFixFor', () => {
+  it('writes the real rate into x264 output, twice over for fields', () => {
+    expect(frameRateFixFor(['-c:v', 'libx264', '-crf', '18'], '24/1')).toBe('h264_metadata=tick_rate=48/1');
+    expect(frameRateFixFor(['-vcodec', 'libx264rgb'], '24000/1001')).toBe('h264_metadata=tick_rate=48000/1001');
+    expect(frameRateFixFor(['-c:v:0', 'libx264'], '60/1')).toBe('h264_metadata=tick_rate=120/1');
+  });
+
+  it('follows the last encoder named', () => {
+    expect(frameRateFixFor(['-c:v', 'libx264', '-c:v', 'libx265'], '24/1')).toBeNull();
+    expect(frameRateFixFor(['-c:v', 'libx265', '-c:v', 'libx264'], '24/1')).toBe('h264_metadata=tick_rate=48/1');
+  });
+
+  it('leaves other encoders, unknown rates and filters the user set alone', () => {
+    expect(frameRateFixFor(['-c:v', 'libx265'], '24/1')).toBeNull();
+    expect(frameRateFixFor(['-c:v', 'h264_nvenc'], '24/1')).toBeNull();
+    expect(frameRateFixFor([], '24/1')).toBeNull();
+    expect(frameRateFixFor(['-c:v', 'libx264'], null)).toBeNull();
+    expect(frameRateFixFor(['-c:v', 'libx264'], '0/1')).toBeNull();
+    expect(frameRateFixFor(['-c:v', 'libx264', '-bsf:v', 'h264_mp4toannexb'], '24/1')).toBeNull();
   });
 });

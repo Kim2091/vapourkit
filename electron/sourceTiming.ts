@@ -99,3 +99,37 @@ export function videoTimescaleFor(fpsString: string | null, variableFrameRate: b
   while (timescale < 10000) timescale *= 2;
   return timescale;
 }
+
+/** The encoder the video arguments choose: the last -c:v (or a spelling of it). */
+function videoEncoderOf(videoArgs: readonly string[]): string | null {
+  let encoder: string | null = null;
+  videoArgs.forEach((arg, index) => {
+    if (/^-(?:c|codec):v(?::0)?$|^-vcodec$/.test(arg) && index + 1 < videoArgs.length) encoder = videoArgs[index + 1];
+  });
+  return encoder;
+}
+
+/**
+ * A bitstream filter that writes the output's real frame rate into an x264
+ * stream's timing info, or null when none is needed.
+ *
+ * With passthrough timing, libx264 has no frame rate to go on and writes the
+ * encoder time base (videoTimescaleFor) as the rate instead: a 24 fps run is
+ * marked 12288 fps. Players follow the container's timestamps and never
+ * notice, but BestSource takes the stream's word for it, so processing a
+ * Vapourkit output again squeezed every frame into about a millisecond.
+ * H.264 counts fields, so the tick rate is twice the frame rate. Only
+ * libx264 is covered: x265 already writes the real rate. A variable rate
+ * gets its average. Arguments that set a filter of their own are left alone.
+ */
+export function frameRateFixFor(videoArgs: readonly string[], fpsString: string | null): string | null {
+  const encoder = videoEncoderOf(videoArgs);
+  if (encoder !== 'libx264' && encoder !== 'libx264rgb') return null;
+  if (videoArgs.some(arg => /^-(?:bsf|absf|vbsf)(?::v(?::0)?)?$/.test(arg))) return null;
+  const match = fpsString?.match(/^(\d+)\/(\d+)$/);
+  if (!match) return null;
+  const num = parseInt(match[1], 10);
+  const den = parseInt(match[2], 10);
+  if (num <= 0 || den <= 0) return null;
+  return `h264_metadata=tick_rate=${num * 2}/${den}`;
+}

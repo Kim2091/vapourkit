@@ -11,7 +11,7 @@ import {
   type ContainerTrack,
   type TrackAudioCodec,
 } from './mediaTracks';
-import { videoTimescaleFor, type AudioTrim } from './sourceTiming';
+import { frameRateFixFor, videoTimescaleFor, type AudioTrim } from './sourceTiming';
 
 /**
  * The vspipe arguments for the main encode: the script's first output as
@@ -291,6 +291,8 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
 
   const timescale = videoTimescaleFor(outputInfo.fpsString, !!outputInfo.variableFrameRate);
   ffmpegArgs.push('-fps_mode:v:0', 'passthrough', '-enc_time_base:v:0', `1/${timescale}`);
+  const frameRateFix = frameRateFixFor(ffmpegConfig.videoArgs ?? [], outputInfo.fpsString);
+  if (frameRateFix) ffmpegArgs.push('-bsf:v:0', frameRateFix);
   if (MOV_FAMILY.has(path.extname(outputPath).toLowerCase())) {
     ffmpegArgs.push('-video_track_timescale', `${timescale}`);
   }
