@@ -9,11 +9,20 @@ import type {
   TrackAudioCodec,
 } from '../electron/encodingSettings';
 import type { ContainerTrack, ExternalTrackProbed } from '../electron/mediaTracks';
-import type { ContractApi, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
-import type { InstallResult, PreviewFrameResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from '../electron/ipc/types';
+import type { ContractApi, ImportModelParams, InitializeModelParams, ModelBuildResult, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
+import type { InstallResult, ModelFile, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from '../electron/ipc/types';
+
+export type ImportModelResult = ModelBuildResult;
+export type InitializeModelResult = ModelBuildResult;
 
 export type {
   AudioTrackRule,
+  ImportModelParams,
+  InitializeModelParams,
+  ModelFile,
+  ModelMetadata,
+  UninitializedModel,
+  ValidateOnnxModelResult,
   InstallResult,
   PreviewFrameResult,
   PreviewLevels,
@@ -109,19 +118,8 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
   getFilePathFromFile: (file: File) => string;
   
   // Model operations
-  getAvailableModels: () => Promise<ModelFile[]>;
-  getUninitializedModels: () => Promise<UninitializedModel[]>;
-  initializeModel: (params: InitializeModelParams) => Promise<InitializeModelResult>;
   onModelInitProgress: (callback: (progress: ModelInitProgress) => void) => () => void;
-  importCustomModel: (params: ImportModelParams) => Promise<ImportModelResult>;
   onModelImportProgress: (callback: (progress: ModelImportProgress) => void) => () => void;
-  getModelMetadata: (modelId: string) => Promise<ModelMetadata | null>;
-  updateModelMetadata: (modelId: string, metadata: Partial<ModelMetadata>) => Promise<{ success: boolean; error?: string }>;
-  deleteModel: (modelPath: string, modelId: string) => Promise<{ success: boolean; error?: string }>;
-  renameModel: (modelPath: string, modelId: string, newName: string) => Promise<{ success: boolean; newPath?: string; newId?: string; error?: string }>;
-  cancelModelImport: () => Promise<{ success: boolean }>;
-  forceStopModelImport: () => Promise<{ success: boolean }>;
-  validateOnnxModel: (onnxPath: string) => Promise<ValidateOnnxModelResult>;
   
   // Upscaling operations
   onUpscaleProgress: (callback: (progress: UpscaleProgress) => void) => () => void;
@@ -196,8 +194,6 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
   
   
   // Model category operations
-  getModelCategories: () => Promise<string[]>;
-  updateModelCategory: (modelId: string, category: string | string[] | undefined) => Promise<{ success: boolean; error?: string }>;
 
   // File operations
   fileExists: (filePath: string) => Promise<boolean>;
@@ -337,108 +333,11 @@ export interface VideoInfo {
   outputScanType?: string;
 }
 
-export interface ModelFile {
-  id: string;
-  metadataId?: string;
-  name: string;
-  path: string;
-  precision: string;
-  backend: 'tensorrt' | 'onnx';
-  hasEngine?: boolean;
-  modelType?: 'vsr' | 'image';
-  displayTag?: string;
-  description?: string;
-  category?: string | string[];
-}
-
-export interface ModelMetadata {
-  useFp32: boolean;
-  useBf16?: boolean;
-  modelType: 'vsr' | 'image';
-  temporalFrames?: number; // Number of frames for VSR models (default: 5)
-  displayTag?: string;
-  description?: string;
-  category?: string | string[];
-  createdAt?: string;
-}
-
-export interface UninitializedModel {
-  id: string;
-  name: string;
-  onnxPath: string;
-  modelType?: 'vsr' | 'image';
-  displayTag?: string;
-}
-
-export interface InitializeModelParams {
-  onnxPath: string;
-  modelName: string;
-  minShapes: string;
-  optShapes: string;
-  maxShapes: string;
-  useFp32: boolean;
-  useBf16?: boolean;
-  modelType?: 'vsr' | 'image';
-  temporalFrames?: number;
-  displayTag?: string;
-  useStaticShape?: boolean;
-  useCustomTrtexecParams?: boolean;
-  customTrtexecParams?: string;
-}
-
-export interface InitializeModelResult {
-  success: boolean;
-  enginePath?: string;
-  error?: string;
-}
-
-export interface ValidateOnnxModelResult {
-  contract?: import('../electron/modelContract').ModelContract;
-  compatibilityError?: string;
-  isValid: boolean;
-  error?: string;
-  inputShape?: number[];
-  outputShape?: number[];
-  inputName?: string;
-  isStatic?: boolean;
-  inputDataType?: string;
-  /**
-   * Build precision resolved in the main process from the model name and the
-   * ONNX weights. Undefined when neither says - the input data type alone is
-   * not enough, since FP16 and BF16 exports keep FP32 inputs.
-   */
-  precision?: 'fp16' | 'bf16' | 'fp32';
-}
-
 export interface ModelInitProgress {
   type: 'converting' | 'complete' | 'error';
   progress: number;
   message: string;
   enginePath?: string;
-}
-
-export interface ImportModelParams {
-  onnxPath: string;
-  modelName: string;
-  minShapes: string;
-  optShapes: string;
-  maxShapes: string;
-  useFp32: boolean;
-  useBf16?: boolean;
-  modelType?: 'vsr' | 'image';
-  temporalFrames?: number;
-  backend?: BackendId;
-  displayTag?: string;
-  useStaticShape?: boolean;
-  useCustomTrtexecParams?: boolean;
-  customTrtexecParams?: string;
-  skipValidation?: boolean;
-}
-
-export interface ImportModelResult {
-  success: boolean;
-  enginePath?: string;
-  error?: string;
 }
 
 export interface ModelImportProgress {

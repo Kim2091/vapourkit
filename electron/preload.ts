@@ -41,31 +41,18 @@ contextBridge.exposeInMainWorld('electronAPI', {
   getFilePathFromFile: (file: File) => webUtils.getPathForFile(file),
   
   // Model operations
-  getAvailableModels: () => ipcRenderer.invoke('get-available-models'),
-  getUninitializedModels: () => ipcRenderer.invoke('get-uninitialized-models'),
-  initializeModel: (params: any) => ipcRenderer.invoke('initialize-model', params),
   onModelInitProgress: (callback: (progress: any) => void) => {
     const listener = (event: any, progress: any) => callback(progress);
     ipcRenderer.on('model-init-progress', listener);
     return () => ipcRenderer.removeListener('model-init-progress', listener);
   },
-  importCustomModel: (params: any) => ipcRenderer.invoke('import-custom-model', params),
   onModelImportProgress: (callback: (progress: any) => void) => {
     const listener = (event: any, progress: any) => callback(progress);
     ipcRenderer.on('model-import-progress', listener);
     return () => ipcRenderer.removeListener('model-import-progress', listener);
   },
-  getModelMetadata: (modelId: string) => ipcRenderer.invoke('get-model-metadata', modelId),
-  updateModelMetadata: (modelId: string, metadata: any) => ipcRenderer.invoke('update-model-metadata', modelId, metadata),
-  deleteModel: (modelPath: string, modelId: string) => ipcRenderer.invoke('delete-model', modelPath, modelId),
-  renameModel: (modelPath: string, modelId: string, newName: string) => ipcRenderer.invoke('rename-model', modelPath, modelId, newName),
-  cancelModelImport: () => ipcRenderer.invoke('cancel-model-import'),
-  forceStopModelImport: () => ipcRenderer.invoke('force-stop-model-import'),
-  validateOnnxModel: (onnxPath: string) => ipcRenderer.invoke('validate-onnx-model', onnxPath),
   
   // Model category operations
-  getModelCategories: () => ipcRenderer.invoke('get-model-categories'),
-  updateModelCategory: (modelId: string, category: string | string[] | undefined) => ipcRenderer.invoke('update-model-category', modelId, category),
   
   // Upscaling operations
   onUpscaleProgress: (callback: (progress: any) => void) => {

@@ -3,7 +3,10 @@
 // Types that cross the IPC boundary (contract.ts), kept in a module with no
 // imports: the renderer's type check reads whatever the contract imports, and
 // should not have to read the main process to do it. The modules that
-// produce these values re-export them.
+// produce these values re-export them. (The one import below is a type from a
+// module that imports nothing either.)
+
+import type { ModelContract } from '../modelContract';
 
 export interface UpdateInfo {
   available: boolean;
@@ -125,4 +128,58 @@ export interface GpuStats {
   gpuMemoryUsed: number;
   gpuMemoryTotal: number;
   gpuUtilization: number;
+}
+
+/** A model in the models folder, as the model lists show it (modelHandlers.ts). */
+export interface ModelFile {
+  id: string;
+  metadataId?: string;
+  name: string;
+  path: string;
+  precision: string;
+  backend: 'tensorrt' | 'onnx';
+  hasEngine?: boolean;
+  modelType?: 'vsr' | 'image';
+  displayTag?: string;
+  description?: string;
+  category?: string | string[];
+}
+
+/** An ONNX model with no TensorRT engine built for it yet. */
+export interface UninitializedModel {
+  id: string;
+  name: string;
+  onnxPath: string;
+  modelType?: 'vsr' | 'image';
+  displayTag?: string;
+}
+
+/** What the config keeps about a model. */
+export interface ModelMetadata {
+  useFp32: boolean;
+  useBf16?: boolean;
+  modelType: 'vsr' | 'image';
+  temporalFrames?: number; // Number of frames for VSR models (default: 5)
+  displayTag?: string;
+  description?: string;
+  category?: string | string[];
+  createdAt?: string;
+}
+
+export interface ValidateOnnxModelResult {
+  contract?: ModelContract;
+  compatibilityError?: string;
+  isValid: boolean;
+  error?: string;
+  inputShape?: number[];
+  outputShape?: number[];
+  inputName?: string;
+  isStatic?: boolean;
+  inputDataType?: string;
+  /**
+   * Build precision resolved in the main process from the model name and the
+   * ONNX weights. Undefined when neither says - the input data type alone is
+   * not enough, since FP16 and BF16 exports keep FP32 inputs.
+   */
+  precision?: 'fp16' | 'bf16' | 'fp32';
 }

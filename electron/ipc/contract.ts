@@ -19,7 +19,7 @@
 // nothing themselves (encodingSupportTypes.ts).
 
 import { z } from 'zod';
-import type { GpuStats, InstallResult, PreviewFrameResult, PreviewOutput, UpdateInfo, UpdateMode, UpdateReport, UpdateResult } from './types';
+import type { GpuStats, InstallResult, ModelFile, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewOutput, UpdateInfo, UpdateMode, UpdateReport, UpdateResult } from './types';
 import { NVENC_FORMATS, type EncodingSupport } from '../encodingSupportTypes';
 import type { BackendId } from '../providers/descriptors';
 import type { TemplateDecision } from '../templateReconcile';
@@ -141,6 +141,41 @@ const workflowArgs = {
 
 /** A frame number, output index, stream id or width. */
 const frameIndex = z.number().int().nonnegative();
+
+const modelType = z.enum(['vsr', 'image']);
+
+/** What building a TensorRT engine for an ONNX model takes (modelHandlers.ts). */
+const engineBuild = {
+  onnxPath: z.string().min(1),
+  modelName: z.string().min(1),
+  minShapes: z.string(),
+  optShapes: z.string(),
+  maxShapes: z.string(),
+  useFp32: z.boolean(),
+  useBf16: z.boolean().optional(),
+  modelType: modelType.optional(),
+  temporalFrames: z.number().int().nonnegative().optional(),
+  displayTag: z.string().optional(),
+  useStaticShape: z.boolean().optional(),
+  useCustomTrtexecParams: z.boolean().optional(),
+  customTrtexecParams: z.string().optional(),
+};
+const initializeModelParams = z.object(engineBuild);
+const importModelParams = z.object({
+  ...engineBuild,
+  /** Resolved by resolveProvider, which falls back for unknown names. */
+  backend: z.string().optional(),
+  skipValidation: z.boolean().optional(),
+});
+export type InitializeModelParams = z.input<typeof initializeModelParams>;
+export type ImportModelParams = z.input<typeof importModelParams>;
+export interface ModelBuildResult {
+  success: boolean;
+  enginePath?: string;
+  error?: string;
+}
+
+const modelCategory = z.union([z.string(), z.array(z.string())]);
 
 /** A workflow to export: main reads its filters and encoding settings. */
 const workflowToExport = z.looseObject({ filters: z.array(record) });
@@ -317,6 +352,31 @@ export const ipcContract = {
   uninstallPluginDependencies: def('uninstall-plugin-dependencies', none)<InstallResult>(),
   checkPluginDependencies: def('check-plugin-dependencies', none)<{ installed: boolean; packages: string[] }>(),
   cancelPluginDependencyInstall: def('cancel-plugin-dependency-install', none)<{ success: boolean }>(),
+
+  // The models folder (modelHandlers.ts); build and import progress arrive
+  // as 'model-init-progress' and 'model-import-progress' events.
+  getAvailableModels: def('get-available-models', none)<ModelFile[]>(),
+  getUninitializedModels: def('get-uninitialized-models', none)<UninitializedModel[]>(),
+  initializeModel: def('initialize-model', z.tuple([initializeModelParams]))<ModelBuildResult>(),
+  importCustomModel: def('import-custom-model', z.tuple([importModelParams]))<ModelBuildResult>(),
+  cancelModelImport: def('cancel-model-import', none)<{ success: boolean }>(),
+  forceStopModelImport: def('force-stop-model-import', none)<{ success: boolean }>(),
+  validateOnnxModel: def('validate-onnx-model', z.tuple([z.string().min(1)]))<ValidateOnnxModelResult>(),
+  getModelMetadata: def('get-model-metadata', z.tuple([z.string().min(1)]))<ModelMetadata | null>(),
+  updateModelMetadata: def('update-model-metadata', z.tuple([z.string().min(1), z.object({
+    useFp32: z.boolean(),
+    useBf16: z.boolean(),
+    modelType,
+    temporalFrames: z.number().int().nonnegative(),
+    displayTag: z.string(),
+    description: z.string(),
+    category: modelCategory,
+    createdAt: z.string(),
+  }).partial()]))<{ success: boolean; error?: string }>(),
+  deleteModel: def('delete-model', z.tuple([z.string().min(1), z.string().min(1)]))<{ success: boolean; error?: string }>(),
+  renameModel: def('rename-model', z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]))<{ success: boolean; newPath?: string; newId?: string; error?: string }>(),
+  getModelCategories: def('get-model-categories', none)<string[]>(),
+  updateModelCategory: def('update-model-category', z.tuple([z.string().min(1), modelCategory.optional()]))<{ success: boolean; error?: string }>(),
 
   // The model catalog (modelCatalogHandlers.ts)
   listCatalogModels: def('model-catalog-list', none)<ComponentSnapshot>(),

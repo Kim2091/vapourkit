@@ -2,7 +2,7 @@ import { modelMetadataKey } from './modelIdentity';
 import { hasBuiltEngine, importModelPackage, listModelFiles } from './modelPackage';
 import { describeModel } from './modelContract';
 import { inspectResolvedOnnxGraph } from './modelGraphResolver';
-import { ipcMain, BrowserWindow } from 'electron';
+import { BrowserWindow } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
@@ -10,8 +10,7 @@ import { PATHS } from './constants';
 import { configManager } from './configManager';
 import { withLogSeparator } from './utils';
 import { sendModelImportProgress } from './ipcUtilities';
-import { handleValidated } from './ipcValidation';
-import { z } from 'zod';
+import { handleContract } from './ipc/handle';
 import { resolveProvider } from './providers/registry';
 import { precisionOf, withPrecisionSuffix } from './modelPrecision';
 import type { EngineBuildParams, InferenceProvider, ModelBuildJob } from './providers/types';
@@ -84,7 +83,7 @@ async function buildModelEngine(
  * Registers all model-related IPC handlers
  */
 export function registerModelHandlers(mainWindow: BrowserWindow | null) {
-  ipcMain.handle('get-available-models', async () => {
+  handleContract('getAvailableModels', async () => {
     logger.info('Getting available models');
     try {
       await fs.ensureDir(PATHS.MODELS);
@@ -156,7 +155,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
     }
   });
 
-  ipcMain.handle('get-uninitialized-models', async () => {
+  handleContract('getUninitializedModels', async () => {
     logger.info('Getting uninitialized models');
     try {
       await fs.ensureDir(PATHS.MODELS);
@@ -189,21 +188,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
     }
   });
 
-  ipcMain.handle('initialize-model', async (event, params: {
-    onnxPath: string;
-    modelName: string;
-    minShapes: string;
-    optShapes: string;
-    maxShapes: string;
-    useFp32: boolean;
-    useBf16?: boolean;
-    modelType?: string;
-    temporalFrames?: number;
-    displayTag?: string;
-    useStaticShape?: boolean;
-    useCustomTrtexecParams?: boolean;
-    customTrtexecParams?: string;
-  }) => {
+  handleContract('initializeModel', async ([params]) => {
     return await withLogSeparator(async () => {
       logger.model('Starting model initialization');
       logger.model(`ONNX path: ${params.onnxPath}`);
@@ -303,23 +288,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
     });
   });
 
-  ipcMain.handle('import-custom-model', async (event, params: {
-    onnxPath: string;
-    modelName: string;
-    minShapes: string;
-    optShapes: string;
-    maxShapes: string;
-    useFp32: boolean;
-    useBf16?: boolean;
-    modelType?: string;
-    temporalFrames?: number;
-    backend?: string;
-    displayTag?: string;
-    useStaticShape?: boolean;
-    useCustomTrtexecParams?: boolean;
-    customTrtexecParams?: string;
-    skipValidation?: boolean;
-  }) => {
+  handleContract('importCustomModel', async ([params]) => {
     return await withLogSeparator(async () => {
       const provider = resolveProvider(params.backend);
       logger.model('Starting custom model import');
@@ -465,7 +434,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
     });
   });
 
-  ipcMain.handle('get-model-metadata', async (event, modelId: string) => {
+  handleContract('getModelMetadata', async ([modelId]) => {
     logger.info(`Getting metadata for model: ${modelId}`);
     try {
       // Model ID is now the exact filename without extension - direct lookup
@@ -477,7 +446,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
     }
   });
 
-  ipcMain.handle('update-model-metadata', async (event, modelId: string, metadata: any) => {
+  handleContract('updateModelMetadata', async ([modelId, metadata]) => {
     logger.info(`Updating metadata for model: ${modelId}`);
     try {
       // Model ID is now the exact filename without extension - direct lookup
@@ -505,7 +474,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
     }
   });
 
-  handleValidated('delete-model', z.tuple([z.string().min(1), z.string().min(1)]), async ([modelPath, modelId]) => {
+  handleContract('deleteModel', async ([modelPath, modelId]) => {
     logger.info(`Deleting model: ${modelPath} (id: ${modelId})`);
     try {
       // Delete only the specific file being requested
@@ -527,7 +496,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
     }
   });
 
-  handleValidated('rename-model', z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]), async ([modelPath, modelId, newName]) => {
+  handleContract('renameModel', async ([modelPath, modelId, newName]) => {
     logger.info(`Renaming model: ${modelId} -> ${newName}`);
     try {
       const ext = path.extname(modelPath);
@@ -575,13 +544,13 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
     }
   });
 
-  ipcMain.handle('cancel-model-import', async () => {
+  handleContract('cancelModelImport', async () => {
     logger.info('Cancelling model import/initialization');
     cancelActiveModelOperation();
     return { success: true };
   });
 
-  ipcMain.handle('force-stop-model-import', async () => {
+  handleContract('forceStopModelImport', async () => {
     logger.info('Force stopping model import/initialization');
     if (activeBuildJob) {
       activeBuildJob.forceStop();
@@ -590,7 +559,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
     return { success: true };
   });
 
-  handleValidated('validate-onnx-model', z.string().min(1), async (onnxPath) => {
+  handleContract('validateOnnxModel', async ([onnxPath]) => {
     logger.info(`Validating ONNX model: ${onnxPath}`);
     try {
       const { ModelValidator } = await import('./modelValidator');
@@ -617,7 +586,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
     }
   });
 
-  ipcMain.handle('get-model-categories', async () => {
+  handleContract('getModelCategories', async () => {
     logger.info('Getting model categories');
     try {
       return configManager.getAllModelCategories();
@@ -627,7 +596,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
     }
   });
 
-  ipcMain.handle('update-model-category', async (event, modelId: string, category: string | string[] | undefined) => {
+  handleContract('updateModelCategory', async ([modelId, category]) => {
     logger.info(`Updating category for model: ${modelId}`);
     try {
       await configManager.updateModelMetadata(modelId, { category });
