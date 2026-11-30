@@ -42,7 +42,7 @@
         "autoprefixer": "^10.4.20",
         "concurrently": "^9.0.1",
         "cross-env": "^10.1.0",
-        "electron": "^32.0.1",
+        "electron": "^45.5.0",
         "electron-builder": "^26.0.12",
         "postcss": "^8.4.45",
         "tailwindcss": "^3.4.10",
@@ -182,7 +182,7 @@
         }
     },
     "allowScripts": {
-        "electron@32.3.3": true,
+        "electron@45.5.0": true,
         "electron-winstaller@5.4.0": true,
         "esbuild@0.28.2": true,
         "esbuild@0.21.5": true,

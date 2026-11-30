@@ -9,6 +9,7 @@ import { cancelActiveModelOperation } from './modelHandlers';
 import { cancelAllVideoProcessing } from './videoHandlers';
 import { stopAllAlignments } from './alignHandlers';
 import { shutdownDiscordRichPresence } from './discordRichPresence';
+import { handleVideoRequest, VIDEO_SCHEME } from './videoProtocol';
 
 // ============================================================================
 // INITIALIZATION
@@ -24,6 +25,12 @@ if (app.isPackaged && process.platform === 'win32') {
   logger.info(`Using portable userData path: ${portableUserDataPath}`);
 }
 
+// The completed-video player's scheme. `stream` lets <video> seek through
+// range requests; it must be declared before the app is ready.
+protocol.registerSchemesAsPrivileged([
+  { scheme: VIDEO_SCHEME, privileges: { stream: true, supportFetchAPI: true } },
+]);
+
 // Load config
 configManager.load().then(() => {
   logger.setMainWindow(windowManager.getWindow());
@@ -37,23 +44,7 @@ configManager.load().then(() => {
 app.whenReady().then(() => {
   logger.info('App ready, registering protocols');
   
-  // Register custom video protocol
-  protocol.registerFileProtocol('video', (request, callback) => {
-    let url = request.url.replace('video://', '');
-    // Strip query parameters (used for cache busting)
-    const queryIndex = url.indexOf('?');
-    if (queryIndex !== -1) {
-      url = url.substring(0, queryIndex);
-    }
-    let decodedPath = url;
-    try {
-      decodedPath = decodeURIComponent(url);
-    } catch {
-      // A stray `%` from an older renderer; the raw text is the best guess.
-    }
-    logger.debug(`Video protocol request: ${decodedPath}`);
-    callback({ path: decodedPath });
-  });
+  protocol.handle(VIDEO_SCHEME, handleVideoRequest);
 
   // Create the main window
   const mainWindow = windowManager.createWindow();
