@@ -2,6 +2,8 @@ import * as path from 'path';
 import { spawnSync } from 'child_process';
 import { app } from 'electron';
 import { VAPOURSYNTH_VERSION } from './vapoursynthCore';
+import { createPaths, type Paths } from './platform/paths';
+import { hostPlatform } from './platform/types';
 
 // The core VapourSynth pin lives in vapoursynthCore.ts, which imports nothing,
 // so error formatting can name it without pulling in Electron.
@@ -56,12 +58,9 @@ export const PYPI_EXTRA_INDEX_ARGS = [
 // the error classifier reads from.
 export const PIP_NETWORK_ARGS = ['--retries', '5', '--timeout', '30', '--progress-bar', 'off'];
 
-// Platform helpers — keep every platform-specific filename/layout decision in
-// this file so a Linux build only needs changes here (plus a venv bootstrap in
-// dependencyManager instead of the Windows embedded-Python download).
+// The host's platform. New code should take a Platform parameter instead
+// (electron/platform/), so both platforms' behaviour can be tested anywhere.
 export const IS_WINDOWS = process.platform === 'win32';
-const EXE = IS_WINDOWS ? '.exe' : '';
-const DLL = IS_WINDOWS ? '.dll' : '.so';
 
 // Embedded Python version installed by the Windows bootstrap. This is also the
 // first supported Linux ABI; the actual Linux site-packages path is queried
@@ -69,19 +68,23 @@ const DLL = IS_WINDOWS ? '.dll' : '.so';
 export const PYTHON_VERSION = '3.13.0';
 const PYTHON_XY = PYTHON_VERSION.split('.').slice(0, 2).join('.');
 
-// Windows keeps its portable data folder beside the executable. AppImages are
-// mounted read-only, so packaged Linux builds must use Electron's writable
-// per-user data directory instead. VAPOURKIT_DATA_DIR replaces all of that;
-// --self-test sets it so a verification run never touches a real install.
-export const APP_DATA_PATH = process.env.VAPOURKIT_DATA_DIR
-  ? path.resolve(process.env.VAPOURKIT_DATA_DIR)
-  : app.isPackaged
-  ? IS_WINDOWS
+/**
+ * The data folder. Windows keeps its portable data folder beside the
+ * executable. AppImages are mounted read-only, so packaged Linux builds use
+ * Electron's writable per-user data directory instead. VAPOURKIT_DATA_DIR
+ * replaces all of that; --self-test sets it so a verification run never
+ * touches a real install.
+ *
+ * Read on first use of PATHS, not at import, so a module can import this file
+ * for its other constants without Electron being ready (or present).
+ */
+function resolveDataDir(): string {
+  if (process.env.VAPOURKIT_DATA_DIR) return path.resolve(process.env.VAPOURKIT_DATA_DIR);
+  if (!app.isPackaged) return path.join(app.getAppPath(), 'data');
+  return IS_WINDOWS
     ? path.join(path.dirname(app.getPath('exe')), 'data')
-    : path.join(app.getPath('userData'), 'data')
-  : path.join(app.getAppPath(), 'data');
-
-const VS_PATH = path.join(APP_DATA_PATH, 'vapoursynth-portable');
+    : path.join(app.getPath('userData'), 'data');
+}
 
 /**
  * A Linux venv follows the host interpreter's Python X.Y, which may differ
@@ -93,7 +96,7 @@ const linuxSitePackageCache = new Map<string, string>();
 export function clearLinuxSitePackagesCache(): void {
   linuxSitePackageCache.clear();
 }
-export function resolveLinuxSitePackages(vsPath: string = VS_PATH): string {
+export function resolveLinuxSitePackages(vsPath: string = PATHS.VS): string {
   const cached = linuxSitePackageCache.get(vsPath);
   if (cached) return cached;
   const pythonPath = path.join(vsPath, 'bin', 'python3');
@@ -113,75 +116,26 @@ export function resolveLinuxSitePackages(vsPath: string = VS_PATH): string {
   return path.join(libDir, `python${PYTHON_XY}`, 'site-packages');
 }
 
-// Centralized path constants
-//
-// The VapourSynth runtime is installed from PyPI into the Python environment's
-// site-packages: vspipe and the core libraries live in site-packages/vapoursynth,
-// and plugins autoload from site-packages/vapoursynth/plugins (pip plugin wheels
-// install into per-plugin subfolders there; bundled extra DLLs go in its root).
-export const PATHS = {
-  APP_DATA: APP_DATA_PATH,
-  VS: VS_PATH,
-  get SITE_PACKAGES() {
-    return IS_WINDOWS
-      ? path.join(VS_PATH, 'Lib', 'site-packages')
-      : resolveLinuxSitePackages();
-  },
-  get PLUGINS() { return path.join(this.SITE_PACKAGES, 'vapoursynth', 'plugins'); },
-  AVS_PLUGINS: path.join(APP_DATA_PATH, 'avs-plugins'),
-  SCRIPTS: path.join(VS_PATH, 'vs-scripts'),
-  MODELS: path.join(APP_DATA_PATH, 'models'),
-  // vsmlrt.py model zoo (RIFE/DPIR for the bundled filter templates). App-owned
-  // so pip reinstalls can't remove it; generated scripts point
-  // vsmlrt.models_path here (the pip vs-mlrt wheels ship no models folder).
-  VSMLRT_MODELS: path.join(APP_DATA_PATH, 'vsmlrt-models'),
-  CONFIG: path.join(APP_DATA_PATH, 'config'),
-  VIDEO_COMPARE: path.join(APP_DATA_PATH, 'video-compare'),
-  FILTER_TEMPLATES: path.join(APP_DATA_PATH, 'config', 'filter-templates'),
-  PIP_CACHE: path.join(APP_DATA_PATH, 'pip-cache'),
-  // trtexec shim written by trtexecShim.ts. vsmlrt.py builds TensorRT engines
-  // at runtime by spawning trtexec, which the TensorRT pip wheels don't ship;
-  // generated scripts point vsmlrt.trtexec_path here and the shim forwards the
-  // trtexec-style arguments to the app's own Python API engine builder.
-  TRTEXEC_SHIM: path.join(APP_DATA_PATH, IS_WINDOWS ? 'trtexec.cmd' : 'trtexec'),
+let productionPaths: Paths | null = null;
+function production(): Paths {
+  productionPaths ??= createPaths(hostPlatform(), resolveDataDir(), {
+    linuxSitePackages: vsPath => resolveLinuxSitePackages(vsPath),
+    fallbackPythonXY: PYTHON_XY,
+  });
+  return productionPaths;
+}
 
-  // Executables
-  get VSPIPE() { return path.join(this.SITE_PACKAGES, 'vapoursynth', `vspipe${EXE}`); },
-  get PYTHON() {
-    return IS_WINDOWS ? path.join(this.VS, 'python.exe') : path.join(this.VS, 'bin', 'python3');
+/**
+ * This install's paths: createPaths (electron/platform/paths.ts) for the host
+ * and the data folder, built on first use. To get another platform's paths,
+ * or paths under another folder, call createPaths directly.
+ */
+export const PATHS: Paths = new Proxy({} as Paths, {
+  get: (_target, key) => Reflect.get(production(), key),
+  has: (_target, key) => key in production(),
+  ownKeys: () => Reflect.ownKeys(production()),
+  getOwnPropertyDescriptor: (_target, key) => {
+    const descriptor = Reflect.getOwnPropertyDescriptor(production(), key);
+    return descriptor ? { ...descriptor, configurable: true } : undefined;
   },
-  // Video Compare only ships an official Windows binary. Linux uses a
-  // distribution-installed `video-compare` command when the user has it.
-  get VIDEO_COMPARE_EXE() { return IS_WINDOWS ? path.join(this.VIDEO_COMPARE, `video-compare${EXE}`) : 'video-compare'; },
-  // pip console-script launcher (entry point `vsview = vsview.cli:main`)
-  get VSVIEW_EXE() {
-    return IS_WINDOWS ? path.join(this.VS, 'Scripts', 'vsview.exe') : path.join(this.VS, 'bin', 'vsview');
-  },
-
-  // Key pip-installed plugin/package locations used for install health checks.
-  // The plain "ort" folder is removed post-install when the CUDA build is
-  // present (see applyPluginCompatibilityFixes), so ORT checks must accept both.
-  get BESTSOURCE_DLL() { return path.join(this.PLUGINS, `libbestsource${DLL}`); },
-  get ORT_PLUGIN_DLL() { return path.join(this.PLUGINS, 'ort', IS_WINDOWS ? 'vsort.dll' : 'libvsort.so'); },
-  get ORT_CUDA_PLUGIN_DLL() { return path.join(this.PLUGINS, 'ort-cuda', IS_WINDOWS ? 'vsort.dll' : 'libvsort.so'); },
-  get NCNN_PLUGIN_DLL() { return path.join(this.PLUGINS, IS_WINDOWS ? 'vsncnn.dll' : 'libvsncnn.so'); },
-  get TRT_PLUGIN_DLL() { return path.join(this.PLUGINS, 'trt', IS_WINDOWS ? 'vstrt.dll' : 'libvstrt.so'); },
-  // Windows: app-installed from the GitHub release into plugins\migx, beside the
-  // vsmlrt-hip runtime folder vsmigx.dll preloads from. Linux: the pip wheel
-  // drops libvsmigx.so straight into the plugins root.
-  get MIGX_PLUGIN_DIR() { return path.join(this.PLUGINS, 'migx'); },
-  get MIGX_PLUGIN_DLL() {
-    return IS_WINDOWS ? path.join(this.MIGX_PLUGIN_DIR, 'vsmigx.dll') : path.join(this.PLUGINS, 'libvsmigx.so');
-  },
-  // Windows-only, so always the embedded runtime's Lib\site-packages layout,
-  // whichever host builds the script (the golden tests build it on Linux).
-  get MIGX_DRIVER_WIN() {
-    return path.join(VS_PATH, 'Lib', 'site-packages', 'vapoursynth', 'plugins', 'migx', 'vsmlrt-hip', 'migraphx-driver.exe');
-  },
-  get TENSORRT_PACKAGE() { return path.join(this.SITE_PACKAGES, 'tensorrt'); },
-
-  // FFmpeg
-  FFMPEG_DIR: path.join(APP_DATA_PATH, 'ffmpeg'),
-  get FFMPEG() { return path.join(this.FFMPEG_DIR, 'bin', `ffmpeg${EXE}`); },
-  get FFPROBE() { return path.join(this.FFMPEG_DIR, 'bin', `ffprobe${EXE}`); }
-} as const;
+});
