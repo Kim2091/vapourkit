@@ -84,12 +84,16 @@ export function setDownloadTestHooks(hooks: { fetchImpl?: FetchLike | null; retr
  * the system proxy settings; Node's fetch ignores them, so on a machine that
  * can only reach the internet through a proxy it simply fails. Electron is
  * resolved here rather than imported so this module still loads under vitest
- * and plain Node, where require('electron') either throws or returns the path
- * to the binary. net.fetch is only usable once the app is ready.
+ * and plain Node. net.fetch is only usable once the app is ready.
  */
 function resolveTransport(): { fetch: FetchLike; name: string } {
   if (fetchOverride) {
     return { fetch: fetchOverride, name: 'test transport' };
+  }
+  // Outside Electron, require('electron') is not just useless: since Electron
+  // 45 it downloads the Electron binary on the spot when it is missing.
+  if (!process.versions.electron) {
+    return { fetch: (url, init) => fetch(url, init), name: 'Node fetch' };
   }
   try {
     // eslint-disable-next-line @typescript-eslint/no-var-requires

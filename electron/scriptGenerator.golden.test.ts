@@ -125,7 +125,8 @@ function normalize(script: string): string {
   // inside a Python string literal. The test root lives under the temp dir,
   // so it is replaced first.
   const spellings = (root: string) => [...new Set([root, root.replace(/\\/g, '/'), JSON.stringify(root).slice(1, -1)])];
-  let out = script;
+  // The template is read from the checkout, which is CRLF on a Windows runner.
+  let out = script.replace(/\r\n/g, '\n');
   for (const [root, placeholder] of [[testRoot, '<ROOT>'], [os.tmpdir(), '<TMP>']] as const) {
     for (const spelling of spellings(root)) out = out.split(spelling).join(placeholder);
   }

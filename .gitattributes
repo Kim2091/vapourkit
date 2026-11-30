@@ -1,0 +1,3 @@
+# Golden scripts are compared byte for byte; a CRLF checkout on Windows
+# would make every one of them differ.
+electron/__golden__/** text eol=lf

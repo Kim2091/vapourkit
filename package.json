@@ -183,7 +183,6 @@
         }
     },
     "allowScripts": {
-        "electron@45.5.0": true,
         "electron-winstaller@5.4.0": true,
         "esbuild@0.28.2": true,
         "esbuild@0.21.5": true,

@@ -22,7 +22,8 @@ export function pipCudaLibraryDirs(
   listDir: (dir: string) => string[] = dir => fs.readdirSync(dir),
   exists: (dir: string) => boolean = fs.existsSync,
 ): string[] {
-  const root = path.join(sitePackages, 'nvidia');
+  // Linux only (LD_LIBRARY_PATH), so POSIX paths whatever the host.
+  const root = path.posix.join(sitePackages, 'nvidia');
   let entries: string[];
   try {
     entries = listDir(root);
@@ -30,7 +31,7 @@ export function pipCudaLibraryDirs(
     return [];
   }
   return entries
-    .map(entry => path.join(root, entry, 'lib'))
+    .map(entry => path.posix.join(root, entry, 'lib'))
     .filter(dir => exists(dir))
     .sort();
 }
