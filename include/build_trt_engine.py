@@ -659,6 +659,91 @@ def precision_converter_type(onnx_utils, autocast_utils, PrecisionConverter):
     return PrecisionConverter
 
 
+CRITICAL_PASS_OPS = {
+    'Add', 'Sub', 'Mul', 'Div', 'Neg', 'Abs', 'Clip', 'Min', 'Max', 'Resize', 'Upsample',
+    'Slice', 'Gather', 'Split', 'Concat', 'Reshape', 'Transpose', 'Squeeze', 'Unsqueeze',
+    'Identity', 'Expand', 'DepthToSpace', 'SpaceToDepth', 'Cast',
+}
+ROUNDING_OPS = {'Floor', 'Ceil', 'Round'}
+WEIGHT_OPS = {'Sub', 'Mul', 'Add'}
+CRITICAL_MAX_HOPS = 12
+
+
+def precision_critical_nodes(model):
+    """Find BF16 precision-critical output-tail and warp-coordinate nodes."""
+    import onnx as _onnx
+
+    inferred = _onnx.shape_inference.infer_shapes(deepcopy(model), strict_mode=False)
+    float_types = {
+        _onnx.TensorProto.FLOAT,
+        _onnx.TensorProto.FLOAT16,
+        _onnx.TensorProto.BFLOAT16,
+    }
+    tensor_types = {}
+    for collection in (inferred.graph.input, inferred.graph.output, inferred.graph.value_info):
+        for vi in collection:
+            if vi.name and vi.type.HasField('tensor_type'):
+                tensor_types[vi.name] = vi.type.tensor_type.elem_type
+
+    def is_float(node):
+        return any(tensor_types.get(out) in float_types for out in node.output if out)
+
+    graph = model.graph
+    producer = {}
+    consumers = {}
+    for node in graph.node:
+        for out in node.output:
+            if out:
+                producer[out] = node
+        for inp in node.input:
+            if inp:
+                consumers.setdefault(inp, []).append(node)
+
+    def back(seeds):
+        stack = [(seed, 0) for seed in seeds if seed]
+        visited = set()
+        found = set()
+        while stack:
+            tensor_name, hops = stack.pop()
+            prod = producer.get(tensor_name)
+            if prod is None or hops > CRITICAL_MAX_HOPS or prod.op_type not in CRITICAL_PASS_OPS:
+                continue
+            key = prod.name or id(prod)
+            if key in visited:
+                continue
+            visited.add(key)
+            if is_float(prod) and prod.name:
+                found.add(prod.name)
+            for inp in prod.input:
+                if inp:
+                    stack.append((inp, hops + 1))
+        return found
+
+    tail = back([out.name for out in graph.output if out.name])
+    coord = set()
+    for node in graph.node:
+        if node.op_type not in ROUNDING_OPS:
+            continue
+        if node.name:
+            coord.add(node.name)
+        coord.update(back(node.input))
+        if node.output and node.output[0]:
+            hop1 = [
+                c for c in consumers.get(node.output[0], ())
+                if c.op_type in WEIGHT_OPS and is_float(c)
+            ]
+            hop2 = [
+                c2
+                for c in hop1
+                for out in c.output
+                if out
+                for c2 in consumers.get(out, ())
+                if c2.op_type in WEIGHT_OPS and is_float(c2)
+            ]
+            coord.update(c.name for c in hop1 + hop2 if c.name)
+    return tail, coord
+
+
 def prepare_precision_context(source_model, precision, pretyped_source):
     """Prepare a reusable ModelOpt base once, rather than once per retry."""
     try:
