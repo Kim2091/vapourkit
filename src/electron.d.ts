@@ -145,24 +145,6 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
     from?: number;
   }>;
   previewStop: (stream: number) => Promise<{ success: boolean; error?: string; n?: number | null }>;
-  getOutputResolution: (
-    videoPath: string,
-    modelPath: string | null,
-    defaultBackend?: BackendId,
-    upscalingEnabled?: boolean,
-    filters?: Filter[],
-    upscalePosition?: number,
-    numStreams?: number,
-    sourceFps?: number
-  ) => Promise<{ 
-    resolution: string | null; 
-    fps: number | null;
-    pixelFormat?: string | null;
-    codec?: string;
-    scanType?: string;
-    error?: string;
-  }>;
-  cancelValidation: () => Promise<{ success: boolean; cancelled?: boolean }>;
   getFilePathFromFile: (file: File) => string;
   
   // Model operations
@@ -181,23 +163,8 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
   validateOnnxModel: (onnxPath: string) => Promise<ValidateOnnxModelResult>;
   
   // Upscaling operations
-  startUpscale: (
-    videoPath: string,
-    modelPath: string | null,
-    outputPath: string,
-    defaultBackend?: BackendId,
-    upscalingEnabled?: boolean,
-    filters?: Filter[],
-    upscalePosition?: number,
-    numStreams?: number,
-    segment?: SegmentSelection,
-    benchmarkMode?: boolean
-  ) => Promise<UpscaleResult>;
-  cancelUpscale: () => Promise<{ success: boolean }>;
-  killUpscale: () => Promise<{ success: boolean }>;
   onUpscaleProgress: (callback: (progress: UpscaleProgress) => void) => () => void;
   onEngineBuildProgress: (callback: (status: EngineBuildStatus) => void) => () => void;
-  compareVideos: (inputPath: string, outputPath: string) => Promise<{ success: boolean; error?: string }>;
   launchVsePreviewer: (
     videoPath: string,
     modelPath: string | null,

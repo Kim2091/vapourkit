@@ -6,15 +6,14 @@
 
 import { nvencPreflight } from './nvencPreflight';
 import { nvencEncoderOf } from './encodingSupport';
-import { ipcMain, BrowserWindow, dialog } from 'electron';
+import { BrowserWindow, dialog } from 'electron';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
 import { PATHS } from './constants';
 import { configManager } from './configManager';
 import { withLogSeparator } from './utils';
 import { probeVideo } from './videoUtils';
-import { handleValidated } from './ipcValidation';
-import { z } from 'zod';
+import { handleContract } from './ipc/handle';
 import { VapourSynthScriptGenerator } from './scriptGenerator';
 import { resolveProvider } from './providers/registry';
 import { UpscaleExecutor } from './upscaleExecutor';
@@ -37,17 +36,9 @@ export function registerUpscaleHandlers(
   dependencyManager: DependencyManager,
   evaluateScript: ScriptEvaluator,
 ) {
-  ipcMain.handle('get-output-resolution', async (
-    event,
-    videoPath: string,
-    modelPath: string | null,
-    defaultBackend?: string,
-    upscalingEnabled?: boolean,
-    filters?: any[],
-    upscalePosition?: number,
-    numStreams?: number,
-    sourceFps?: number
-  ) => {
+  // Filters are the renderer's objects; the script renderer reads them.
+  handleContract('getOutputResolution', async ([videoPath, _modelPath, defaultBackend, _upscalingEnabled, stepObjects, _upscalePosition, numStreams, sourceFps]) => {
+    const filters = stepObjects as any[] | undefined;
     logger.info(`Getting output info for: ${videoPath} (validation mode - first 5 seconds)`);
     try {
       // Validation always evaluates only the first seconds, without a segment.
@@ -104,25 +95,14 @@ export function registerUpscaleHandlers(
   });
 
   // Cancel validation handler
-  ipcMain.handle('cancel-validation', async () => {
+  handleContract('cancelValidation', async () => {
     logger.info('Cancelling workflow validation');
     infoJob.stop();
     return { success: true, cancelled: true };
   });
 
-  ipcMain.handle('start-upscale', async (
-    event,
-    videoPath: string,
-    modelPath: string | null,
-    outputPath: string,
-    defaultBackend?: string,
-    upscalingEnabled?: boolean,
-    filters?: any[],
-    upscalePosition?: number,
-    numStreams?: number,
-    segment?: { enabled: boolean; startFrame: number; endFrame: number },
-    benchmarkMode?: boolean
-  ) => {
+  handleContract('startUpscale', async ([videoPath, modelPath, outputPath, defaultBackend, upscalingEnabled, stepObjects, _upscalePosition, numStreams, segment, benchmarkMode]) => {
+    const filters = stepObjects as any[] | undefined;
     return await withLogSeparator(async () => {
       const isUpscaling = upscalingEnabled !== false; // Default to true for backward compatibility
       
@@ -285,7 +265,7 @@ export function registerUpscaleHandlers(
     });
   });
 
-  ipcMain.handle('cancel-upscale', async () => {
+  handleContract('cancelUpscale', async () => {
     logger.upscale('Canceling upscale process');
     if (upscaleJob.stop({ mode: 'cancel', note: 'Processing canceled by user' })) {
       logger.upscale('Upscale canceled');
@@ -293,7 +273,7 @@ export function registerUpscaleHandlers(
     return { success: true };
   });
 
-  ipcMain.handle('kill-upscale', async () => {
+  handleContract('killUpscale', async () => {
     logger.upscale('Force killing upscale process');
     if (upscaleJob.stop({ mode: 'kill', note: 'Processing force killed' })) {
       logger.upscale('Upscale force killed');
@@ -303,7 +283,7 @@ export function registerUpscaleHandlers(
     return { success: true };
   });
 
-  handleValidated('compare-videos', z.tuple([z.string().min(1), z.string().min(1)]), async ([inputPath, outputPath]) => {
+  handleContract('compareVideos', async ([inputPath, outputPath]) => {
     logger.info(`Launching video comparison tool`);
     logger.info(`Input: ${inputPath}`);
     logger.info(`Output: ${outputPath}`);

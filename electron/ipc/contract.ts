@@ -113,6 +113,29 @@ export interface SourceVideoInfo {
   tracks?: ContainerTrack[];
 }
 
+/**
+ * An object the renderer defines and main only reads from (a filter step).
+ * Its input type is plain `object`, so the renderer's interfaces pass as they
+ * are without being restated here.
+ */
+const rendererObject = z.custom<object>(
+  value => typeof value === 'object' && value !== null && !Array.isArray(value),
+  'expected an object',
+);
+
+/** The workflow a run, validation or preview renders. */
+const workflowArgs = {
+  videoPath: z.string().min(1),
+  modelPath: z.string().nullable(),
+  /** Resolved by resolveBackendId, which falls back for unknown names. */
+  defaultBackend: z.string().optional(),
+  upscalingEnabled: z.boolean().optional(),
+  filters: z.array(rendererObject).optional(),
+  upscalePosition: z.number().optional(),
+  numStreams: z.number().optional(),
+  segment: z.object({ enabled: z.boolean(), startFrame: z.number(), endFrame: z.number() }).optional(),
+} as const;
+
 /** A workflow to export: main reads its filters and encoding settings. */
 const workflowToExport = z.looseObject({ filters: z.array(record) });
 
@@ -207,6 +230,28 @@ export const ipcContract = {
   // Reading a source video (videoInfoHandlers.ts); indexing progress arrives
   // as 'video-index-progress' events.
   getVideoInfo: def('get-video-info', z.tuple([z.string().min(1)]))<SourceVideoInfo>(),
+
+  // Validating and running a workflow (upscaleHandlers.ts); progress arrives
+  // as 'upscale-progress' and 'video-index-progress' events.
+  getOutputResolution: def('get-output-resolution', z.tuple([
+    workflowArgs.videoPath, workflowArgs.modelPath, workflowArgs.defaultBackend, workflowArgs.upscalingEnabled,
+    workflowArgs.filters, workflowArgs.upscalePosition, workflowArgs.numStreams, z.number().optional(),
+  ]))<{
+    resolution: string | null;
+    fps: number | null;
+    pixelFormat?: string | null;
+    codec?: string;
+    scanType?: string;
+    error?: string;
+  }>(),
+  cancelValidation: def('cancel-validation', none)<{ success: boolean; cancelled?: boolean }>(),
+  startUpscale: def('start-upscale', z.tuple([
+    workflowArgs.videoPath, workflowArgs.modelPath, z.string(), workflowArgs.defaultBackend, workflowArgs.upscalingEnabled,
+    workflowArgs.filters, workflowArgs.upscalePosition, workflowArgs.numStreams, workflowArgs.segment, z.boolean().optional(),
+  ]))<{ success: boolean; outputPath?: string; error?: string }>(),
+  cancelUpscale: def('cancel-upscale', none)<{ success: boolean }>(),
+  killUpscale: def('kill-upscale', none)<{ success: boolean }>(),
+  compareVideos: def('compare-videos', z.tuple([z.string().min(1), z.string().min(1)]))<{ success: boolean; error?: string }>(),
 
   // The model catalog (modelCatalogHandlers.ts)
   listCatalogModels: def('model-catalog-list', none)<ComponentSnapshot>(),

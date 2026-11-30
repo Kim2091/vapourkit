@@ -47,9 +47,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   getVideoThumbnail: (filePath: string) => ipcRenderer.invoke('get-video-thumbnail', filePath),
   getVideoFrameAt: (filePath: string, frameNumber: number, fps: number) => ipcRenderer.invoke('get-video-frame-at', filePath, frameNumber, fps),
-  getOutputResolution: (videoPath: string, modelPath: string | null, defaultBackend?: string, upscalingEnabled?: boolean, filters?: any, upscalePosition?: number, numStreams?: number, sourceFps?: number) =>
-    ipcRenderer.invoke('get-output-resolution', videoPath, modelPath, defaultBackend, upscalingEnabled, filters, upscalePosition, numStreams, sourceFps),
-  cancelValidation: () => ipcRenderer.invoke('cancel-validation'),
 
   // In-app chain preview — a warm VapourSynth session, one step at a time
   previewOpen: (
@@ -100,10 +97,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updateModelCategory: (modelId: string, category: string | string[] | undefined) => ipcRenderer.invoke('update-model-category', modelId, category),
   
   // Upscaling operations
-  startUpscale: (videoPath: string, modelPath: string, outputPath: string, defaultBackend?: string, upscalingEnabled?: boolean, filters?: any, upscalePosition?: number, numStreams?: number, segment?: any, benchmarkMode?: boolean) =>
-    ipcRenderer.invoke('start-upscale', videoPath, modelPath, outputPath, defaultBackend, upscalingEnabled, filters, upscalePosition, numStreams, segment, benchmarkMode),
-  cancelUpscale: () => ipcRenderer.invoke('cancel-upscale'),
-  killUpscale: () => ipcRenderer.invoke('kill-upscale'),
   onUpscaleProgress: (callback: (progress: any) => void) => {
     const listener = (event: any, progress: any) => callback(progress);
     ipcRenderer.on('upscale-progress', listener);
@@ -115,7 +108,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('engine-build-progress', listener);
     return () => ipcRenderer.removeListener('engine-build-progress', listener);
   },
-  compareVideos: (inputPath: string, outputPath: string) => ipcRenderer.invoke('compare-videos', inputPath, outputPath),
   launchVsePreviewer: (
     videoPath: string,
     modelPath: string | null,

@@ -2,6 +2,5 @@
   "configHandlers.ts": 37,
   "dependencyHandlers.ts": 12,
   "modelHandlers.ts": 13,
-  "previewHandlers.ts": 11,
-  "upscaleHandlers.ts": 6
+  "previewHandlers.ts": 11
 }
