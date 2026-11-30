@@ -57,7 +57,7 @@ from vk_runtime import vk_backend, vk_device_id, vk_migx_model, vk_paired_by_tim
 vk_runtime.configure(VK_BACKEND, {"tensorrt": "TRT", "directml": "ORT_DML", "ncnn": "NCNN_VK", "migraphx": "MIGX"}, VK_BUILD_ENV,
                      models_path="<ROOT>/data/vsmlrt-models",
                      trtexec_path="<ROOT>/data/trtexec",
-                     migraphx_driver_path="<ROOT>/data/vapoursynth-portable/lib/python3.13/site-packages/vapoursynth/plugins/migx/vsmlrt-hip/migraphx-driver.exe",
+                     migraphx_driver_path="<ROOT>/data/vapoursynth-portable/Lib/site-packages/vapoursynth/plugins/migx/vsmlrt-hip/migraphx-driver.exe",
                      gpu=None)
 
 

@@ -173,7 +173,11 @@ export const PATHS = {
   get MIGX_PLUGIN_DLL() {
     return IS_WINDOWS ? path.join(this.MIGX_PLUGIN_DIR, 'vsmigx.dll') : path.join(this.PLUGINS, 'libvsmigx.so');
   },
-  get MIGX_DRIVER_WIN() { return path.join(this.MIGX_PLUGIN_DIR, 'vsmlrt-hip', 'migraphx-driver.exe'); },
+  // Windows-only, so always the embedded runtime's Lib\site-packages layout,
+  // whichever host builds the script (the golden tests build it on Linux).
+  get MIGX_DRIVER_WIN() {
+    return path.join(VS_PATH, 'Lib', 'site-packages', 'vapoursynth', 'plugins', 'migx', 'vsmlrt-hip', 'migraphx-driver.exe');
+  },
   get TENSORRT_PACKAGE() { return path.join(this.SITE_PACKAGES, 'tensorrt'); },
 
   // FFmpeg
