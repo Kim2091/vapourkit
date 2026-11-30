@@ -408,9 +408,11 @@ export class VapourSynthScriptGenerator {
       // Calculate frames for 5 seconds based on source FPS (default to 30 if unknown)
       const fps = config.sourceFps || 30;
       const validationFrames = Math.ceil(fps * 5);
+      // Clamped to the clip: a source shorter than the window would make Trim
+      // fail ("last frame beyond clip end") and the workflow look broken.
       filterCode += '# Validation Mode - Only process first 5 seconds\n';
-      filterCode += `clip = core.std.Trim(clip, first=0, last=${validationFrames - 1})\n`;
-      filterCode += `original_clip = core.std.Trim(original_clip, first=0, last=${validationFrames - 1})\n\n`;
+      filterCode += `clip = core.std.Trim(clip, first=0, last=min(${validationFrames - 1}, clip.num_frames - 1))\n`;
+      filterCode += `original_clip = core.std.Trim(original_clip, first=0, last=min(${validationFrames - 1}, original_clip.num_frames - 1))\n\n`;
     }
     // Add segment trimming if enabled (and not in validation mode)
     else if (config.segment?.enabled) {

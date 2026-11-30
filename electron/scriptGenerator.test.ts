@@ -844,6 +844,15 @@ describe('startup evaluation cost', () => {
     expect(script).not.toContain('for _vk_probe');
     await fs.remove(scriptPath);
   });
+
+  it('never trims the validation window past the end of a short source', async () => {
+    const generator = new VapourSynthScriptGenerator('win32');
+    const scriptPath = await generator.generateScript({ inputVideo: 'C:/input.mkv', filters: [], validationMode: true, sourceFps: 24 });
+    const script = await fs.readFile(scriptPath, 'utf8');
+    await fs.remove(scriptPath);
+    expect(script).toContain('clip = core.std.Trim(clip, first=0, last=min(119, clip.num_frames - 1))');
+    expect(script).toContain('original_clip = core.std.Trim(original_clip, first=0, last=min(119, original_clip.num_frames - 1))');
+  });
 });
 
 it('preserves a user-kept script template during generation', async () => {
