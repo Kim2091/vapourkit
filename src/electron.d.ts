@@ -10,13 +10,21 @@ import type {
 } from '../electron/encodingSettings';
 import type { ContainerTrack, ExternalTrackProbed } from '../electron/mediaTracks';
 import type { ContractApi, ImportModelParams, InitializeModelParams, ModelBuildResult, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
-import type { InstallResult, ModelFile, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from '../electron/ipc/types';
+import type { ColorimetrySettings, GpuInfo, GpuListResult, InstallResult, ModelFile, RocmMode, RocmSetting, RocmSettingResult, RocmStatus, VsMlrtVersionInfo, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from '../electron/ipc/types';
 
 export type ImportModelResult = ModelBuildResult;
 export type InitializeModelResult = ModelBuildResult;
 
 export type {
   AudioTrackRule,
+  ColorimetrySettings,
+  GpuInfo,
+  GpuListResult,
+  RocmMode,
+  RocmSetting,
+  RocmSettingResult,
+  RocmStatus,
+  VsMlrtVersionInfo,
   ImportModelParams,
   InitializeModelParams,
   ModelFile,
@@ -40,55 +48,10 @@ export type {
   TrackAudioCodec,
 };
 
-export type RocmMode = 'auto' | 'environment' | 'custom';
-
-export interface RocmSetting {
-  mode: RocmMode;
-  customRoot?: string;
-}
-
-export interface RocmStatus {
-  supported: boolean;
-  root: string | null;
-  migraphxVersion: string | null;
-  hasMigraphxLibrary: boolean;
-  hasMigraphxDriver: boolean;
-  summary: string;
-}
-
-/** One physical GPU and its number in each backend's API (electron/gpuSelection.ts). */
-export interface GpuInfo {
-  name: string;
-  vendorId: number;
-  deviceId: number;
-  type: string | null;
-  luid: string | null;
-  pci: string | null;
-  vramMB: number | null;
-  dxgi: number | null;
-  vulkan: number | null;
-  cuda: number | null;
-  cudaUuid: string | null;
-  hip: number | null;
-}
-
-export interface GpuListResult {
-  gpus: GpuInfo[];
-  /** Index into gpus of the chosen GPU; null for the default or when it is missing. */
-  selected: number | null;
-  /** The stored choice, which names a missing GPU when selected is null. */
-  choice: { name: string } | null;
-  error: string | null;
-}
-
-export interface RocmSettingResult {
-  setting: RocmSetting;
-  status: RocmStatus;
-}
-
 /**
- * window.electronAPI. Methods declared in electron/ipc/contract.ts come from
- * ContractApi; the rest are still written out here and in preload.ts.
+ * window.electronAPI. Every call into main is declared in
+ * electron/ipc/contract.ts and comes from ContractApi; what is written out
+ * here is event subscriptions, the platform, and the file-path helper.
  */
 export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
   // Contract methods whose payloads the renderer types (RendererTypedMethod):
@@ -103,118 +66,36 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
   importTemplateFile: (filePath: string) => Promise<{ success: boolean; template?: FilterTemplate; error?: string; warnings?: string[] }>;
   exportWorkflow: (workflow: WorkflowData, filePath: string) => Promise<{ success: boolean; error?: string }>;
   importWorkflow: (filePath: string) => Promise<{ success: boolean; workflow?: WorkflowData; error?: string }>;
+  getFilterConfigurations: () => Promise<Filter[]>;
 
-  getPipelineSettings: () => Promise<import('../electron/pipelineSettings').PipelineSettings>;
-  setPipelineSettings: (settings: import('../electron/pipelineSettings').PipelineSettings) => Promise<void>;
   // Dependency management
   platform: NodeJS.Platform;
   onSetupProgress: (callback: (progress: SetupProgress) => void) => () => void;
-  
+
   // Video operations
-  /** One video file, for a step that matches against footage outside the chain. */
   onAlignProgress: (callback: (progress: { id: string; progress: number; message: string }) => void) => () => void;
   onVideoIndexProgress: (callback: (progress: { percentage: number; complete: boolean }) => void) => () => void;
 
   getFilePathFromFile: (file: File) => string;
-  
+
   // Model operations
   onModelInitProgress: (callback: (progress: ModelInitProgress) => void) => () => void;
   onModelImportProgress: (callback: (progress: ModelImportProgress) => void) => () => void;
-  
+
   // Upscaling operations
   onUpscaleProgress: (callback: (progress: UpscaleProgress) => void) => () => void;
   onEngineBuildProgress: (callback: (status: EngineBuildStatus) => void) => () => void;
-  
-  // Shell operations
-  
-  // App information
-  getVersion: () => Promise<{ version: string }>;
-  
-  // Log file reading (efficient polling-based console)
-  readLogTail: (maxLines?: number) => Promise<{ lines: string[]; hasNewContent: boolean; error?: string }>;
-  resetLogCache: () => Promise<{ success: boolean }>;
-  
-  // Folder access
-  
+
   // Console logs
   onDevConsoleLog: (callback: (log: DevConsoleLog) => void) => () => void;
-  
-  // Colorimetry settings
-  getColorimetrySettings: () => Promise<ColorimetrySettings>;
-  setColorimetrySettings: (settings: ColorimetrySettings) => Promise<{ success: boolean }>;
-  
-  // FFmpeg configuration
-  getEncodingSettings: () => Promise<EncodingSettings>;
-  setEncodingSettings: (encoding: EncodingSettings) => Promise<{ success: boolean }>;
-  getDefaultFfmpegArgs: () => Promise<{ args: string }>;
-  
-  // Processing format
-  getProcessingFormat: () => Promise<{ format: string }>;
-  setProcessingFormat: (format: string) => Promise<{ success: boolean }>;
 
-  // Output format
-  getOutputFormat: () => Promise<{ format: string }>;
-  setOutputFormat: (format: string) => Promise<{ success: boolean }>;
-
-  // Video compare configuration
-  getVideoCompareArgs: () => Promise<{ args: string }>;
-  setVideoCompareArgs: (args: string) => Promise<{ success: boolean }>;
-  getDefaultVideoCompareArgs: () => Promise<{ args: string }>;
-
-  // Default output folder
-  getDefaultOutputFolder: () => Promise<{ folder: string | null }>;
-  setDefaultOutputFolder: (folder: string | null) => Promise<{ success: boolean }>;
-
-  // Descriptive naming
-  /** Which ROCm the MIGraphX backend runs against (Linux only), with what it resolves to */
-  getRocmSetting: () => Promise<RocmSettingResult>;
-  setRocmSetting: (setting: RocmSetting) => Promise<RocmSettingResult>;
-  getGpus: () => Promise<GpuListResult>;
-  setGpu: (index: number | null) => Promise<{ success: boolean }>;
-  getDescriptiveNamingEnabled: () => Promise<{ enabled: boolean }>;
-  setDescriptiveNamingEnabled: (enabled: boolean) => Promise<{ success: boolean }>;
-
-  // Encoding settings panel state
-  getEncodingSettingsExpanded: () => Promise<{ expanded: boolean }>;
-  setEncodingSettingsExpanded: (expanded: boolean) => Promise<{ success: boolean }>;
-  getDefaultVideoCompareArgs: () => Promise<{ args: string }>;
-
-  // Panel sizes
-  
-  // Queue UI state
-  getShowQueue: () => Promise<{ show: boolean }>;
-  setShowQueue: (show: boolean) => Promise<{ success: boolean }>;
-  
-  // Filter configurations
-  getFilterConfigurations: () => Promise<Filter[]>;
-  setFilterConfigurations: (filters: Filter[]) => Promise<{ success: boolean }>;
-  
-  // Backend operations
-  reloadBackend: () => Promise<{ success: boolean; error?: string }>;
-  
-  
-  // Model category operations
-
-  // File operations
-  fileExists: (filePath: string) => Promise<boolean>;
-  
   // Plugin dependency operations
-  /**
-   * `partial` (the default) installs what is missing and keeps every filter
-   * and script the user changed; `complete` reinstalls the plugin packages
-   * from scratch and puts every shipped filter and script back to stock.
-   */
   onPluginDependencyProgress: (callback: (progress: PluginDependencyProgress) => void) => () => void;
-  
-  // Update operations (the rest are in the contract, electron/ipc/contract.ts)
+
+  // Update operations
   onUpdateDownloadProgress: (callback: (progress: UpdateDownloadProgress) => void) => () => void;
-  
-  
+
   // vs-mlrt version management
-  checkVsMlrtVersion: () => Promise<VsMlrtVersionInfo>;
-  clearEngineFiles: () => Promise<{ success: boolean; deletedCount: number; error?: string }>;
-  updateVsMlrtVersion: () => Promise<{ success: boolean; version?: string; error?: string }>;
-  updateVsMlrtPlugin: () => Promise<{ success: boolean; version?: string; error?: string }>;
   onVsMlrtUpdateProgress: (callback: (progress: { progress: number; message: string }) => void) => () => void;
 }
 
@@ -254,14 +135,6 @@ export interface DevConsoleLog {
   level: 'info' | 'warn' | 'error' | 'debug';
   message: string;
   timestamp: string;
-}
-
-export interface VsMlrtVersionInfo {
-  storedVersion: string | undefined;
-  currentVersion: string;
-  hasVersionMismatch: boolean;
-  engineCount: number;
-  needsNotification: boolean;
 }
 
 /** An install failure as the UI shows it: the sentence up front, the evidence behind "Details". */
@@ -554,14 +427,6 @@ export interface SegmentSelection {
   enabled: boolean;
   startFrame: number;
   endFrame: number; // -1 means end of video
-}
-
-export interface ColorimetrySettings {
-  overwriteMatrix: boolean;
-  matrix709: boolean;
-  defaultMatrix: '709' | '170m';
-  defaultPrimaries: '709' | '601';
-  defaultTransfer: '709' | '170m';
 }
 
 export interface FilterTemplate {

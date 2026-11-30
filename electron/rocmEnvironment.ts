@@ -25,14 +25,8 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-
-export type RocmMode = 'auto' | 'environment' | 'custom';
-
-export interface RocmSetting {
-  mode: RocmMode;
-  /** The ROCm root for custom mode, e.g. ~/therock-tarball/install */
-  customRoot?: string;
-}
+import type { RocmMode, RocmSetting, RocmStatus } from './ipc/types';
+export type { RocmMode, RocmSetting, RocmStatus } from './ipc/types';
 
 export const DEFAULT_ROCM_SETTING: RocmSetting = { mode: 'auto' };
 
@@ -93,19 +87,6 @@ export function applyRocmEnvironment(
   env['ROCM_PATH'] = root;
   env['VK_MIGRAPHX_DRIVER'] = path.join(root, 'bin', 'migraphx-driver');
   return env;
-}
-
-export interface RocmStatus {
-  /** False off Linux, where the setting does not apply */
-  supported: boolean;
-  /** The root the setting resolves to, null in environment mode or when missing */
-  root: string | null;
-  /** MIGraphX version read from libmigraphx.so.<MMmmmppp>, when present */
-  migraphxVersion: string | null;
-  hasMigraphxLibrary: boolean;
-  hasMigraphxDriver: boolean;
-  /** One line for the settings panel */
-  summary: string;
 }
 
 /**

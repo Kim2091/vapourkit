@@ -20,27 +20,10 @@
 import { spawn } from 'child_process';
 import * as path from 'path';
 import { logger } from './logger';
+import type { GpuInfo } from './ipc/types';
+export type { GpuInfo } from './ipc/types';
 
 /** One physical GPU as include/vk_gpus.py lists it. */
-export interface GpuInfo {
-  name: string;
-  vendorId: number;
-  deviceId: number;
-  type: string | null;
-  /** Adapter LUID as hex; Windows only, and new at every boot. */
-  luid: string | null;
-  /** PCI location, e.g. 0000:01:00.0, when a driver reports it. */
-  pci: string | null;
-  vramMB: number | null;
-  /** The GPU's number in each API, null when that API does not see it. */
-  dxgi: number | null;
-  vulkan: number | null;
-  cuda: number | null;
-  /** The value CUDA_VISIBLE_DEVICES takes, e.g. GPU-dd374f64-... */
-  cudaUuid: string | null;
-  hip: number | null;
-}
-
 /** The chosen GPU as stored in the app config. */
 export interface GpuChoice {
   name: string;

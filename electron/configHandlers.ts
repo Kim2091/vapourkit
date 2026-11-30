@@ -1,13 +1,12 @@
-import { pipelineSettingsSchema } from './pipelineSettings';
-import { handleValidated } from './ipcValidation';
-import { ipcMain, BrowserWindow, app } from 'electron';
+import { BrowserWindow, app } from 'electron';
+import { handleContract } from './ipc/handle';
 import * as fs from 'fs-extra';
 import * as path from 'path';
 import { logger } from './logger';
 import { configManager } from './configManager';
 import { VS_MLRT_VERSION, PATHS } from './constants';
 import { VsMlrtManager } from './vsMlrtManager';
-import { describeRocm, type RocmMode, type RocmSetting } from './rocmEnvironment';
+import { describeRocm, type RocmSetting } from './rocmEnvironment';
 import { choiceFor, findChosenGpu, probeGpus, type GpuInfo } from './gpuSelection';
 import { fixAsarPath, setupVSEnvironment } from './utils';
 
@@ -18,118 +17,113 @@ let lastLogSize = 0;
  * Registers all configuration-related IPC handlers
  */
 export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
-  ipcMain.handle('get-pipeline-settings', () => configManager.getPipelineSettings());
-  handleValidated('set-pipeline-settings', pipelineSettingsSchema, settings => configManager.setPipelineSettings(settings));
-  ipcMain.handle('get-colorimetry-settings', async () => {
+  handleContract('getPipelineSettings', () => configManager.getPipelineSettings());
+  handleContract('setPipelineSettings', ([settings]) => configManager.setPipelineSettings(settings));
+  handleContract('getColorimetrySettings', async () => {
     const settings = configManager.getColorimetrySettings();
     return settings;
   });
 
-  ipcMain.handle('set-colorimetry-settings', async (event, settings: { 
-    overwriteMatrix: boolean; 
-    matrix709: boolean; 
-    defaultMatrix: '709' | '170m'; 
-    defaultPrimaries: '709' | '601'; 
-    defaultTransfer: '709' | '170m' 
-  }) => {
+  handleContract('setColorimetrySettings', async ([settings]) => {
     logger.info(`Setting colorimetry: overwrite=${settings.overwriteMatrix}, matrix709=${settings.matrix709}, default=${settings.defaultMatrix}`);
     await configManager.setColorimetrySettings(settings);
     return { success: true };
   });
 
-  ipcMain.handle('get-show-queue', async () => {
+  handleContract('getShowQueue', async () => {
     const show = configManager.getShowQueue();
     return { show };
   });
 
-  ipcMain.handle('set-show-queue', async (event, show: boolean) => {
+  handleContract('setShowQueue', async ([show]) => {
     logger.debug(`Setting show queue: ${show}`);
     await configManager.setShowQueue(show);
     return { success: true };
   });
 
-  ipcMain.handle('get-filter-configurations', async () => {
+  handleContract('getFilterConfigurations', async () => {
     const filters = configManager.getFilterConfigurations();
     return filters;
   });
 
-  ipcMain.handle('set-filter-configurations', async (event, filters: any[]) => {
+  handleContract('setFilterConfigurations', async ([filters]) => {
     logger.debug(`Setting filter configurations: ${filters.length} filters`);
-    await configManager.setFilterConfigurations(filters);
+    // The renderer's Filter objects, stored as they are.
+    await configManager.setFilterConfigurations(filters as Parameters<typeof configManager.setFilterConfigurations>[0]);
     return { success: true };
   });
 
-  ipcMain.handle('get-encoding-settings', async () => {
+  handleContract('getEncodingSettings', async () => {
     return configManager.getEncodingSettings();
   });
 
-  ipcMain.handle('set-encoding-settings', async (event, encoding: unknown) => {
+  handleContract('setEncodingSettings', async ([encoding]) => {
     const success = await configManager.setEncodingSettings(encoding);
     if (success) logger.info(`Setting encoding: ${configManager.getFfmpegArgs()}`);
     else logger.warn('Ignored encoding settings that are not valid');
     return { success };
   });
 
-  ipcMain.handle('get-default-ffmpeg-args', async () => {
+  handleContract('getDefaultFfmpegArgs', async () => {
     const args = configManager.getDefaultFfmpegArgs();
     return { args };
   });
 
-  ipcMain.handle('get-output-format', async () => {
+  handleContract('getOutputFormat', async () => {
     const format = configManager.getOutputFormat();
     return { format };
   });
 
-  ipcMain.handle('set-output-format', async (event, format: string) => {
+  handleContract('setOutputFormat', async ([format]) => {
     logger.info(`Setting output format: ${format}`);
     await configManager.setOutputFormat(format);
     return { success: true };
   });
 
-  ipcMain.handle('get-processing-format', async () => {
+  handleContract('getProcessingFormat', async () => {
     const format = configManager.getProcessingFormat();
     return { format };
   });
 
-  ipcMain.handle('set-processing-format', async (event, format: string) => {
+  handleContract('setProcessingFormat', async ([format]) => {
     logger.info(`Setting processing format: ${format}`);
     await configManager.setProcessingFormat(format);
     return { success: true };
   });
 
-  ipcMain.handle('get-video-compare-args', async () => {
+  handleContract('getVideoCompareArgs', async () => {
     const args = configManager.getVideoCompareArgs();
     return { args };
   });
 
-  ipcMain.handle('set-video-compare-args', async (event, args: string) => {
+  handleContract('setVideoCompareArgs', async ([args]) => {
     logger.info(`Setting video compare args: ${args}`);
     await configManager.setVideoCompareArgs(args);
     return { success: true };
   });
 
-  ipcMain.handle('get-default-video-compare-args', async () => {
+  handleContract('getDefaultVideoCompareArgs', async () => {
     const args = configManager.getDefaultVideoCompareArgs();
     return { args };
   });
 
-  ipcMain.handle('get-default-output-folder', async () => {
+  handleContract('getDefaultOutputFolder', async () => {
     const folder = configManager.getDefaultOutputFolder();
     return { folder };
   });
 
-  ipcMain.handle('set-default-output-folder', async (event, folder: string | null) => {
+  handleContract('setDefaultOutputFolder', async ([folder]) => {
     logger.info(`Setting default output folder: ${folder}`);
     await configManager.setDefaultOutputFolder(folder);
     return { success: true };
   });
 
-  ipcMain.handle('get-descriptive-naming-enabled', async () => {
+  handleContract('getDescriptiveNamingEnabled', async () => {
     const enabled = configManager.getDescriptiveNamingEnabled();
     return { enabled };
   });
 
-  ipcMain.handle('set-descriptive-naming-enabled', async (event, enabled: boolean) => {
+  handleContract('setDescriptiveNamingEnabled', async ([enabled]) => {
     logger.info(`Setting descriptive naming enabled: ${enabled}`);
     await configManager.setDescriptiveNamingEnabled(enabled);
     return { success: true };
@@ -137,14 +131,12 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
 
   // Which ROCm the MIGraphX backend runs against (Linux; rocmEnvironment.ts).
   // Both return the setting with what it resolves to, for the status line.
-  ipcMain.handle('get-rocm-setting', async () => {
+  handleContract('getRocmSetting', async () => {
     const setting = configManager.getRocmSetting();
     return { setting, status: describeRocm(setting) };
   });
 
-  ipcMain.handle('set-rocm-setting', async (event, setting: RocmSetting) => {
-    const mode: RocmMode = ['auto', 'environment', 'custom'].includes(setting?.mode) ? setting.mode : 'auto';
-    const customRoot = typeof setting?.customRoot === 'string' ? setting.customRoot : undefined;
+  handleContract('setRocmSetting', async ([{ mode, customRoot }]) => {
     const clean: RocmSetting = { mode, ...(customRoot ? { customRoot } : {}) };
     logger.info(`Setting ROCm installation: ${mode}${customRoot ? ` (${customRoot})` : ''}`);
     await configManager.setRocmSetting(clean);
@@ -156,7 +148,7 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
   // numbers follow hardware changes.
   let listedGpus: GpuInfo[] = [];
 
-  ipcMain.handle('get-gpus', async () => {
+  handleContract('getGpus', async () => {
     const choice = configManager.getGpuChoice();
     if (!await fs.pathExists(PATHS.PYTHON)) {
       return { gpus: [], selected: null, choice: choice ?? null, error: 'GPUs are listed once the Python environment is installed.' };
@@ -176,30 +168,30 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
     return { gpus: listedGpus, selected: chosen ? listedGpus.indexOf(chosen) : null, choice: choice ?? null, error: null };
   });
 
-  ipcMain.handle('set-gpu', async (event, index: number | null) => {
-    const gpu = typeof index === 'number' ? listedGpus[index] : undefined;
+  handleContract('setGpu', async ([index]) => {
+    const gpu = index !== null ? listedGpus[index] : undefined;
     const choice = gpu ? choiceFor(listedGpus, gpu) : undefined;
     logger.info(`Setting inference GPU: ${choice ? `${choice.name}${choice.pci ? ` (${choice.pci})` : ''}` : 'default'}`);
     await configManager.setGpuChoice(choice);
     return { success: true };
   });
 
-  ipcMain.handle('get-encoding-settings-expanded', async () => {
+  handleContract('getEncodingSettingsExpanded', async () => {
     const expanded = configManager.getEncodingSettingsExpanded();
     return { expanded };
   });
 
-  ipcMain.handle('set-encoding-settings-expanded', async (event, expanded: boolean) => {
+  handleContract('setEncodingSettingsExpanded', async ([expanded]) => {
     await configManager.setEncodingSettingsExpanded(expanded);
     return { success: true };
   });
 
-  ipcMain.handle('get-version', async () => {
+  handleContract('getVersion', async () => {
     return { version: app.getVersion() };
   });
 
   // Read the last N lines from the log file (efficient tail reading)
-  ipcMain.handle('read-log-tail', async (event, maxLines: number = 300) => {
+  handleContract('readLogTail', async ([maxLines = 300]) => {
     try {
       const logPath = logger.getLogPath();
       
@@ -254,12 +246,12 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
   });
 
   // Reset log read cache (call when user wants to force refresh)
-  ipcMain.handle('reset-log-cache', async () => {
+  handleContract('resetLogCache', async () => {
     lastLogSize = 0;
     return { success: true };
   });
 
-  ipcMain.handle('reload-backend', async () => {
+  handleContract('reloadBackend', async () => {
     logger.info('Reloading backend (models and configs)');
     try {
       // Reload config manager
@@ -277,11 +269,10 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
     }
   });
 
-  ipcMain.handle('file-exists', async (event, filePath: string) => {
+  handleContract('fileExists', async ([filePath]) => {
     logger.debug(`Checking if file exists: ${filePath}`);
     try {
-      const fs = require('fs');
-      const exists = fs.existsSync(filePath);
+      const exists = filePath !== '' && await fs.pathExists(filePath);
       logger.debug(`File exists: ${exists}`);
       return exists;
     } catch (error) {
@@ -291,7 +282,7 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
   });
 
   // vs-mlrt version check - returns info about version mismatch and existing engines
-  ipcMain.handle('check-vsmlrt-version', async () => {
+  handleContract('checkVsMlrtVersion', async () => {
     try {
       const storedVersion = configManager.getVsMlrtVersion();
       const currentVersion = VS_MLRT_VERSION;
@@ -326,7 +317,7 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
   });
 
   // Clear all engine files
-  ipcMain.handle('clear-engine-files', async () => {
+  handleContract('clearEngineFiles', async () => {
     try {
       if (!await fs.pathExists(PATHS.MODELS)) {
         return { success: true, deletedCount: 0 };
@@ -351,7 +342,7 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
   });
 
   // Update stored vs-mlrt version to current
-  ipcMain.handle('update-vsmlrt-version', async () => {
+  handleContract('updateVsMlrtVersion', async () => {
     try {
       await configManager.setVsMlrtVersion(VS_MLRT_VERSION);
       logger.info(`Updated stored vs-mlrt version to ${VS_MLRT_VERSION}`);
@@ -364,7 +355,7 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
   });
 
   // Automatically update vs-mlrt plugin when version changes
-  ipcMain.handle('update-vsmlrt-plugin', async (event) => {
+  handleContract('updateVsMlrtPlugin', async () => {
     try {
       logger.info('=== Starting automatic vs-mlrt plugin update ===');
       

@@ -9,19 +9,38 @@
 //   - the renderer's ElectronAPI type gains it (src/electron.d.ts extends
 //     ContractApi).
 // So a method cannot take one shape in the renderer and another in main.
-//
-// The rest of the API is still hand-written in three places; it moves here
-// one handler file at a time, and contractRatchet.test.ts keeps the count of
-// unmigrated handlers from growing.
+// Every call from the renderer goes through here; contractRatchet.test.ts
+// fails on a handler registered any other way. (Events main sends the other
+// way, and the platform and file-path helpers, are still written out in
+// preload.ts.)
 //
 // The preload is bundled (scripts/bundlePreload.mjs), so this file may be
 // imported there; keep it to zod, type-only imports and modules that import
-// nothing themselves (encodingSupportTypes.ts).
+// nothing but zod themselves (encodingSupportTypes.ts, pipelineSettings.ts).
 
 import { z } from 'zod';
-import type { GpuStats, InstallResult, ModelFile, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewOutput, UpdateInfo, UpdateMode, UpdateReport, UpdateResult } from './types';
+import type {
+  ColorimetrySettings,
+  GpuListResult,
+  GpuStats,
+  InstallResult,
+  ModelFile,
+  ModelMetadata,
+  PreviewFrameResult,
+  PreviewOutput,
+  RocmSettingResult,
+  UninitializedModel,
+  UpdateInfo,
+  UpdateMode,
+  UpdateReport,
+  UpdateResult,
+  ValidateOnnxModelResult,
+  VsMlrtVersionInfo,
+} from './types';
 import { NVENC_FORMATS, type EncodingSupport } from '../encodingSupportTypes';
 import type { BackendId } from '../providers/descriptors';
+import { pipelineSettingsSchema, type PipelineSettings } from '../pipelineSettings';
+import type { EncodingSettings } from '../encodingSettings';
 import type { TemplateDecision } from '../templateReconcile';
 import type { ContainerTrack, ExternalTrackProbed } from '../mediaTracks';
 import type { SideChainAlignment } from '../chainGraph';
@@ -88,7 +107,7 @@ const discordActivity = z.object({
 
 /**
  * Records main stores as they come and hands back unread (the queue, filter
- * templates, workflows). Main checks they are objects; their fields are the renderer's
+ * templates, workflows, the saved filter list). Main checks they are objects; their fields are the renderer's
  * business, so the renderer declares their types (see RendererTypedMethod).
  */
 const record = z.looseObject({});
@@ -176,6 +195,17 @@ export interface ModelBuildResult {
 }
 
 const modelCategory = z.union([z.string(), z.array(z.string())]);
+
+const colorimetrySettings = z.object({
+  overwriteMatrix: z.boolean(),
+  matrix709: z.boolean(),
+  defaultMatrix: z.enum(['709', '170m']),
+  defaultPrimaries: z.enum(['709', '601']),
+  defaultTransfer: z.enum(['709', '170m']),
+});
+
+type Done = { success: boolean };
+type DoneOr<T extends object = object> = { success: boolean; error?: string } & Partial<T>;
 
 /** A workflow to export: main reads its filters and encoding settings. */
 const workflowToExport = z.looseObject({ filters: z.array(record) });
@@ -348,6 +378,11 @@ export const ipcContract = {
   })]))<EncodingSupport>(),
   setupDependencies: def('setup-dependencies', none)<InstallResult & { phase?: 'core' | 'plugins' }>(),
   retrySetupPlugins: def('retry-setup-plugins', none)<InstallResult>(),
+  /**
+   * `partial` (the default) installs what is missing and keeps every filter
+   * and script the user changed; `complete` reinstalls the plugin packages
+   * from scratch and puts every shipped filter and script back to stock.
+   */
   installPluginDependencies: def('install-plugin-dependencies', z.tuple([z.enum(['partial', 'complete']).optional()]))<InstallResult>(),
   uninstallPluginDependencies: def('uninstall-plugin-dependencies', none)<InstallResult>(),
   checkPluginDependencies: def('check-plugin-dependencies', none)<{ installed: boolean; packages: string[] }>(),
@@ -377,6 +412,54 @@ export const ipcContract = {
   renameModel: def('rename-model', z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]))<{ success: boolean; newPath?: string; newId?: string; error?: string }>(),
   getModelCategories: def('get-model-categories', none)<string[]>(),
   updateModelCategory: def('update-model-category', z.tuple([z.string().min(1), modelCategory.optional()]))<{ success: boolean; error?: string }>(),
+
+  // Settings and app state (configHandlers.ts)
+  getPipelineSettings: def('get-pipeline-settings', none)<PipelineSettings>(),
+  setPipelineSettings: def('set-pipeline-settings', z.tuple([pipelineSettingsSchema]))<void>(),
+  getColorimetrySettings: def('get-colorimetry-settings', none)<ColorimetrySettings>(),
+  setColorimetrySettings: def('set-colorimetry-settings', z.tuple([colorimetrySettings]))<Done>(),
+  getEncodingSettings: def('get-encoding-settings', none)<EncodingSettings>(),
+  /** Checked by configManager.setEncodingSettings; success is false when it was not valid. */
+  setEncodingSettings: def('set-encoding-settings', z.tuple([z.unknown()]))<Done>(),
+  getDefaultFfmpegArgs: def('get-default-ffmpeg-args', none)<{ args: string }>(),
+  getOutputFormat: def('get-output-format', none)<{ format: string }>(),
+  setOutputFormat: def('set-output-format', z.tuple([z.string().min(1)]))<Done>(),
+  getProcessingFormat: def('get-processing-format', none)<{ format: string }>(),
+  setProcessingFormat: def('set-processing-format', z.tuple([z.string().min(1)]))<Done>(),
+  getVideoCompareArgs: def('get-video-compare-args', none)<{ args: string }>(),
+  setVideoCompareArgs: def('set-video-compare-args', z.tuple([z.string()]))<Done>(),
+  getDefaultVideoCompareArgs: def('get-default-video-compare-args', none)<{ args: string }>(),
+  getDefaultOutputFolder: def('get-default-output-folder', none)<{ folder: string | null }>(),
+  setDefaultOutputFolder: def('set-default-output-folder', z.tuple([z.string().nullable()]))<Done>(),
+  getDescriptiveNamingEnabled: def('get-descriptive-naming-enabled', none)<{ enabled: boolean }>(),
+  setDescriptiveNamingEnabled: def('set-descriptive-naming-enabled', z.tuple([z.boolean()]))<Done>(),
+  getShowQueue: def('get-show-queue', none)<{ show: boolean }>(),
+  setShowQueue: def('set-show-queue', z.tuple([z.boolean()]))<Done>(),
+  getEncodingSettingsExpanded: def('get-encoding-settings-expanded', none)<{ expanded: boolean }>(),
+  setEncodingSettingsExpanded: def('set-encoding-settings-expanded', z.tuple([z.boolean()]))<Done>(),
+  getFilterConfigurations: def('get-filter-configurations', none)<StoredRecord[]>(),
+  setFilterConfigurations: def('set-filter-configurations', z.tuple([z.array(rendererObject)]))<Done>(),
+  /** Which ROCm MIGraphX runs against (Linux), with what it resolves to. */
+  getRocmSetting: def('get-rocm-setting', none)<RocmSettingResult>(),
+  setRocmSetting: def('set-rocm-setting', z.tuple([z.object({
+    mode: z.enum(['auto', 'environment', 'custom']),
+    customRoot: z.string().optional(),
+  })]))<RocmSettingResult>(),
+  getGpus: def('get-gpus', none)<GpuListResult>(),
+  /** An index into the last getGpus list, or null for the default GPU. */
+  setGpu: def('set-gpu', z.tuple([z.number().int().nonnegative().nullable()]))<Done>(),
+  getVersion: def('get-version', none)<{ version: string }>(),
+  readLogTail: def('read-log-tail', z.tuple([z.number().int().positive().max(100000).optional()]))<{ lines: string[]; hasNewContent: boolean; error?: string }>(),
+  resetLogCache: def('reset-log-cache', none)<Done>(),
+  reloadBackend: def('reload-backend', none)<DoneOr>(),
+  fileExists: def('file-exists', z.tuple([z.string()]))<boolean>(),
+
+  // TensorRT engines and the vs-mlrt they were built with (configHandlers.ts);
+  // update progress arrives as 'vsmlrt-update-progress' events.
+  checkVsMlrtVersion: def('check-vsmlrt-version', none)<VsMlrtVersionInfo>(),
+  clearEngineFiles: def('clear-engine-files', none)<{ success: boolean; deletedCount: number; error?: string }>(),
+  updateVsMlrtVersion: def('update-vsmlrt-version', none)<DoneOr<{ version: string }>>(),
+  updateVsMlrtPlugin: def('update-vsmlrt-plugin', none)<DoneOr<{ version: string }>>(),
 
   // The model catalog (modelCatalogHandlers.ts)
   listCatalogModels: def('model-catalog-list', none)<ComponentSnapshot>(),
@@ -408,4 +491,5 @@ export type ContractApi = {
 export type RendererTypedMethod =
   | 'getQueue' | 'saveQueue' | 'saveQueueSync'
   | 'getFilterTemplates' | 'saveFilterTemplate' | 'importTemplateFile'
-  | 'exportWorkflow' | 'importWorkflow';
+  | 'exportWorkflow' | 'importWorkflow'
+  | 'getFilterConfigurations';

@@ -183,3 +183,78 @@ export interface ValidateOnnxModelResult {
    */
   precision?: 'fp16' | 'bf16' | 'fp32';
 }
+
+/** Which ROCm the MIGraphX backend runs against (Linux; rocmEnvironment.ts). */
+export type RocmMode = 'auto' | 'environment' | 'custom';
+
+export interface RocmSetting {
+  mode: RocmMode;
+  /** The ROCm root for custom mode, e.g. ~/therock-tarball/install */
+  customRoot?: string;
+}
+
+/** What the setting resolves to on this machine, for the settings panel. */
+export interface RocmStatus {
+  /** False off Linux, where the setting does not apply */
+  supported: boolean;
+  /** The root the setting resolves to, null in environment mode or when missing */
+  root: string | null;
+  /** MIGraphX version read from libmigraphx.so.<MMmmmppp>, when present */
+  migraphxVersion: string | null;
+  hasMigraphxLibrary: boolean;
+  hasMigraphxDriver: boolean;
+  /** One line for the settings panel */
+  summary: string;
+}
+
+export interface RocmSettingResult {
+  setting: RocmSetting;
+  status: RocmStatus;
+}
+
+/** One physical GPU and its number in each backend's API (gpuSelection.ts). */
+export interface GpuInfo {
+  name: string;
+  vendorId: number;
+  deviceId: number;
+  type: string | null;
+  /** Adapter LUID as hex; Windows only, and new at every boot. */
+  luid: string | null;
+  /** PCI location, e.g. 0000:01:00.0, when a driver reports it. */
+  pci: string | null;
+  vramMB: number | null;
+  /** The GPU's number in each API, null when that API does not see it. */
+  dxgi: number | null;
+  vulkan: number | null;
+  cuda: number | null;
+  /** The value CUDA_VISIBLE_DEVICES takes, e.g. GPU-dd374f64-... */
+  cudaUuid: string | null;
+  hip: number | null;
+}
+
+export interface GpuListResult {
+  gpus: GpuInfo[];
+  /** Index into gpus of the chosen GPU; null for the default or when it is missing. */
+  selected: number | null;
+  /** The stored choice, which names a missing GPU when selected is null. */
+  choice: { name: string } | null;
+  error: string | null;
+}
+
+/** How sources are tagged when their own colour tags are missing or overridden. */
+export interface ColorimetrySettings {
+  overwriteMatrix: boolean;
+  matrix709: boolean;
+  defaultMatrix: '709' | '170m';
+  defaultPrimaries: '709' | '601';
+  defaultTransfer: '709' | '170m';
+}
+
+/** Whether TensorRT engines were built by another vs-mlrt than the bundled one. */
+export interface VsMlrtVersionInfo {
+  storedVersion: string | undefined;
+  currentVersion: string;
+  hasVersionMismatch: boolean;
+  engineCount: number;
+  needsNotification: boolean;
+}

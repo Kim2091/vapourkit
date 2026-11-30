@@ -16,8 +16,6 @@ const contractApi = Object.fromEntries(
 
 contextBridge.exposeInMainWorld('electronAPI', {
   ...contractApi,
-  getPipelineSettings: () => ipcRenderer.invoke('get-pipeline-settings'),
-  setPipelineSettings: (settings: import('./pipelineSettings').PipelineSettings) => ipcRenderer.invoke('set-pipeline-settings', settings),
   // Dependency management
   platform: process.platform,
   onSetupProgress: (callback: (progress: any) => void) => {
@@ -51,9 +49,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('model-import-progress', listener);
     return () => ipcRenderer.removeListener('model-import-progress', listener);
   },
-  
-  // Model category operations
-  
+
   // Upscaling operations
   onUpscaleProgress: (callback: (progress: any) => void) => {
     const listener = (event: any, progress: any) => callback(progress);
@@ -66,18 +62,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('engine-build-progress', listener);
     return () => ipcRenderer.removeListener('engine-build-progress', listener);
   },
-  
-  // Shell operations
-  
-  // App information
-  getVersion: () => ipcRenderer.invoke('get-version'),
-  
-  // Log file reading (efficient polling-based console)
-  readLogTail: (maxLines?: number) => ipcRenderer.invoke('read-log-tail', maxLines),
-  resetLogCache: () => ipcRenderer.invoke('reset-log-cache'),
-  
-  // Folder access
-
 
   // Console logs
   onDevConsoleLog: (callback: (log: any) => void) => {
@@ -85,63 +69,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('dev-console-log', listener);
     return () => ipcRenderer.removeListener('dev-console-log', listener);
   },
-  
-  // Colorimetry settings
-  getColorimetrySettings: () => ipcRenderer.invoke('get-colorimetry-settings'),
-  setColorimetrySettings: (settings: any) => ipcRenderer.invoke('set-colorimetry-settings', settings),
-  
-  // FFmpeg configuration
-  getEncodingSettings: () => ipcRenderer.invoke('get-encoding-settings'),
-  setEncodingSettings: (encoding: unknown) => ipcRenderer.invoke('set-encoding-settings', encoding),
-  getDefaultFfmpegArgs: () => ipcRenderer.invoke('get-default-ffmpeg-args'),
-  getVideoFilter: () => ipcRenderer.invoke('get-video-filter'),
-  setVideoFilter: (filter: string) => ipcRenderer.invoke('set-video-filter', filter),
-  
-  // Output format
-  getOutputFormat: () => ipcRenderer.invoke('get-output-format'),
-  setOutputFormat: (format: string) => ipcRenderer.invoke('set-output-format', format),
-  
-  // Processing format
-  getProcessingFormat: () => ipcRenderer.invoke('get-processing-format'),
-  setProcessingFormat: (format: string) => ipcRenderer.invoke('set-processing-format', format),
 
-  // Video compare configuration
-  getVideoCompareArgs: () => ipcRenderer.invoke('get-video-compare-args'),
-  setVideoCompareArgs: (args: string) => ipcRenderer.invoke('set-video-compare-args', args),
-  getDefaultVideoCompareArgs: () => ipcRenderer.invoke('get-default-video-compare-args'),
-
-  // Default output folder
-  getDefaultOutputFolder: () => ipcRenderer.invoke('get-default-output-folder'),
-  setDefaultOutputFolder: (folder: string | null) => ipcRenderer.invoke('set-default-output-folder', folder),
-
-  // Descriptive naming
-  getRocmSetting: () => ipcRenderer.invoke('get-rocm-setting'),
-  setRocmSetting: (setting: { mode: string; customRoot?: string }) => ipcRenderer.invoke('set-rocm-setting', setting),
-  getGpus: () => ipcRenderer.invoke('get-gpus'),
-  setGpu: (index: number | null) => ipcRenderer.invoke('set-gpu', index),
-  getDescriptiveNamingEnabled: () => ipcRenderer.invoke('get-descriptive-naming-enabled'),
-  setDescriptiveNamingEnabled: (enabled: boolean) => ipcRenderer.invoke('set-descriptive-naming-enabled', enabled),
-
-  // Encoding settings panel state
-  getEncodingSettingsExpanded: () => ipcRenderer.invoke('get-encoding-settings-expanded'),
-  setEncodingSettingsExpanded: (expanded: boolean) => ipcRenderer.invoke('set-encoding-settings-expanded', expanded),
-
-  // Panel sizes
-  
-  // Queue UI state
-  getShowQueue: () => ipcRenderer.invoke('get-show-queue'),
-  setShowQueue: (show: boolean) => ipcRenderer.invoke('set-show-queue', show),
-  
-  // Backend operations
-  reloadBackend: () => ipcRenderer.invoke('reload-backend'),
-  
-  // File operations
-  fileExists: (filePath: string) => ipcRenderer.invoke('file-exists', filePath),
-  
-  // Filter configurations
-  getFilterConfigurations: () => ipcRenderer.invoke('get-filter-configurations'),
-  setFilterConfigurations: (filters: any) => ipcRenderer.invoke('set-filter-configurations', filters),
-  
   // Plugin dependency operations
   onPluginDependencyProgress: (callback: (progress: any) => void) => {
     const listener = (event: any, progress: any) => callback(progress);
@@ -157,10 +85,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
   
   // vs-mlrt version management
-  checkVsMlrtVersion: () => ipcRenderer.invoke('check-vsmlrt-version'),
-  clearEngineFiles: () => ipcRenderer.invoke('clear-engine-files'),
-  updateVsMlrtVersion: () => ipcRenderer.invoke('update-vsmlrt-version'),
-  updateVsMlrtPlugin: () => ipcRenderer.invoke('update-vsmlrt-plugin'),
   onVsMlrtUpdateProgress: (callback: (progress: any) => void) => {
     const listener = (event: any, progress: any) => callback(progress);
     ipcRenderer.on('vsmlrt-update-progress', listener);
