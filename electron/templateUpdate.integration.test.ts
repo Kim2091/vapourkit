@@ -41,6 +41,19 @@ vi.mock('./utils', async (importOriginal) => ({
   getBundledBasePath: () => root,
 }));
 
+// The counts and decisions below are a Windows 2.0.0 install's: on Linux the
+// bundled set is narrowed to the Linux catalog (pluginFilterCatalog.ts), and
+// QTGMC _Old_ and most of the dropped filters are not in it. Pin the catalog
+// to Windows so the test means the same thing on every host.
+vi.mock('./pluginFilterCatalog', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./pluginFilterCatalog')>();
+  return {
+    ...actual,
+    selectPluginFilterTemplates: (files: readonly string[]) => actual.selectPluginFilterTemplates(files, 'win32'),
+    hasPluginFilterTemplates: () => actual.hasPluginFilterTemplates('win32'),
+  };
+});
+
 vi.mock('./configManager', () => ({
   configManager: { getAppVersion: () => '2.0.0' },
 }));
@@ -94,8 +107,9 @@ describe.skipIf(!hasTag)('updating a 2.0.0 install', { timeout: 30_000 }, () => 
     expect(report.templatesUpdated).not.toContain('QTGMC _Old_.vkfilter');
     expect(report.templatesRemoved).toContain('TFMBobQ.vkfilter');
     expect(report.templatesRemoved).toContain('Crop _auto_.vkfilter');
-    // The bundled templates change 42 of 2.0.0's and drop 14; less the two edited.
-    expect(report.templatesUpdated).toHaveLength(41);
+    // The bundled templates change 43 of 2.0.0's and drop 14; less the two edited.
+    expect(report.templatesUpdated).toContain('Blank Clip.vkfilter');
+    expect(report.templatesUpdated).toHaveLength(42);
     expect(report.templatesRemoved).toHaveLength(13);
     expect(report.templatesRemoved).not.toContain('TFMBobN.vkfilter');
     expect(fs.existsSync(path.join(installed, 'TFMBobQ.vkfilter'))).toBe(false);

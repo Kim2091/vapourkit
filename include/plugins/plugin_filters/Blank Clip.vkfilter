@@ -9,9 +9,14 @@ from vstools import vs, core
 width = 1920
 height = 1080
 length = 240  # Frames
-color = [0, 128, 128]  # YUV color values
+color = [16, 128, 128]  # 8-bit YUV values (this is black); scaled to the clip's bit depth below
 
-clip = core.std.BlankClip(clip, width=width, height=height, length=length, color=color)"""
+src = clip
+if src.format.sample_type == vs.INTEGER:
+    color = [c << (src.format.bits_per_sample - 8) for c in color]
+clip = core.std.BlankClip(src, width=width, height=height, length=length, color=color)
+# BlankClip frames carry no colour properties; copy the source's so the output conversion knows its matrix
+clip = core.std.CopyFrameProps(clip, src[0] * length)"""
 description = "Generates a blank clip with solid color"
 
 [metadata]
