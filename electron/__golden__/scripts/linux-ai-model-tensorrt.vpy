@@ -6,7 +6,7 @@ core.max_cache_size = 15000
 
 # Load source video
 source_path = "/home/user/Videos/input.mkv"
-source_timecodes = "<TMP>/VSR_upscale_<ID>.timecodes.txt"
+source_timecodes = "/tmp/VSR_upscale_golden.timecodes.txt"
 clip = core.bs.VideoSource(source=source_path, cachemode=3, timecodes=source_timecodes)
 vk_source_fps = clip.fps
 
@@ -50,13 +50,13 @@ VK_BACKEND = "tensorrt"
 VK_BUILD_ENV = {}
 # Helpers every script shares (data/config/vk_runtime.py)
 import sys as _vk_sys
-if "<ROOT>/data/config" not in _vk_sys.path:
-    _vk_sys.path.insert(0, "<ROOT>/data/config")
+if "/home/user/.config/vapourkit-gui/data/config" not in _vk_sys.path:
+    _vk_sys.path.insert(0, "/home/user/.config/vapourkit-gui/data/config")
 import vk_runtime
 from vk_runtime import vk_backend, vk_device_id, vk_migx_model, vk_paired_by_time, vk_reference_video, vk_open_video, vk_conform, vk_stage_missing, vk_interpolated_timing, vk_timed_output, vk_avs_load, vk_avs_call
 vk_runtime.configure(VK_BACKEND, {"tensorrt": "TRT", "directml": "ORT_DML", "ncnn": "NCNN_VK", "migraphx": "MIGX"}, VK_BUILD_ENV,
-                     models_path="<ROOT>/data/vsmlrt-models",
-                     trtexec_path="<ROOT>/data/trtexec",
+                     models_path="/home/user/.config/vapourkit-gui/data/vsmlrt-models",
+                     trtexec_path="/home/user/.config/vapourkit-gui/data/trtexec",
                      migraphx_driver_path=None,
                      gpu=None)
 
