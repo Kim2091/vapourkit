@@ -1,5 +1,4 @@
-import { z } from 'zod';
-import { handleValidated } from './ipcValidation';
+import { handleContract } from './ipc/handle';
 import {
   installRepositoryPackage,
   listRepository,
@@ -8,8 +7,8 @@ import {
 } from './filterRepository';
 
 export function registerFilterRepositoryHandlers(): void {
-  handleValidated('filter-repository-list', z.boolean(), listRepository);
-  handleValidated('filter-repository-lookup', z.string().min(1).max(200), lookupRepositoryPackage);
-  handleValidated('filter-repository-install', z.string().min(1).max(300), installRepositoryPackage);
-  handleValidated('filter-repository-uninstall', z.string().min(1).max(300), uninstallRepositoryPackage);
+  handleContract('listFilterRepository', ([refresh]) => listRepository(refresh));
+  handleContract('lookupRepositoryFilter', ([name]) => lookupRepositoryPackage(name));
+  handleContract('installRepositoryFilter', ([id]) => installRepositoryPackage(id));
+  handleContract('uninstallRepositoryFilter', ([id]) => uninstallRepositoryPackage(id));
 }

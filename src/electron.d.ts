@@ -75,21 +75,10 @@ export interface RocmSettingResult {
  * ContractApi; the rest are still written out here and in preload.ts.
  */
 export interface ElectronAPI extends ContractApi {
-  listFilterRepository: (refresh: boolean) => Promise<import('../electron/filterRepositoryTypes').RepositoryEntry[]>;
-  lookupRepositoryFilter: (name: string) => Promise<import('../electron/filterRepositoryTypes').RepositoryEntry>;
-  installRepositoryFilter: (id: string) => Promise<{ message: string }>;
-  uninstallRepositoryFilter: (id: string) => Promise<{ message: string }>;
-  listAvsPlugins: () => Promise<import('../electron/avsPluginsTypes').AvsPluginsState>;
-  pickAvsPluginDll: () => Promise<string | null>;
-  importAvsPlugin: (dllPath: string) => Promise<{ filename: string; functions: number; templates: string[]; message: string }>;
-  removeAvsPlugin: (filename: string) => Promise<{ message: string }>;
-  openAvsPluginsFolder: () => Promise<string>;
   checkEncodingSupport: (request: { encoder: import('../electron/encodingSupportTypes').NvencEncoder; pixelFormat: string }) => Promise<import('../electron/encodingSupportTypes').EncodingSupport>;
   getPipelineSettings: () => Promise<import('../electron/pipelineSettings').PipelineSettings>;
   setPipelineSettings: (settings: import('../electron/pipelineSettings').PipelineSettings) => Promise<void>;
   setPreviewEnabled: (enabled: boolean) => Promise<{ success: boolean }>;
-  listCatalogModels: () => Promise<import('../electron/componentCatalog').ComponentSnapshot>;
-  installCatalogModel: (request: { id: string; version: string; experimental: boolean; accepted: boolean }) => Promise<{ message: string }>;
   // Dependency management
   platform: NodeJS.Platform;
   checkDependencies: () => Promise<boolean>;

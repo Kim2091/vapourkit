@@ -22,6 +22,9 @@ import type { UpdateInfo, UpdateMode, UpdateReport, UpdateResult } from './types
 import type { TemplateDecision } from '../templateReconcile';
 import type { ExternalTrackProbed } from '../mediaTracks';
 import type { SideChainAlignment } from '../chainGraph';
+import type { RepositoryEntry } from '../filterRepositoryTypes';
+import type { AvsPluginsState } from '../avsPluginsTypes';
+import type { ComponentSnapshot } from '../componentCatalog';
 
 type Args = z.ZodTuple<readonly z.ZodTypeAny[], null>;
 
@@ -124,6 +127,29 @@ export const ipcContract = {
     | { success: false; error: string; cancelled?: boolean }
   >(),
   cancelAlign: def('cancel-align', z.tuple([z.string()]))<{ success: boolean }>(),
+
+  // The online filter repository (filterRepositoryHandlers.ts). These throw
+  // on failure; the message is what the renderer shows.
+  listFilterRepository: def('filter-repository-list', z.tuple([z.boolean()]))<RepositoryEntry[]>(),
+  lookupRepositoryFilter: def('filter-repository-lookup', z.tuple([z.string().min(1).max(200)]))<RepositoryEntry>(),
+  installRepositoryFilter: def('filter-repository-install', z.tuple([z.string().min(1).max(300)]))<{ message: string }>(),
+  uninstallRepositoryFilter: def('filter-repository-uninstall', z.tuple([z.string().min(1).max(300)]))<{ message: string }>(),
+
+  // AviSynth plugins, Windows only (avsPluginHandlers.ts)
+  listAvsPlugins: def('avs-plugins-list', none)<AvsPluginsState>(),
+  pickAvsPluginDll: def('avs-plugins-pick-dll', none)<string | null>(),
+  importAvsPlugin: def('avs-plugins-import', z.tuple([z.string().min(1).max(1024)]))<{ filename: string; functions: number; templates: string[]; message: string }>(),
+  removeAvsPlugin: def('avs-plugins-remove', z.tuple([z.string().min(1).max(260)]))<{ message: string }>(),
+  openAvsPluginsFolder: def('avs-plugins-open-folder', none)<string>(),
+
+  // The model catalog (modelCatalogHandlers.ts)
+  listCatalogModels: def('model-catalog-list', none)<ComponentSnapshot>(),
+  installCatalogModel: def('model-catalog-install', z.tuple([z.object({
+    id: z.string().min(1).max(80),
+    version: z.string().min(1).max(60),
+    experimental: z.boolean(),
+    accepted: z.boolean(),
+  }).strict()]))<{ message: string }>(),
 } satisfies Record<string, IpcDef>;
 
 export type IpcContract = typeof ipcContract;

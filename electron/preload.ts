@@ -191,15 +191,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   // Backend operations
   reloadBackend: () => ipcRenderer.invoke('reload-backend'),
   
-  listFilterRepository: (refresh: boolean) => ipcRenderer.invoke('filter-repository-list', refresh),
-  lookupRepositoryFilter: (name: string) => ipcRenderer.invoke('filter-repository-lookup', name),
-  installRepositoryFilter: (id: string) => ipcRenderer.invoke('filter-repository-install', id),
-  uninstallRepositoryFilter: (id: string) => ipcRenderer.invoke('filter-repository-uninstall', id),
-  listAvsPlugins: () => ipcRenderer.invoke('avs-plugins-list'),
-  pickAvsPluginDll: () => ipcRenderer.invoke('avs-plugins-pick-dll'),
-  importAvsPlugin: (dllPath: string) => ipcRenderer.invoke('avs-plugins-import', dllPath),
-  removeAvsPlugin: (filename: string) => ipcRenderer.invoke('avs-plugins-remove', filename),
-  openAvsPluginsFolder: () => ipcRenderer.invoke('avs-plugins-open-folder'),
   // Filter template operations
   getFilterTemplates: () => ipcRenderer.invoke('get-filter-templates'),
   saveFilterTemplate: (template: any) => ipcRenderer.invoke('save-filter-template', template),
@@ -230,8 +221,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     return () => ipcRenderer.removeListener('plugin-dependency-progress', listener);
   },
   
-  listCatalogModels: () => ipcRenderer.invoke('model-catalog-list'),
-  installCatalogModel: (request: { id: string; version: string; experimental: boolean; accepted: boolean }) => ipcRenderer.invoke('model-catalog-install', request),
   // Update operations
   onUpdateDownloadProgress: (callback: (progress: { percent: number; transferred: number; total: number }) => void) => {
     const listener = (_event: unknown, progress: { percent: number; transferred: number; total: number }) => callback(progress);

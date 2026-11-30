@@ -1,9 +1,6 @@
 {
-  "avsPluginHandlers.ts": 5,
   "configHandlers.ts": 37,
   "dependencyHandlers.ts": 12,
-  "filterRepositoryHandlers.ts": 4,
-  "modelCatalogHandlers.ts": 2,
   "modelHandlers.ts": 13,
   "previewHandlers.ts": 11,
   "queueHandlers.ts": 4,

@@ -1,14 +1,13 @@
 import { dialog } from 'electron';
-import { z } from 'zod';
-import { handleValidated } from './ipcValidation';
+import { handleContract } from './ipc/handle';
 import { importAvsPlugin, listAvsPlugins, openAvsPluginsFolder, removeAvsPlugin } from './avsPlugins';
 
 export function registerAvsPluginHandlers(): void {
-  handleValidated('avs-plugins-list', z.undefined(), () => listAvsPlugins());
-  handleValidated('avs-plugins-import', z.string().min(1).max(1024), importAvsPlugin);
-  handleValidated('avs-plugins-remove', z.string().min(1).max(260), removeAvsPlugin);
-  handleValidated('avs-plugins-open-folder', z.undefined(), () => openAvsPluginsFolder());
-  handleValidated('avs-plugins-pick-dll', z.undefined(), async () => {
+  handleContract('listAvsPlugins', () => listAvsPlugins());
+  handleContract('importAvsPlugin', ([dllPath]) => importAvsPlugin(dllPath));
+  handleContract('removeAvsPlugin', ([filename]) => removeAvsPlugin(filename));
+  handleContract('openAvsPluginsFolder', () => openAvsPluginsFolder());
+  handleContract('pickAvsPluginDll', async () => {
     const res = await dialog.showOpenDialog({
       title: 'Select 64-bit AviSynth Plugin DLL',
       properties: ['openFile'],
