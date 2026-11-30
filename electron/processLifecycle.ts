@@ -1,5 +1,6 @@
 import { exec, type ChildProcess, type SpawnOptions } from 'child_process';
 import { logger } from './logger';
+import { HOST } from './platform/host';
 
 /**
  * Linux workloads run in their own process group so cancellation reaches
@@ -7,7 +8,7 @@ import { logger } from './logger';
  */
 export function createWorkloadSpawnOptions<T extends SpawnOptions>(
   options: T,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
 ): T {
   return (platform === 'win32' ? options : { ...options, detached: true }) as T;
 }

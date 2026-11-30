@@ -26,6 +26,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { RocmMode, RocmSetting, RocmStatus } from './ipc/types';
+import { HOST } from './platform/host';
 export type { RocmMode, RocmSetting, RocmStatus } from './ipc/types';
 
 export const DEFAULT_ROCM_SETTING: RocmSetting = { mode: 'auto' };
@@ -48,7 +49,7 @@ export function getRocmSetting(): RocmSetting {
 export function resolveRocmRoot(
   setting: RocmSetting = current,
   env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
   exists: (dir: string) => boolean = fs.existsSync,
 ): string | null {
   if (platform !== 'linux' || setting.mode === 'environment') return null;
@@ -78,7 +79,7 @@ export function prependLibraryPath(current: string | undefined, dir: string | nu
 export function applyRocmEnvironment(
   env: NodeJS.ProcessEnv,
   setting: RocmSetting = current,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
   exists: (dir: string) => boolean = fs.existsSync,
 ): NodeJS.ProcessEnv {
   const root = resolveRocmRoot(setting, env, platform, exists);
@@ -102,7 +103,7 @@ export function migraphxVersionFromFileName(name: string): string | null {
 export function describeRocm(
   setting: RocmSetting = current,
   env: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
 ): RocmStatus {
   const none = { root: null, migraphxVersion: null, hasMigraphxLibrary: false, hasMigraphxDriver: false };
   if (platform !== 'linux') {

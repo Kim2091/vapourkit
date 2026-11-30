@@ -32,7 +32,7 @@ const eventApi = Object.fromEntries(
 contextBridge.exposeInMainWorld('electronAPI', {
   ...contractApi,
   ...eventApi,
-  capabilities: capabilitiesFor(hostPlatform(process.platform)),
+  capabilities: capabilitiesFor(hostPlatform()),
   getFilePathFromFile: (file: File) => webUtils.getPathForFile(file),
 });
 

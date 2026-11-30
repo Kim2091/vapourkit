@@ -6,6 +6,7 @@ import { IS_WINDOWS, PATHS } from './constants';
 import { setupVSEnvironment } from './utils';
 import { TemplateManager } from './templateManager';
 import type { AvsPluginEntry, AvsPluginsState } from './avsPluginsTypes';
+import { HOST } from './platform/host';
 
 export type { AvsPluginEntry, AvsPluginsState };
 
@@ -100,7 +101,7 @@ print(json.dumps(added))`;
   });
 }
 
-export async function listAvsPlugins(platform: NodeJS.Platform = process.platform): Promise<AvsPluginsState> {
+export async function listAvsPlugins(platform: NodeJS.Platform = HOST): Promise<AvsPluginsState> {
   if (platform !== 'win32') {
     return { supported: false, pluginsDir: PATHS.AVS_PLUGINS, plugins: [] };
   }
@@ -126,7 +127,7 @@ export async function listAvsPlugins(platform: NodeJS.Platform = process.platfor
 
 export async function importAvsPlugin(
   sourcePath: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
 ): Promise<{ filename: string; functions: number; templates: string[]; message: string }> {
   if (platform !== 'win32' && !IS_WINDOWS) {
     throw new Error('AviSynth plugins (core.avs) are only supported on Windows.');
@@ -189,7 +190,7 @@ export async function importAvsPlugin(
 
 export async function removeAvsPlugin(
   filename: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
 ): Promise<{ message: string }> {
   if (platform !== 'win32') {
     throw new Error('AviSynth plugins (core.avs) are only supported on Windows.');
@@ -217,7 +218,7 @@ export async function removeAvsPlugin(
   };
 }
 
-export async function openAvsPluginsFolder(platform: NodeJS.Platform = process.platform): Promise<string> {
+export async function openAvsPluginsFolder(platform: NodeJS.Platform = HOST): Promise<string> {
   if (platform !== 'win32') {
     throw new Error('AviSynth plugins (core.avs) are only supported on Windows.');
   }

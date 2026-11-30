@@ -319,7 +319,7 @@ interface PathAlias {
  * path. Uninstalls launch through the junction so pip can remove the same
  * deep files. Either way the files live in PATHS.VS.
  */
-export async function createPipPathAlias(platform: NodeJS.Platform = process.platform): Promise<PathAlias> {
+export async function createPipPathAlias(platform: NodeJS.Platform = HOST): Promise<PathAlias> {
   const none: PathAlias = { installArgs: [], pythonPath: PATHS.PYTHON, cleanup: async () => {} };
   if (platform !== 'win32') return none;
 

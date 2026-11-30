@@ -1,5 +1,6 @@
 import * as net from 'node:net';
 import * as path from 'node:path';
+import { HOST } from './platform/host';
 
 const DISCORD_RPC_VERSION = 1;
 const MAX_FRAME_SIZE = 1024 * 1024;
@@ -83,7 +84,7 @@ export function decodeDiscordFrames(buffer: Buffer): { frames: DiscordFrame[]; r
   return { frames, remainder: buffer.subarray(offset) };
 }
 
-function getDiscordIpcEndpoints(platform: NodeJS.Platform = process.platform): string[] {
+function getDiscordIpcEndpoints(platform: NodeJS.Platform = HOST): string[] {
   if (platform === 'win32') {
     return Array.from({ length: 10 }, (_, index) => `\\\\?\\pipe\\discord-ipc-${index}`);
   }

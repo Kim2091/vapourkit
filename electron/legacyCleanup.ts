@@ -6,6 +6,7 @@ import { IS_WINDOWS, PATHS } from './constants';
 import { API3_COMPAT_DIRNAME, dropFromManifest, inspectPeVapourSynthApiFile, syncApi3Bridge, syncExternalApi3Plugin } from './api3Bridge';
 import { inspectElfVapourSynthApiFile } from './elfPluginApi';
 import type { GpuVendor } from './gpuDetection';
+import { HOST } from './platform/host';
 
 /**
  * Bundled plugin DLLs superseded by PyPI wheels that install under a DIFFERENT
@@ -180,7 +181,7 @@ const LINUX_BUNDLED_ROCM_PLUGINS: string[] = ['bm3dhip', 'dfttest2_hip', 'dfttes
 export async function applyPluginCompatibilityFixes(
   vendor: GpuVendor = 'nvidia',
   pluginsDir: string = PATHS.PLUGINS,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
 ): Promise<void> {
   await removeEntries(pluginsDir, CRASHING_PLUGIN_FILES, 'crashing plugin');
 

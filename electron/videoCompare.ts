@@ -1,6 +1,7 @@
 import * as fs from 'fs-extra';
 import { spawn } from 'child_process';
 import { resolveHostCommand } from './utils';
+import { HOST } from './platform/host';
 
 /**
  * Checks whether the video-compare executable can be launched. Windows uses
@@ -9,7 +10,7 @@ import { resolveHostCommand } from './utils';
  */
 export function resolveVideoCompareCommand(
   command: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
 ): string | null {
   return platform === 'win32'
     ? (fs.existsSync(command) ? command : null)
@@ -18,13 +19,13 @@ export function resolveVideoCompareCommand(
 
 export async function isVideoCompareAvailable(
   command: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
 ): Promise<boolean> {
   return resolveVideoCompareCommand(command, platform) !== null;
 }
 
 export function getVideoCompareUnavailableMessage(
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
 ): string {
   return platform === 'win32'
     ? 'Video comparison tool not found. Please run setup again.'

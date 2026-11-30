@@ -15,6 +15,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { prependLibraryPath } from './rocmEnvironment';
+import { HOST } from './platform/host';
 
 /** The site-packages/nvidia/<pkg>/lib folders that exist, sorted. */
 export function pipCudaLibraryDirs(
@@ -44,7 +45,7 @@ export function pipCudaLibraryDirs(
 export function applyPipCudaLibraryPath(
   env: NodeJS.ProcessEnv,
   sitePackages: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
   dirs: string[] = platform === 'linux' ? pipCudaLibraryDirs(sitePackages) : [],
 ): NodeJS.ProcessEnv {
   if (platform !== 'linux') return env;

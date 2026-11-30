@@ -12,6 +12,8 @@
 // Pure string work: no fs, no logger, nothing to mock, so every rule here can
 // be tested against real output captured from the field.
 
+import { HOST } from './platform/host';
+
 export type InstallErrorKind =
   | 'disk-full' | 'access-denied' | 'file-in-use' | 'path-too-long' | 'network' | 'timeout' | 'ssl' | 'proxy'
   | 'pip-missing' | 'pip-metadata' | 'no-matching-distribution' | 'dependency-conflict' | 'python-missing' | 'unknown';
@@ -357,7 +359,7 @@ function summaryFor(
 export function classifyInstallError(
   output: string,
   context?: { step?: string; exitCode?: number | null },
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
 ): ClassifiedInstallError {
   const lines = readableLines(output ?? '');
 

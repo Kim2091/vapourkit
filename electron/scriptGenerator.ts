@@ -17,6 +17,7 @@ import { configManager } from './configManager';
 import { logger } from './logger';
 import { timecodesPathFor } from './sourceTiming';
 import { RUNTIME_FILES, ScriptRenderer, type ScriptConfig } from './scriptRenderer';
+import { HOST } from './platform/host';
 
 export type { Filter, ModelType, RenderDeps, ScriptConfig, SegmentSelection } from './scriptRenderer';
 export { ScriptRenderer } from './scriptRenderer';
@@ -27,7 +28,7 @@ export class VapourSynthScriptGenerator {
    * accepting it here makes the platform policy testable without mutating
    * Node's read-only process.platform.
    */
-  constructor(private readonly platform: NodeJS.Platform = process.platform) {}
+  constructor(private readonly platform: NodeJS.Platform = HOST) {}
 
   private getTemplatePath(): string {
     const templateName = 'vapoursynth_template.vpy';

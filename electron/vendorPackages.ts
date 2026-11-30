@@ -16,6 +16,7 @@ import { getProvider, type BackendId } from './providers/registry';
 
 import { normalizePackageName } from './packageNames';
 import { ONNXRUNTIME_PIP_SPECS } from './onnxruntimePin';
+import { HOST } from './platform/host';
 
 export { normalizePackageName };
 
@@ -29,7 +30,7 @@ function distNameOf(spec: string): string {
  * gets installed. When another provider lands, extending vendor support is a
  * one-array edit here.
  */
-export function getBackendsForVendor(vendor: GpuVendor, platform: NodeJS.Platform = process.platform): BackendId[] {
+export function getBackendsForVendor(vendor: GpuVendor, platform: NodeJS.Platform = HOST): BackendId[] {
   if (platform === 'linux') {
     // DirectML is Windows-only. NCNN/Vulkan is the Linux default for AMD and
     // everything else, and AMD users also get MIGraphX as an option (it needs
@@ -55,7 +56,7 @@ export function getBackendsForVendor(vendor: GpuVendor, platform: NodeJS.Platfor
 }
 
 /** pip specs for every backend this vendor gets (composed from the providers). */
-export function getBackendPipPackages(vendor: GpuVendor, platform: NodeJS.Platform = process.platform): string[] {
+export function getBackendPipPackages(vendor: GpuVendor, platform: NodeJS.Platform = HOST): string[] {
   return getBackendsForVendor(vendor, platform).flatMap(id => getProvider(id).pipPackages(platform));
 }
 
@@ -73,7 +74,7 @@ export interface TorchInstall {
  * on Linux it is the CUDA one, which drags in ~2 GB of nvidia-* and triton
  * wheels, so Linux takes the CPU index explicitly.
  */
-export function getTorchInstall(vendor: GpuVendor, platform: NodeJS.Platform = process.platform): TorchInstall {
+export function getTorchInstall(vendor: GpuVendor, platform: NodeJS.Platform = HOST): TorchInstall {
   let extraArgs: string[] = [];
   if (vendor === 'nvidia') {
     extraArgs = ['--index-url', 'https://download.pytorch.org/whl/cu130'];
@@ -136,7 +137,7 @@ const VSJETPACK_CAP = '<3';
  * wheels (those come from getBackendPipPackages, so the vs-mlrt pins live in
  * the provider modules only).
  */
-export function getPypiPackages(vendor: GpuVendor, platform: NodeJS.Platform = process.platform): string[] {
+export function getPypiPackages(vendor: GpuVendor, platform: NodeJS.Platform = HOST): string[] {
   const isNvidia = vendor === 'nvidia';
   const isLinux = platform === 'linux';
   return [
@@ -203,7 +204,7 @@ export interface PipInstallStep {
  * these, and the weekly canary (.github/workflows/canary.yml) resolves them
  * for every platform and vendor, so the two cannot drift apart.
  */
-export function getPluginInstallSteps(vendor: GpuVendor, platform: NodeJS.Platform = process.platform): PipInstallStep[] {
+export function getPluginInstallSteps(vendor: GpuVendor, platform: NodeJS.Platform = HOST): PipInstallStep[] {
   const torch = getTorchInstall(vendor, platform);
   const noDeps = getNoDepsPackages(vendor);
   return [
@@ -227,7 +228,7 @@ export function getPluginInstallSteps(vendor: GpuVendor, platform: NodeJS.Platfo
  * machine reads as not-installed (the TRT wheel is missing) and offers a
  * reinstall.
  */
-export function getCheckPackageNames(vendor: GpuVendor, platform: NodeJS.Platform = process.platform): string[] {
+export function getCheckPackageNames(vendor: GpuVendor, platform: NodeJS.Platform = HOST): string[] {
   return [...new Set([
     ...getTorchInstall(vendor, platform).packages,
     ...getPypiPackages(vendor, platform),
@@ -345,7 +346,7 @@ export interface InstalledPackage {
 export function computeVendorPurge(
   vendor: GpuVendor,
   installed: InstalledPackage[],
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
 ): string[] {
   const prefixes: string[] = [];
   if (vendor !== 'nvidia') {

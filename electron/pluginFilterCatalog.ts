@@ -13,6 +13,9 @@
  * until their dependency is part of the Linux setup and has a smoke test.
  */
 
+import { HOST } from './platform/host';
+import type { Platform } from './platform/types';
+
 /**
  * Linux-safe plugin filters, grouped by the package that makes them available.
  * The names are source filenames, not user template names, so a custom template
@@ -145,7 +148,7 @@ const LINUX_PLUGIN_FILTER_SET = new Set<string>(Object.values(LINUX_PLUGIN_FILTE
 /** Select source filenames suitable for the target platform. */
 export function selectPluginFilterTemplates(
   sourceFiles: readonly string[],
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
 ): string[] {
   if (platform === 'win32') {
     return [...sourceFiles];
@@ -157,14 +160,14 @@ export function selectPluginFilterTemplates(
 }
 
 /** Whether the native platform has any supported plugin-filter catalog. */
-export function hasPluginFilterTemplates(platform: NodeJS.Platform = process.platform): boolean {
+export function hasPluginFilterTemplates(platform: NodeJS.Platform = HOST): boolean {
   return platform === 'win32' || platform === 'linux';
 }
 
 /** Whether a Linux installation needs its bundled catalog reconciled. */
 export function needsLinuxPluginFilterCatalogSync(
   storedRevision: number | undefined,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
 ): boolean {
   return platform === 'linux' && storedRevision !== LINUX_PLUGIN_FILTER_CATALOG_REVISION;
 }

@@ -18,6 +18,7 @@ import { getBackendDescriptor } from './descriptors';
 import { resolveOnnxPath } from './onnxPath';
 import type { InferenceProvider, ModelCallOptions } from './types';
 import { pyPath, pyString } from '../pythonLiteral';
+import { HOST } from '../platform/host';
 
 
 export const migraphxProvider: InferenceProvider = {
@@ -44,7 +45,7 @@ export const migraphxProvider: InferenceProvider = {
     return `clip = vk_migx_model(${inputExpr}, ${pyPath(networkPath, opts.platform)}, input_name=${pyString(inputName)}, fp16=${fp16}, num_streams=${opts.numStreams})\n`;
   },
 
-  pipPackages(platform: NodeJS.Platform = process.platform): string[] {
+  pipPackages(platform: NodeJS.Platform = HOST): string[] {
     // The wheel only exists for Linux x86_64. Decided here rather than with a
     // pip environment marker: the install check expects every spec listed, so a
     // spec pip skipped would read as missing forever.

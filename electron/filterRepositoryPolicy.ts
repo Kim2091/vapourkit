@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { normalizePackageName } from './packageNames';
 import { VAPOURSYNTH_VERSION, compareReleaseVersions } from './vapoursynthCore';
 import type { RepositoryBlocker, RepositoryEntry } from './filterRepositoryTypes';
+import { HOST } from './platform/host';
 
 export const PYPI_USER_AGENT = 'Vapourkit/2.1.0 (+https://github.com/Kim2091/vapourkit)';
 
@@ -106,7 +107,7 @@ export function isPurePythonWheel(filename: string): boolean {
 
 export function wheelMatchesRuntime(
   filename: string,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
   arch: string = process.arch,
 ): boolean {
   if (!filename.toLowerCase().endsWith('.whl')) return false;
@@ -123,7 +124,7 @@ export function wheelMatchesRuntime(
 
 export function selectCompatibleWheel(
   urls: readonly PyPiWheelFile[],
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
   arch: string = process.arch,
 ): PyPiWheelFile | null {
   const candidates = urls.filter(u => !u.yanked && u.packagetype === 'bdist_wheel' && wheelMatchesRuntime(u.filename, platform, arch));
@@ -213,7 +214,7 @@ export class RepositoryBlock extends Error {
 
 export function checkedPyPiPackage(
   record: PyPiPackageRecord,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
   arch: string = process.arch,
   coreVersion: string = VAPOURSYNTH_VERSION,
 ): { wheel: PyPiWheelFile; kind: 'VSPlugin' | 'PyScript' } {
@@ -247,7 +248,7 @@ export function checkedPyPiPackage(
 export function evaluatePyPiPackage(
   record: PyPiPackageRecord,
   installedNames: ReadonlySet<string>,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
   arch: string = process.arch,
   coreVersion: string = VAPOURSYNTH_VERSION,
 ): RepositoryEntry {

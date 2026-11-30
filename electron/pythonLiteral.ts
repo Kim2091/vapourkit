@@ -10,12 +10,14 @@
 // different file. Linux names can also hold `"`, newlines and `$`, which
 // broke the hand-quoted literals this replaces.
 
+import { HOST } from './platform/host';
+
 /** A Python string literal holding `value` exactly. */
 export function pyString(value: string): string {
   return JSON.stringify(value);
 }
 
 /** A Python string literal for a filesystem path on `platform`. */
-export function pyPath(value: string, platform: NodeJS.Platform = process.platform): string {
+export function pyPath(value: string, platform: NodeJS.Platform = HOST): string {
   return pyString(platform === 'win32' ? value.replace(/\\/g, '/') : value);
 }

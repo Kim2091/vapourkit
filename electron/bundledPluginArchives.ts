@@ -1,13 +1,14 @@
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import type { PluginLedgerEntry } from './installLedger';
+import { HOST } from './platform/host';
 
 /**
  * The legacy bundled `plugins.7z` contains Windows VapourSynth binaries.
  * Linux obtains native plugins from platform-specific PyPI wheels instead.
  */
 export function shouldExtractBundledPluginArchives(
-  platform: NodeJS.Platform = process.platform
+  platform: NodeJS.Platform = HOST
 ): boolean {
   return platform === 'win32';
 }

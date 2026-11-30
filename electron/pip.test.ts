@@ -2,6 +2,9 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { EventEmitter } from 'events';
 
 vi.mock('child_process', () => ({ spawn: vi.fn() }));
+// The host the code under test believes it runs on (platform/host.ts).
+const host = vi.hoisted(() => ({ platform: 'linux' as 'win32' | 'linux' }));
+vi.mock('./platform/host', () => ({ get HOST() { return host.platform; } }));
 vi.mock('./logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
 }));
@@ -174,8 +177,7 @@ describe('pipInstall', () => {
 
   it('installs through the short prefix and uninstalls through the junction when asked', async () => {
     const children = spawns();
-    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!;
-    Object.defineProperty(process, 'platform', { value: 'win32' });
+    host.platform = 'win32';
     try {
       const install = pipInstall(['torch'], { step: 'x', shortPrefix: true });
       await flush();
@@ -192,7 +194,7 @@ describe('pipInstall', () => {
       children[1].exit(0);
       await uninstall;
     } finally {
-      Object.defineProperty(process, 'platform', platform);
+      host.platform = 'linux';
     }
   });
 

@@ -355,7 +355,7 @@ export async function isCommandAvailable(command: string, probeArgs: string[] = 
 export function resolveHostCommand(
   command: string,
   environment: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
 ): string | null {
   const pathApi = platform === 'linux' ? path.posix : path;
 
@@ -471,7 +471,7 @@ export async function resolveSupportedPythonCommand(
   // installed 3.14/3.13/3.12.
   candidates: string[] = ['python3', 'python', 'python3.14', 'python3.13', 'python3.12'],
   environment: NodeJS.ProcessEnv = process.env,
-  platform: NodeJS.Platform = process.platform,
+  platform: NodeJS.Platform = HOST,
 ): Promise<SupportedPythonResolution> {
   const checked = new Set<string>();
   const detected: PythonCommandCandidate[] = [];
