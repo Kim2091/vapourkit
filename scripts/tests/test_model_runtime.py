@@ -417,6 +417,10 @@ class ModelRuntimeTests(unittest.TestCase):
             self.assertGreater(np.abs(np.diff(p[4, 0], axis=0)).max(), 0.2)
             self.assertGreater(np.abs(p[3] - p[5]).max(), 0.05)
             self.assertFalse(np.array_equal(p[0], p[8]))
+            single = runtime.validation_pattern(1, h, w)
+            self.assertEqual(single.shape, (1, 3, h, w))
+            self.assertGreater(np.abs(np.diff(single[0, 0], axis=0)).max(), 0.2)
+            np.testing.assert_array_equal(single[0], p[4])
 
     def test_reduced_precision_tier_tolerates_sparse_edge_error_but_not_corruption(self):
         ref = np.full((1, 3, 32, 32), 0.5, np.float32)
