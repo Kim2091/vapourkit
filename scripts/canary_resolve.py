@@ -85,8 +85,9 @@ def resolve_step(step: dict, constraints: list[str], work: Path) -> dict[str, st
     }
 
 
-def resolve_plan(plan: list[dict]) -> dict[str, str]:
+def resolve_plan(plan: list[dict], lock: list[str] | None = None) -> dict[str, str]:
     resolved: dict[str, str] = {}
+    # A locked plan (printInstallPlan --lock) carries its own -c.
     constraints: list[str] = []
     extra_index: list[str] = []
     with tempfile.TemporaryDirectory(prefix='vk-canary-') as tmp:
@@ -97,7 +98,8 @@ def resolve_plan(plan: list[dict]) -> dict[str, str]:
             if step['id'] == 'torch':
                 # Hold later steps to this torch, and let them find it on the
                 # index it came from (local versions like +cu130 match ==X).
-                constraints = [f'{name}=={got[name].split("+")[0]}' for name in ('torch', 'torchvision') if name in got]
+                if not lock:
+                    constraints = [f'{name}=={got[name].split("+")[0]}' for name in ('torch', 'torchvision') if name in got]
                 args = step['args']
                 if '--index-url' in args:
                     extra_index = ['--extra-index-url', args[args.index('--index-url') + 1]]
@@ -139,9 +141,32 @@ def main() -> int:
     parser.add_argument('--baseline', required=True, type=Path)
     parser.add_argument('--out', type=Path, help='write {key: resolved} here')
     parser.add_argument('--update', action='store_true', help="accept today's resolve into the baseline")
+    parser.add_argument('--lock', type=Path, help='resolve under this lock (include/python-env/lock/<key>.txt) instead: '
+                        'checks the lock still installs with pip, and nothing else')
     args = parser.parse_args()
 
     plan = json.loads(args.plan.read_text(encoding='utf-8'))
+    if args.lock:
+        lock = [line.strip() for line in args.lock.read_text(encoding='utf-8').splitlines() if '==' in line and not line.startswith('#')]
+        print(f'[{args.key}] resolving {len(plan)} pip steps under {args.lock.name}')
+        try:
+            resolved = resolve_plan(plan, lock)
+        except RuntimeError as error:
+            annotate('error', f'[{args.key}] the lock no longer installs: {error}')
+            return 1
+        pinned = {canonicalize_name(line.split('==')[0]): line.split('==')[1] for line in lock}
+        def same(a: str | None, b: str) -> bool:
+            # PEP 440 equality: vs-mlrt's wheels call themselves v17.1.1.
+            try:
+                return a is not None and Version(a) == Version(b)
+            except InvalidVersion:
+                return a == b
+        off = [f'{n} {v} (lock {pinned.get(n)})' for n, v in resolved.items() if not same(pinned.get(n), v)]
+        if off:
+            annotate('error', f'[{args.key}] pip installs packages the lock does not pin as resolved: {"; ".join(off)}')
+            return 1
+        print(f'[{args.key}] OK: the lock installs ({len(resolved)} packages, all as pinned)')
+        return 0
     print(f'[{args.key}] resolving {len(plan)} pip steps')
     try:
         resolved = dict(sorted(resolve_plan(plan).items()))

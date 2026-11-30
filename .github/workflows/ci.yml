@@ -47,7 +47,8 @@ jobs:
           python-version: '3.12'
       - name: Install model unit-test dependencies
         if: ${{ hashFiles('scripts/tests/test_model_runtime.py') != '' }}
-        run: python -m pip install numpy onnx onnxruntime==1.23.2
+        # Versions from the lock the app installs on Linux NVIDIA, Python 3.12.
+        run: python -m pip install numpy onnx onnxruntime -c include/python-env/lock/linux-nvidia-py3.12.txt
       - name: Test model contracts and engine publication (offline fixtures)
         if: ${{ hashFiles('scripts/tests/test_model_runtime.py') != '' }}
         run: python -m unittest discover -s scripts/tests -p test_model_runtime.py -v

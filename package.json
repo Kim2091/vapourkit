@@ -94,6 +94,7 @@
             "include/vk_gpus.py",
             "include/stock-app-config.json",
             "include/component-catalog.json",
+            "include/python-env/lock/*.txt",
             "package.json",
             "!data/**/*",
             "!node_modules/onnxruntime-node/bin/*/darwin/**",
@@ -120,6 +121,7 @@
             "include/vk_gpus.py",
             "include/stock-app-config.json",
             "include/component-catalog.json",
+            "include/python-env/lock/*.txt",
             "node_modules/7zip-bin/**/*"
         ],
         "win": {

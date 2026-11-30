@@ -53,6 +53,13 @@ jobs:
         run: npx tsx scripts/printInstallPlan.ts --platform ${{ matrix.platform }} --vendor ${{ matrix.vendor }} --out plan.json
       - name: Resolve and compare
         run: python scripts/canary_resolve.py --plan plan.json --key ${{ env.KEY }} --baseline .github/canary/resolved.json --out result.json
+      # The lock the app ships must still install as pinned (nothing yanked,
+      # no wheel withdrawn). Runs even when the fresh resolve above failed.
+      - name: Check the lock still installs
+        if: always()
+        run: |
+          npx tsx scripts/printInstallPlan.ts --platform ${{ matrix.platform }} --vendor ${{ matrix.vendor }} --lock include/python-env/lock/${{ env.KEY }}.txt --out locked-plan.json
+          python scripts/canary_resolve.py --plan locked-plan.json --key ${{ env.KEY }} --baseline .github/canary/resolved.json --lock include/python-env/lock/${{ env.KEY }}.txt
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -6,6 +6,7 @@
 // (.github/workflows/canary.yml) resolves exactly these.
 //
 //   npx tsx scripts/printInstallPlan.ts --platform linux --vendor nvidia --out plan.json
+//   ... --lock include/python-env/lock/linux-nvidia-py3.14.txt   (the steps as a locked install runs them)
 //
 // It writes to a file because the logger these modules load prints to stdout.
 //
@@ -35,6 +36,11 @@ const resolve = Module._resolveFilename;
 Module._resolveFilename = (request, ...rest) => (request === 'electron' ? 'electron-stub' : resolve(request, ...rest));
 require.cache['electron-stub'] = { id: 'electron-stub', filename: 'electron-stub', loaded: true, exports: electronStub } as NodeJS.Module;
 
+function optionalArg(name: string): string | undefined {
+  const index = process.argv.indexOf(`--${name}`);
+  return index >= 0 ? process.argv[index + 1] : undefined;
+}
+
 function arg(name: string): string {
   const index = process.argv.indexOf(`--${name}`);
   const value = index >= 0 ? process.argv[index + 1] : undefined;
@@ -51,6 +57,8 @@ async function main() {
   const out = arg('out');
   const { VAPOURSYNTH_PIP_SPEC } = await import('../electron/constants');
   const { getPluginInstallSteps } = await import('../electron/vendorPackages');
+  const { applyLock } = await import('../electron/pythonLock');
+  const lock = optionalArg('lock');
   if (!['nvidia', 'amd', 'intel', 'unknown'].includes(vendor) || (platform !== 'win32' && platform !== 'linux')) {
     console.error(`unknown platform or vendor: ${platform} ${vendor}`);
     process.exit(2);
@@ -58,7 +66,7 @@ async function main() {
   const plan = [
     // dependencyManager's core setup
     { id: 'core', packages: [VAPOURSYNTH_PIP_SPEC, 'vapoursynth-bestsource'], args: ['--upgrade'] },
-    ...getPluginInstallSteps(vendor as GpuVendor, platform),
+    ...applyLock(getPluginInstallSteps(vendor as GpuVendor, platform), lock ? path.resolve(lock) : null),
   ];
   fs.writeFileSync(out, `${JSON.stringify(plan, null, 2)}\n`);
 }

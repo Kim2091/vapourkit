@@ -4,9 +4,11 @@ import * as path from 'path';
 import * as os from 'os';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
-import { PATHS } from './constants';
+import { IS_WINDOWS, PATHS, PYTHON_VERSION } from './constants';
 import { configManager } from './configManager';
 import { getBundledBasePath } from './utils';
+import { applyLock, findLock } from './pythonLock';
+import { pythonVersionFromSitePackages } from './launchRequirements';
 import { canImportModules, pipInstall, pipList, pipUninstall, PipLockAbortedError, withPipLock, type ImportCheck } from './pip';
 import { shouldExtractBundledPluginArchives } from './bundledPluginArchives';
 import { installPluginTemplates } from './templateInstaller';
@@ -564,7 +566,12 @@ export class PluginInstaller {
       logger.info('=== Step 1: Installing PyTorch and torchvision ===');
       // The three pip runs below come from getPluginInstallSteps, which the
       // weekly canary also resolves.
-      const steps = getPluginInstallSteps(vendor);
+      // Pinned by the lock for this platform, vendor and Python when there is
+      // one (see pythonLock.ts), so the install gets the tested set.
+      const pythonVersion = IS_WINDOWS ? PYTHON_VERSION.split('.').slice(0, 2).join('.') : pythonVersionFromSitePackages(PATHS.SITE_PACKAGES);
+      const lockFile = findLock(getBundledBasePath(), process.platform, vendor, pythonVersion);
+      logger.info(lockFile ? `Installing under the lock ${path.basename(lockFile)}` : `No lock for Python ${pythonVersion ?? 'unknown'}; installing the newest compatible versions`);
+      const steps = applyLock(getPluginInstallSteps(vendor), lockFile);
       const torchInstall = steps.find(s => s.id === 'torch')!;
       const pytorchResult = await this.runPipInstall(
         'Installing PyTorch',
