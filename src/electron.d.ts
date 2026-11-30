@@ -76,8 +76,8 @@ export interface RocmSettingResult {
  */
 export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
   // Contract methods whose payloads the renderer types (RendererTypedMethod):
-  // the queue and filter templates are this side's records, which main only
-  // checks are objects and stores.
+  // the queue, filter templates and workflows are this side's records, which
+  // main only checks are objects and stores.
   getQueue: () => Promise<QueueItem[]>;
   saveQueue: (queue: QueueItem[]) => Promise<{ success: boolean; error?: string }>;
   /** Blocks until written: for saving while the window closes. */
@@ -85,6 +85,8 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
   getFilterTemplates: () => Promise<FilterTemplate[]>;
   saveFilterTemplate: (template: FilterTemplate) => Promise<{ success: boolean; error?: string }>;
   importTemplateFile: (filePath: string) => Promise<{ success: boolean; template?: FilterTemplate; error?: string; warnings?: string[] }>;
+  exportWorkflow: (workflow: WorkflowData, filePath: string) => Promise<{ success: boolean; error?: string }>;
+  importWorkflow: (filePath: string) => Promise<{ success: boolean; workflow?: WorkflowData; error?: string }>;
 
   checkEncodingSupport: (request: { encoder: import('../electron/encodingSupportTypes').NvencEncoder; pixelFormat: string }) => Promise<import('../electron/encodingSupportTypes').EncodingSupport>;
   getPipelineSettings: () => Promise<import('../electron/pipelineSettings').PipelineSettings>;
@@ -104,9 +106,7 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
   // Video operations
   /** One video file, for a step that matches against footage outside the chain. */
   onAlignProgress: (callback: (progress: { id: string; progress: number; message: string }) => void) => () => void;
-  getVideoInfo: (filePath: string) => Promise<VideoInfo>;
   onVideoIndexProgress: (callback: (progress: { percentage: number; complete: boolean }) => void) => () => void;
-  readVideoFile: (filePath: string) => Promise<ArrayBuffer>;
   getVideoThumbnail: (filePath: string) => Promise<string | null>;
   getVideoFrameAt: (filePath: string, frameNumber: number, fps: number) => Promise<string | null>;
 
@@ -282,10 +282,6 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
 
   // File operations
   fileExists: (filePath: string) => Promise<boolean>;
-  
-  // Workflow operations
-  exportWorkflow: (workflow: WorkflowData, filePath: string) => Promise<{ success: boolean; error?: string }>;
-  importWorkflow: (filePath: string) => Promise<{ success: boolean; workflow?: WorkflowData; error?: string }>;
   
   // Plugin dependency operations
   /**

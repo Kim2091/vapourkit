@@ -1,13 +1,16 @@
-import { ipcMain } from 'electron';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
 import { encodingFrom, resolveEncodingArgs, type EncodingSettings } from './encodingSettings';
+import { handleContract } from './ipc/handle';
 
 /**
  * Registers all workflow-related IPC handlers
  */
 export function registerWorkflowHandlers() {
-  ipcMain.handle('export-workflow', async (event, workflow: any, filePath: string) => {
+  handleContract('exportWorkflow', async ([exported, filePath]) => {
+    // The contract checks it is an object with a filter list; the fields are
+    // read as the renderer's WorkflowData.
+    const workflow: any = exported;
     logger.info(`Exporting workflow to: ${filePath}`);
     try {
       const toml = require('@iarna/toml');
@@ -103,7 +106,7 @@ export function registerWorkflowHandlers() {
     }
   });
 
-  ipcMain.handle('import-workflow', async (event, filePath: string) => {
+  handleContract('importWorkflow', async ([filePath]) => {
     logger.info(`Importing workflow from: ${filePath}`);
     try {
       const toml = require('@iarna/toml');

@@ -1,7 +1,7 @@
 // electron/videoInfoHandlers.ts
 //
-// IPC for reading a source video: its metadata (indexing it with BestSource,
-// with progress) and its bytes. Split out of videoHandlers.ts.
+// IPC for reading a source video's metadata (indexing it with BestSource,
+// with progress). Split out of videoHandlers.ts.
 
 import { BrowserWindow } from 'electron';
 import * as path from 'path';
@@ -9,11 +9,11 @@ import * as fs from 'fs-extra';
 import { logger } from './logger';
 import { extractVideoMetadata, getVideoFrameCount } from './videoUtils';
 import { formatBytes } from './ipcUtilities';
-import { handleValidated } from './ipcValidation';
-import { z } from 'zod';
+import { handleContract } from './ipc/handle';
+import type { SourceVideoInfo } from './ipc/contract';
 
 export function registerVideoInfoHandlers(mainWindow: BrowserWindow | null) {
-  handleValidated('get-video-info', z.string().min(1), async (filePath) => {
+  handleContract('getVideoInfo', async ([filePath]) => {
     logger.info(`Getting video info for: ${filePath}`);
     try {
       const stats = await fs.stat(filePath);
@@ -35,7 +35,7 @@ export function registerVideoInfoHandlers(mainWindow: BrowserWindow | null) {
         }
       }
 
-      const info = {
+      const info: SourceVideoInfo = {
         path: filePath,
         name: path.basename(filePath),
         size: stats.size,
@@ -59,24 +59,6 @@ export function registerVideoInfoHandlers(mainWindow: BrowserWindow | null) {
       // Inner finally already sent the terminal event if frame counting started.
       // Earlier failures (stat/metadata) happen before the renderer shows any
       // progress UI, so no terminal event is required.
-      throw error;
-    }
-  });
-
-  handleValidated('read-video-file', z.string().min(1), async (filePath) => {
-    try {
-      // Check file size first to prevent loading massive files into memory
-      const stats = await fs.stat(filePath);
-
-      // Warning: Reading large files into memory can cause the app to crash.
-      // For playback, use the 'video://' protocol instead.
-      if (stats.size > 500 * 1024 * 1024) {
-         logger.warn(`Reading large file into memory: ${filePath} (${formatBytes(stats.size)})`);
-      }
-
-      return await fs.readFile(filePath);
-    } catch (error) {
-      logger.error('Error reading video file:', error);
       throw error;
     }
   });

@@ -40,13 +40,11 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('align-progress', listener);
     return () => { ipcRenderer.removeListener('align-progress', listener); };
   },
-  getVideoInfo: (filePath: string) => ipcRenderer.invoke('get-video-info', filePath),
   onVideoIndexProgress: (callback: (progress: { percentage: number; complete: boolean }) => void) => {
     const listener = (event: any, progress: { percentage: number; complete: boolean }) => callback(progress);
     ipcRenderer.on('video-index-progress', listener);
     return () => ipcRenderer.removeListener('video-index-progress', listener);
   },
-  readVideoFile: (filePath: string) => ipcRenderer.invoke('read-video-file', filePath),
   getVideoThumbnail: (filePath: string) => ipcRenderer.invoke('get-video-thumbnail', filePath),
   getVideoFrameAt: (filePath: string, frameNumber: number, fps: number) => ipcRenderer.invoke('get-video-frame-at', filePath, frameNumber, fps),
   getOutputResolution: (videoPath: string, modelPath: string | null, defaultBackend?: string, upscalingEnabled?: boolean, filters?: any, upscalePosition?: number, numStreams?: number, sourceFps?: number) =>
@@ -198,10 +196,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   
   // File operations
   fileExists: (filePath: string) => ipcRenderer.invoke('file-exists', filePath),
-  
-  // Workflow operations
-  exportWorkflow: (workflow: any, filePath: string) => ipcRenderer.invoke('export-workflow', workflow, filePath),
-  importWorkflow: (filePath: string) => ipcRenderer.invoke('import-workflow', filePath),
   
   // Filter configurations
   getFilterConfigurations: () => ipcRenderer.invoke('get-filter-configurations'),

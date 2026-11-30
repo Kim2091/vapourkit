@@ -20,7 +20,7 @@
 import { z } from 'zod';
 import type { UpdateInfo, UpdateMode, UpdateReport, UpdateResult } from './types';
 import type { TemplateDecision } from '../templateReconcile';
-import type { ExternalTrackProbed } from '../mediaTracks';
+import type { ContainerTrack, ExternalTrackProbed } from '../mediaTracks';
 import type { SideChainAlignment } from '../chainGraph';
 import type { RepositoryEntry } from '../filterRepositoryTypes';
 import type { AvsPluginsState } from '../avsPluginsTypes';
@@ -85,7 +85,7 @@ const discordActivity = z.object({
 
 /**
  * Records main stores as they come and hands back unread (the queue, filter
- * templates). Main checks they are objects; their fields are the renderer's
+ * templates, workflows). Main checks they are objects; their fields are the renderer's
  * business, so the renderer declares their types (see RendererTypedMethod).
  */
 const record = z.looseObject({});
@@ -94,6 +94,27 @@ type StoredRecord = object;
 
 /** A filter template: main validates the rest (filterValidation.ts). */
 const filterTemplate = z.looseObject({ name: z.string().min(1), code: z.string() });
+
+/** A source video as get-video-info reads it (videoInfoHandlers.ts). */
+export interface SourceVideoInfo {
+  path: string;
+  name: string;
+  size: number;
+  sizeFormatted: string;
+  resolution?: string;
+  fps?: number;
+  pixelFormat?: string;
+  codec?: string;
+  container?: string;
+  scanType?: string;
+  colorSpace?: string;
+  duration?: string;
+  frameCount?: number;
+  tracks?: ContainerTrack[];
+}
+
+/** A workflow to export: main reads its filters and encoding settings. */
+const workflowToExport = z.looseObject({ filters: z.array(record) });
 
 export const ipcContract = {
   // In-app updates (updateHandlers.ts)
@@ -179,6 +200,14 @@ export const ipcContract = {
   deleteFilterTemplate: def('delete-filter-template', z.tuple([z.string().min(1)]))<{ success: boolean; error?: string }>(),
   importTemplateFile: def('import-template-file', z.tuple([z.string().min(1)]))<{ success: boolean; template?: StoredRecord; error?: string; warnings?: string[] }>(),
 
+  // Workflow files (workflowHandlers.ts)
+  exportWorkflow: def('export-workflow', z.tuple([workflowToExport, z.string().min(1)]))<{ success: boolean; error?: string }>(),
+  importWorkflow: def('import-workflow', z.tuple([z.string().min(1)]))<{ success: boolean; workflow?: StoredRecord; error?: string }>(),
+
+  // Reading a source video (videoInfoHandlers.ts); indexing progress arrives
+  // as 'video-index-progress' events.
+  getVideoInfo: def('get-video-info', z.tuple([z.string().min(1)]))<SourceVideoInfo>(),
+
   // The model catalog (modelCatalogHandlers.ts)
   listCatalogModels: def('model-catalog-list', none)<ComponentSnapshot>(),
   installCatalogModel: def('model-catalog-install', z.tuple([z.object({
@@ -208,4 +237,5 @@ export type ContractApi = {
  */
 export type RendererTypedMethod =
   | 'getQueue' | 'saveQueue' | 'saveQueueSync'
-  | 'getFilterTemplates' | 'saveFilterTemplate' | 'importTemplateFile';
+  | 'getFilterTemplates' | 'saveFilterTemplate' | 'importTemplateFile'
+  | 'exportWorkflow' | 'importWorkflow';
