@@ -5,7 +5,7 @@ import * as path from 'path';
 const fixture = vi.hoisted(() => ({ python: process.env.VK_MODEL_TEST_PYTHON, model: process.env.VK_ADORE_TEST_MODEL }));
 vi.mock('./constants', async () => {
   const path = await import('path'); const os = await import('os');
-  return { IS_WINDOWS: process.platform === 'win32', PATHS: { PYTHON: fixture.python, APP_DATA: path.join(os.tmpdir(), `vk-adore-import-${process.pid}`) } };
+  return { PATHS: { PYTHON: fixture.python, APP_DATA: path.join(os.tmpdir(), `vk-adore-import-${process.pid}`) } };
 });
 vi.mock('./logger', () => ({ logger: { model: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 vi.mock('./utils', () => ({ getBundledBasePath: () => process.cwd() }));

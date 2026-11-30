@@ -17,13 +17,14 @@ import {
   type PyPiWheelFile,
 } from './filterRepositoryPolicy';
 import type { RepositoryEntry } from './filterRepositoryTypes';
-import { IS_WINDOWS, PATHS, PYPI_EXTRA_INDEX_ARGS, VAPOURSYNTH_VERSION } from './constants';
+import { PATHS, PYPI_EXTRA_INDEX_ARGS, VAPOURSYNTH_VERSION } from './constants';
 import { normalizePackageName } from './packageNames';
 import { pipInstall, pipList, pipUninstall, throwIfFailed, withPipLock } from './pip';
 import { syncApi3Bridge } from './api3Bridge';
 import { setupVSEnvironment } from './utils';
 import { TemplateManager } from './templateManager';
 import { logger } from './logger';
+import { HOST } from './platform/host';
 
 const PYPI_SIMPLE_URL = 'https://pypi.org/simple/';
 const VS_WHEELS_SIMPLE_URL = 'https://jaded-encoding-thaumaturgy.github.io/vs-wheels/simple/';
@@ -450,11 +451,12 @@ export async function installRepositoryPackage(id: string): Promise<{ message: s
       const step = `Installing ${record.name}`;
       throwIfFailed(await pipInstall([`${record.name}==${record.version}`], {
         step,
-        shortPrefix: IS_WINDOWS,
+        // The short-path alias pip needs on Windows; a no-op elsewhere.
+        shortPrefix: true,
         extraArgs: ['--prefer-binary', '--constraint', constraintPath, ...PYPI_EXTRA_INDEX_ARGS],
       }), step);
 
-      if (IS_WINDOWS) {
+      if (HOST === 'win32') {
         await syncApi3Bridge(PATHS.PLUGINS);
       }
 
@@ -520,7 +522,7 @@ export async function uninstallRepositoryPackage(id: string): Promise<{ message:
   try {
     return await withPipLock(async () => {
       const step = `Uninstalling ${norm}`;
-      throwIfFailed(await pipUninstall([norm], { step, shortPrefix: IS_WINDOWS }), step);
+      throwIfFailed(await pipUninstall([norm], { step, shortPrefix: true }), step);
 
       const ledger = await readTemplateLedger();
       const recorded = ledger[norm] ?? [];

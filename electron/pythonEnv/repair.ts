@@ -14,7 +14,6 @@ import { environmentPythonVersion, lockForEnvironment } from './version';
 import { applyChanges, parseLock, planReconcile, reconcileIndexArgs, torchClosure } from '../lockReconcile';
 import {
   PATHS,
-  IS_WINDOWS,
   PYPI_EXTRA_INDEX_ARGS,
   VAPOURSYNTH_PIP_SPEC,
   VAPOURSYNTH_VERSION,
@@ -27,6 +26,7 @@ import { findProjectsNeedingNewerCore, isNewerThanPin, readInstalledVapourSynthV
 import { readLedger, writeLedger, type UpdateReportDraft } from '../installLedger';
 import type { SetupReporter } from '../setupReporter';
 import { configureVapourSynthForVenv, ensurePipWorks, vapourSynthConfigMentionsVenv } from './provision';
+import { HOST_CAPABILITIES } from '../platform/host';
 
 /**
  * Reinstalls the VapourSynth core at the pin when a newer one is found.
@@ -276,7 +276,7 @@ export async function repairEnvironment(reporter: SetupReporter, report: UpdateR
   await ensurePipWorks(reporter);
   // Installs from before the setup step existed have no VSScript config
   // on Linux; writing it is one Python start, so only when it is absent.
-  if (!IS_WINDOWS && !await vapourSynthConfigMentionsVenv()) {
+  if (HOST_CAPABILITIES.hostPython && !await vapourSynthConfigMentionsVenv()) {
     await configureVapourSynthForVenv();
   }
   await enforceVapourSynthPin(reporter);

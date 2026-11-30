@@ -2,7 +2,8 @@
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
-import { IS_WINDOWS, PATHS } from './constants';
+import { PATHS } from './constants';
+import { hostPlatform, sharedLib } from './platform/types';
 import { API3_COMPAT_DIRNAME, dropFromManifest, inspectPeVapourSynthApiFile, syncApi3Bridge, syncExternalApi3Plugin } from './api3Bridge';
 import { inspectElfVapourSynthApiFile } from './elfPluginApi';
 import type { GpuVendor } from './gpuDetection';
@@ -206,7 +207,7 @@ export async function applyPluginCompatibilityFixes(
     }
   }
 
-  const ortCudaPlugin = path.join(pluginsDir, 'ort-cuda', IS_WINDOWS ? 'vsort.dll' : 'libvsort.so');
+  const ortCudaPlugin = path.join(pluginsDir, 'ort-cuda', sharedLib(hostPlatform(platform), 'vsort'));
   const ortCudaDir = path.join(pluginsDir, 'ort-cuda');
   const ortDir = path.join(pluginsDir, 'ort');
 

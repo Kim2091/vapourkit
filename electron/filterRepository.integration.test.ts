@@ -13,7 +13,6 @@ vi.mock('./constants', async () => {
   const o = await import('os');
   const root = environment.root ?? p.join(o.tmpdir(), 'vk-pypi-inactive');
   return {
-    IS_WINDOWS: process.platform === 'win32',
     VAPOURSYNTH_VERSION: '82',
     PIP_NETWORK_ARGS: ['--retries', '2', '--timeout', '15', '--progress-bar', 'off'],
     PYPI_EXTRA_INDEX_ARGS: ['--extra-index-url', 'https://jaded-encoding-thaumaturgy.github.io/vs-wheels/simple'],

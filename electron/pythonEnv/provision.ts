@@ -13,7 +13,6 @@ import { pipInstall, probePip, runGetPip, throwIfFailed } from '../pip';
 import {
   PATHS,
   PYTHON_VERSION,
-  IS_WINDOWS,
   VAPOURSYNTH_PIP_SPEC,
   clearLinuxSitePackagesCache,
 } from '../constants';
@@ -22,6 +21,7 @@ import { embeddedPythonRequiredFiles, judgePipProbe, missingEmbeddedPythonFiles 
 import { runCommand, resolveSupportedPythonCommand } from '../utils';
 import { migrateLegacyPortableLayout } from '../legacyCleanup';
 import type { SetupReporter } from '../setupReporter';
+import { HOST_CAPABILITIES } from '../platform/host';
 
 /** The embedded-Python files that are missing or empty (Windows only). */
 export async function missingEmbeddedFiles(): Promise<string[]> {
@@ -136,16 +136,17 @@ export async function vapourSynthConfigMentionsVenv(): Promise<boolean> {
 }
 
 export async function setupPythonRuntime(reporter: SetupReporter): Promise<void> {
-  const what = IS_WINDOWS ? 'embedded Python' : 'a Python virtual environment';
+  const { hostPython } = HOST_CAPABILITIES;
+  const what = hostPython ? 'a Python virtual environment' : 'embedded Python';
   logger.dependency(`Setting up ${what}`);
   const progress = (value: number, message: string) =>
     reporter.progress({ type: 'python-setup', component: 'Python Embedded', progress: value, message });
 
   progress(0, `Setting up ${what} for VapourSynth...`);
-  if (IS_WINDOWS) {
-    await ensureEmbeddedPython(reporter, progress);
-  } else {
+  if (hostPython) {
     await ensureVenv(progress);
+  } else {
+    await ensureEmbeddedPython(reporter, progress);
   }
 
   progress(50, 'Configuring Python paths...');
@@ -174,7 +175,7 @@ export async function setupPythonRuntime(reporter: SetupReporter): Promise<void>
     extraArgs: ['--upgrade'],
   }), 'Installing VapourSynth');
 
-  if (!IS_WINDOWS) {
+  if (hostPython) {
     await configureVapourSynthForVenv();
   }
 
@@ -258,7 +259,7 @@ async function ensureVenv(progress: RuntimeProgress): Promise<void> {
  * every setup, not only fresh installs, so existing installs pick up changes.
  */
 async function configureImportPaths(): Promise<void> {
-  if (IS_WINDOWS) {
+  if (!HOST_CAPABILITIES.hostPython) {
     // pythonXY._pth holds the embedded runtime's import roots; site-packages
     // must come before vs-scripts so pip-installed packages win over bundled
     // scripts.

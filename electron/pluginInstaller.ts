@@ -57,6 +57,7 @@ import {
 } from './vendorPackages';
 import * as _7z from '7zip-min';
 import { extract7z } from './archive';
+import { HOST } from './platform/host';
 
 /** A reinstall that keeps what the user changed, or one that restores everything shipped. */
 export type InstallMode = 'partial' | 'complete';
@@ -549,7 +550,7 @@ export class PluginInstaller {
   /** The steps of an install, in order; see runInstallAttempt. */
   private installSteps(context: InstallContext): InstallStep[] {
     const pipStep = (id: PipInstallStep['id']) => context.pipSteps.find(step => step.id === id);
-    const migraphx = process.platform === 'win32' && getBackendsForVendor(context.vendor).includes('migraphx');
+    const migraphx = HOST === 'win32' && getBackendsForVendor(context.vendor).includes('migraphx');
     return [
       { title: 'Ensuring setuptools and wheel are installed', run: () => this.runPipInstall('Installing setuptools and wheel', ['setuptools', 'wheel'], 0, 3, ['--upgrade']) },
       ...(context.mode === 'complete' ? [{ title: 'Removing plugin packages for a complete reinstall', run: () => this.removePluginPackages() }] : []),
@@ -615,7 +616,7 @@ export class PluginInstaller {
     }
     // The Windows MIGraphX runtime is not a pip package, so the purge above
     // never sees it: drop it here when this machine no longer gets MIGraphX.
-    if (process.platform === 'win32' && !getBackendsForVendor(vendor).includes('migraphx')) {
+    if (HOST === 'win32' && !getBackendsForVendor(vendor).includes('migraphx')) {
       await MigxRuntimeManager.remove().catch((error) => {
         logger.warn('Failed to remove the MIGraphX runtime (continuing anyway):', error);
       });

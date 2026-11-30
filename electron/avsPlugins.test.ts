@@ -19,7 +19,6 @@ vi.mock('./constants', async () => {
   const o = await import('os');
   const root = p.join(o.tmpdir(), 'vk-avs-test-' + process.pid);
   return {
-    IS_WINDOWS: true,
     PATHS: {
       PYTHON: 'python',
       CONFIG: p.join(root, 'config'),

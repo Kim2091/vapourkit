@@ -34,7 +34,8 @@ vi.mock('./utils', async () => {
 });
 
 import { ensureTrtexecShim } from './trtexecShim';
-import { IS_WINDOWS, PATHS } from './constants';
+import { PATHS } from './constants';
+import { HOST } from './platform/host';
 
 const BUILDER_MARKER = '# staged by trtexecShim.test.ts\n';
 
@@ -64,7 +65,7 @@ describe('ensureTrtexecShim', () => {
     // -u keeps the [vk-build] progress lines flowing live to vspipe's stderr
     expect(shim).toContain('-u');
     // vsmlrt's arguments must reach the builder verbatim
-    expect(shim).toContain(IS_WINDOWS ? '%*' : '"$@"');
+    expect(shim).toContain(HOST === 'win32' ? '%*' : '"$@"');
   });
 
   it('restages a missing application helper before returning a usable builder', async () => {
@@ -77,7 +78,7 @@ describe('ensureTrtexecShim', () => {
   it('restores the environment vsmlrt strips before spawning it', async () => {
     const shim = await fs.readFile(await ensureTrtexecShim(), 'utf-8');
 
-    if (IS_WINDOWS) {
+    if (HOST === 'win32') {
       // vsmlrt passes {"CUDA_MODULE_LOADING": "LAZY"} and nothing else
       expect(shim).toMatch(/set "SystemRoot=.+"/);
       expect(shim).toMatch(/set "PATH=.+System32;.+"/);

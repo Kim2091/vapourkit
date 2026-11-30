@@ -58,10 +58,6 @@ export const PYPI_EXTRA_INDEX_ARGS = [
 // the error classifier reads from.
 export const PIP_NETWORK_ARGS = ['--retries', '5', '--timeout', '30', '--progress-bar', 'off'];
 
-// The host's platform. New code should take a Platform parameter instead
-// (electron/platform/), so both platforms' behaviour can be tested anywhere.
-export const IS_WINDOWS = HOST === 'win32';
-
 // Embedded Python version installed by the Windows bootstrap. This is also the
 // first supported Linux ABI; the actual Linux site-packages path is queried
 // from its venv interpreter below.

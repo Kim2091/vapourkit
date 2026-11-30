@@ -2,7 +2,7 @@ import * as path from 'path';
 import * as fs from 'fs-extra';
 import { execFile } from 'child_process';
 import { shell } from 'electron';
-import { IS_WINDOWS, PATHS } from './constants';
+import { PATHS } from './constants';
 import { setupVSEnvironment } from './utils';
 import { TemplateManager } from './templateManager';
 import type { AvsPluginEntry, AvsPluginsState } from './avsPluginsTypes';
@@ -129,7 +129,7 @@ export async function importAvsPlugin(
   sourcePath: string,
   platform: NodeJS.Platform = HOST,
 ): Promise<{ filename: string; functions: number; templates: string[]; message: string }> {
-  if (platform !== 'win32' && !IS_WINDOWS) {
+  if (platform !== 'win32') {
     throw new Error('AviSynth plugins (core.avs) are only supported on Windows.');
   }
   if (!sourcePath || !await fs.pathExists(sourcePath)) {

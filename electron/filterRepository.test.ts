@@ -20,7 +20,6 @@ vi.mock('./constants', async () => {
   const o = await import('os');
   const root = p.join(o.tmpdir(), 'vk-pypi-repo-' + process.pid);
   return {
-    IS_WINDOWS: process.platform === 'win32',
     VAPOURSYNTH_VERSION: '82',
     PYPI_EXTRA_INDEX_ARGS: ['--extra-index-url', 'https://jaded-encoding-thaumaturgy.github.io/vs-wheels/simple'],
     PATHS: {

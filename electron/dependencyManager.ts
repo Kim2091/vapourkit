@@ -9,7 +9,7 @@ import { ensureTrtexecShim } from './trtexecShim';
 import { logger } from './logger';
 import * as os from 'os';
 import { withPipLock } from './pip';
-import { PATHS, IS_WINDOWS } from './constants';
+import { PATHS } from './constants';
 import { getBackendsForVendor } from './vendorPackages';
 import { staleScriptSources, syncInstalledScripts } from './scriptSync';
 import { downloadToFile } from './download';
@@ -25,6 +25,7 @@ import type { DownloadProgress, SetupReporter } from './setupReporter';
 import { missingEmbeddedFiles, setupPythonRuntime } from './pythonEnv/provision';
 import { repairEnvironment } from './pythonEnv/repair';
 import { initializeUserConfig, syncGeneratedConfigFiles, updateBundledFiles } from './bundledFiles';
+import { HOST, HOST_CAPABILITIES } from './platform/host';
 
 export type { DownloadProgress } from './setupReporter';
 
@@ -91,14 +92,14 @@ export class DependencyManager {
     // fail these checks and get migrated by re-running setup.
     const vsExists = await fs.pathExists(PATHS.VSPIPE);
     const bsExists = await fs.pathExists(PATHS.BESTSOURCE_DLL);
-    // On Windows, the embed as a whole: python.exe alone survives an
+    // An embedded runtime counts as a whole: python.exe alone survives an
     // interrupted extraction (see setupEmbeddedPython).
-    const pythonExists = IS_WINDOWS
-      ? (await missingEmbeddedFiles()).length === 0
-      : await fs.pathExists(PATHS.PYTHON);
+    const pythonExists = HOST_CAPABILITIES.hostPython
+      ? await fs.pathExists(PATHS.PYTHON)
+      : (await missingEmbeddedFiles()).length === 0;
     // video-compare has an official bundled Windows binary only. On Linux it
     // remains optional and is launched from PATH when the user installs it.
-    const videoCompareExists = IS_WINDOWS ? await fs.pathExists(PATHS.VIDEO_COMPARE_EXE) : true;
+    const videoCompareExists = HOST_CAPABILITIES.bundledVideoCompare ? await fs.pathExists(PATHS.VIDEO_COMPARE_EXE) : true;
     const ffmpegExists = await FFmpegManager.isInstalled();
     // NOTE: vs-mlrt (ort/trt) is installed by the plugin phase and intentionally
     // not part of the core health check, so "continue without plugins" installs
@@ -151,7 +152,7 @@ export class DependencyManager {
     // Same for the Windows MIGraphX runtime (68 MB, AMD installs only): existing
     // AMD installs predate it, and a release bump replaces it.
     const pluginsVendor = configManager.getPluginsGpuVendor();
-    if (coreDepsPresent && process.platform === 'win32' && pluginsVendor
+    if (coreDepsPresent && HOST === 'win32' && pluginsVendor
       && getBackendsForVendor(pluginsVendor).includes('migraphx') && await MigxRuntimeManager.needsInstall()) {
       logger.dependency('MIGraphX runtime missing or outdated — installing in the background');
       MigxRuntimeManager.ensureRuntime()
@@ -334,14 +335,14 @@ export class DependencyManager {
       // Linux intentionally uses the distribution-provided FFmpeg. Check this
       // before creating or mutating the app-managed venv so users receive an
       // actionable prerequisite error instead of an impossible install step.
-      if (!IS_WINDOWS && !(await FFmpegManager.isInstalled())) {
+      if (HOST_CAPABILITIES.hostFfmpeg && !(await FFmpegManager.isInstalled())) {
         throw new Error(FFmpegManager.getHostPrerequisiteMessage());
       }
 
       await this.preflightCoreSetup();
 
       // Component configurations (everything else comes from PyPI)
-      const components: ComponentConfig[] = IS_WINDOWS ? [
+      const components: ComponentConfig[] = HOST_CAPABILITIES.bundledVideoCompare ? [
         {
           name: 'Video Compare Tool',
           url: 'https://github.com/pixop/video-compare/releases/download/20250928/video-compare-20250928-win10-x86_64.zip',
