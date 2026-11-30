@@ -3,7 +3,6 @@
   "avsPluginHandlers.ts": 5,
   "configHandlers.ts": 37,
   "dependencyHandlers.ts": 12,
-  "dialogHandlers.ts": 14,
   "discordRichPresenceHandlers.ts": 4,
   "filterRepositoryHandlers.ts": 4,
   "lutHandlers.ts": 4,

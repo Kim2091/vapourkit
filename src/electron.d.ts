@@ -102,9 +102,7 @@ export interface ElectronAPI extends ContractApi {
   getGpuStats: () => Promise<{ gpuMemoryUsed: number; gpuMemoryTotal: number; gpuUtilization: number } | null>;
   
   // Video operations
-  selectVideoFile: () => Promise<string[] | null>;
   /** One video file, for a step that matches against footage outside the chain. */
-  selectReferenceVideo: () => Promise<string | null>;
   /** Measures how a Load Video's file lines up with the main video (include/align_videos.py). */
   alignSideChain: (params: { id: string; mainPath: string; refPath: string }) => Promise<
     | { success: true; alignment: SideChainAlignment }
@@ -112,13 +110,6 @@ export interface ElectronAPI extends ContractApi {
   >;
   cancelAlign: (id: string) => Promise<{ success: boolean }>;
   onAlignProgress: (callback: (progress: { id: string; progress: number; message: string }) => void) => () => void;
-  selectOnnxFile: () => Promise<string | null>;
-  selectTemplateFile: () => Promise<string | null>;
-  selectExternalTrack: (options?: { kind?: 'audio' | 'subtitle' | 'any' }) => Promise<{
-    path: string;
-    type: 'audio' | 'subtitle';
-    probed?: import('../electron/mediaTracks').ExternalTrackProbed;
-  } | null>;
   getVideoInfo: (filePath: string) => Promise<VideoInfo>;
   onVideoIndexProgress: (callback: (progress: { percentage: number; complete: boolean }) => void) => () => void;
   readVideoFile: (filePath: string) => Promise<ArrayBuffer>;
@@ -196,8 +187,6 @@ export interface ElectronAPI extends ContractApi {
   validateOnnxModel: (onnxPath: string) => Promise<ValidateOnnxModelResult>;
   
   // Upscaling operations
-  selectOutputFile: (defaultName: string) => Promise<string | null>;
-  selectFolder: () => Promise<string | null>;
   startUpscale: (
     videoPath: string,
     modelPath: string | null,
@@ -214,7 +203,6 @@ export interface ElectronAPI extends ContractApi {
   killUpscale: () => Promise<{ success: boolean }>;
   onUpscaleProgress: (callback: (progress: UpscaleProgress) => void) => () => void;
   onEngineBuildProgress: (callback: (status: EngineBuildStatus) => void) => () => void;
-  openOutputFolder: (filePath: string) => Promise<void>;
   compareVideos: (inputPath: string, outputPath: string) => Promise<{ success: boolean; error?: string }>;
   launchVsePreviewer: (
     videoPath: string,
@@ -227,7 +215,6 @@ export interface ElectronAPI extends ContractApi {
   ) => Promise<{ success: boolean; error?: string }>;
   
   // Shell operations
-  openExternal: (url: string) => Promise<void>;
   
   // App information
   getVersion: () => Promise<{ version: string }>;
@@ -237,10 +224,6 @@ export interface ElectronAPI extends ContractApi {
   resetLogCache: () => Promise<{ success: boolean }>;
   
   // Folder access
-  openLogsFolder: () => Promise<{ success: boolean }>;
-  openConfigFolder: () => Promise<{ success: boolean }>;
-  openVSPluginsFolder: () => Promise<{ success: boolean }>;
-  openVSScriptsFolder: () => Promise<{ success: boolean }>;
   
   // Console logs
   onDevConsoleLog: (callback: (log: DevConsoleLog) => void) => () => void;
@@ -321,7 +304,6 @@ export interface ElectronAPI extends ContractApi {
   // Workflow operations
   exportWorkflow: (workflow: WorkflowData, filePath: string) => Promise<{ success: boolean; error?: string }>;
   importWorkflow: (filePath: string) => Promise<{ success: boolean; workflow?: WorkflowData; error?: string }>;
-  selectWorkflowFile: (mode: 'open' | 'save') => Promise<string | null>;
   /** Colour lookup tables. The text crosses the boundary unparsed, so the
       renderer's tested parser is the only one, and its errors reach the UI. */
   selectLutFile: (mode: 'open' | 'save', defaultName?: string) => Promise<string | null>;

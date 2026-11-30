@@ -30,8 +30,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   },
 
   // Video operations
-  selectVideoFile: () => ipcRenderer.invoke('select-video-file'),
-  selectReferenceVideo: () => ipcRenderer.invoke('select-reference-video'),
   alignSideChain: (params: { id: string; mainPath: string; refPath: string }) => ipcRenderer.invoke('align-side-chain', params),
   cancelAlign: (id: string) => ipcRenderer.invoke('cancel-align', id),
   onAlignProgress: (callback: (progress: { id: string; progress: number; message: string }) => void) => {
@@ -39,9 +37,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('align-progress', listener);
     return () => { ipcRenderer.removeListener('align-progress', listener); };
   },
-  selectOnnxFile: () => ipcRenderer.invoke('select-onnx-file'),
-  selectTemplateFile: () => ipcRenderer.invoke('select-template-file'),
-  selectExternalTrack: (options?: { kind?: 'audio' | 'subtitle' | 'any' }) => ipcRenderer.invoke('select-external-track', options),
   getVideoInfo: (filePath: string) => ipcRenderer.invoke('get-video-info', filePath),
   onVideoIndexProgress: (callback: (progress: { percentage: number; complete: boolean }) => void) => {
     const listener = (event: any, progress: { percentage: number; complete: boolean }) => callback(progress);
@@ -104,8 +99,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updateModelCategory: (modelId: string, category: string | string[] | undefined) => ipcRenderer.invoke('update-model-category', modelId, category),
   
   // Upscaling operations
-  selectOutputFile: (defaultName: string) => ipcRenderer.invoke('select-output-file', defaultName),
-  selectFolder: () => ipcRenderer.invoke('select-folder'),
   startUpscale: (videoPath: string, modelPath: string, outputPath: string, defaultBackend?: string, upscalingEnabled?: boolean, filters?: any, upscalePosition?: number, numStreams?: number, segment?: any, benchmarkMode?: boolean) =>
     ipcRenderer.invoke('start-upscale', videoPath, modelPath, outputPath, defaultBackend, upscalingEnabled, filters, upscalePosition, numStreams, segment, benchmarkMode),
   cancelUpscale: () => ipcRenderer.invoke('cancel-upscale'),
@@ -121,7 +114,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('engine-build-progress', listener);
     return () => ipcRenderer.removeListener('engine-build-progress', listener);
   },
-  openOutputFolder: (filePath: string) => ipcRenderer.invoke('open-output-folder', filePath),
   compareVideos: (inputPath: string, outputPath: string) => ipcRenderer.invoke('compare-videos', inputPath, outputPath),
   launchVsePreviewer: (
     videoPath: string,
@@ -134,7 +126,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   ) => ipcRenderer.invoke('launch-vse-previewer', videoPath, modelPath, defaultBackend, upscalingEnabled, filters, numStreams, segment),
   
   // Shell operations
-  openExternal: (url: string) => ipcRenderer.invoke('open-external', url),
   
   // App information
   getVersion: () => ipcRenderer.invoke('get-version'),
@@ -144,10 +135,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   resetLogCache: () => ipcRenderer.invoke('reset-log-cache'),
   
   // Folder access
-  openLogsFolder: () => ipcRenderer.invoke('open-logs-folder'),
-  openConfigFolder: () => ipcRenderer.invoke('open-config-folder'),
-  openVSPluginsFolder: () => ipcRenderer.invoke('open-vs-plugins-folder'),
-  openVSScriptsFolder: () => ipcRenderer.invoke('open-vs-scripts-folder'),
 
 
   // Console logs
@@ -234,7 +221,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   fileExists: (filePath: string) => ipcRenderer.invoke('file-exists', filePath),
   
   // Workflow operations
-  selectWorkflowFile: (mode: 'open' | 'save') => ipcRenderer.invoke('select-workflow-file', mode),
   exportWorkflow: (workflow: any, filePath: string) => ipcRenderer.invoke('export-workflow', workflow, filePath),
   importWorkflow: (filePath: string) => ipcRenderer.invoke('import-workflow', filePath),
   selectLutFile: (mode: 'open' | 'save', defaultName?: string) =>

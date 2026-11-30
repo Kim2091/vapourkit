@@ -20,6 +20,7 @@
 import { z } from 'zod';
 import type { UpdateInfo, UpdateMode, UpdateReport, UpdateResult } from './types';
 import type { TemplateDecision } from '../templateReconcile';
+import type { ExternalTrackProbed } from '../mediaTracks';
 
 type Args = z.ZodTuple<readonly z.ZodTypeAny[], null>;
 
@@ -41,6 +42,13 @@ export interface UpdateReportSnapshot {
   report: UpdateReport | null;
   decisions: TemplateDecision[];
 }
+
+/**
+ * Web pages only. The catalog links to whatever site a model came from, so
+ * there is no list of hosts; but nothing but http(s) is handed to the shell,
+ * which would otherwise open file: paths and any registered protocol handler.
+ */
+const webUrl = z.string().refine(url => /^https?:\/\//i.test(url), 'not a web address');
 
 /** Release pages only: the update dialog opens what GitHub's API answered. */
 const releaseUrl = z.string().refine(
@@ -64,6 +72,26 @@ export const ipcContract = {
   openTemplateBackups: def('update-report-open-backups', none)<void>(),
   getMissingBundledTemplates: def('templates-missing-bundled', none)<string[]>(),
   restoreMissingBundledTemplates: def('templates-restore-bundled', none)<string[]>(),
+
+  // File pickers and folders (dialogHandlers.ts)
+  selectVideoFile: def('select-video-file', none)<string[] | null>(),
+  selectReferenceVideo: def('select-reference-video', none)<string | null>(),
+  selectOnnxFile: def('select-onnx-file', none)<string | null>(),
+  selectTemplateFile: def('select-template-file', none)<string | null>(),
+  selectExternalTrack: def('select-external-track', z.tuple([z.object({ kind: z.enum(['audio', 'subtitle', 'any']).optional() }).optional()]))<{
+    path: string;
+    type: 'audio' | 'subtitle';
+    probed?: ExternalTrackProbed;
+  } | null>(),
+  selectOutputFile: def('select-output-file', z.tuple([z.string()]))<string | null>(),
+  selectWorkflowFile: def('select-workflow-file', z.tuple([z.enum(['open', 'save'])]))<string | null>(),
+  selectFolder: def('select-folder', none)<string | null>(),
+  openOutputFolder: def('open-output-folder', z.tuple([z.string().min(1)]))<void>(),
+  openLogsFolder: def('open-logs-folder', none)<{ success: boolean }>(),
+  openConfigFolder: def('open-config-folder', none)<{ success: boolean }>(),
+  openVSPluginsFolder: def('open-vs-plugins-folder', none)<{ success: boolean }>(),
+  openVSScriptsFolder: def('open-vs-scripts-folder', none)<{ success: boolean }>(),
+  openExternal: def('open-external', z.tuple([webUrl]))<{ success: boolean }>(),
 } satisfies Record<string, IpcDef>;
 
 export type IpcContract = typeof ipcContract;

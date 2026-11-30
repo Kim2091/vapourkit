@@ -1,4 +1,5 @@
-import { ipcMain, dialog, shell } from 'electron';
+import { dialog, shell } from 'electron';
+import { handleContract } from './ipc/handle';
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
@@ -15,7 +16,7 @@ const SUBTITLE_EXTENSIONS = ['srt', 'ass', 'ssa', 'sup', 'vtt', 'sub', 'idx', 'm
  */
 export function registerDialogHandlers() {
   // File selection dialogs
-  ipcMain.handle('select-video-file', async () => {
+  handleContract('selectVideoFile', async () => {
     logger.info('Opening video file selection dialog');
     const result = await dialog.showOpenDialog({
       properties: ['openFile', 'multiSelections'],
@@ -38,7 +39,7 @@ export function registerDialogHandlers() {
   });
 
   // One file: a step's colour reference, not a batch to queue.
-  ipcMain.handle('select-reference-video', async () => {
+  handleContract('selectReferenceVideo', async () => {
     const result = await dialog.showOpenDialog({
       title: 'Choose the reference video',
       properties: ['openFile'],
@@ -51,7 +52,7 @@ export function registerDialogHandlers() {
     return handleDialogResult<string>(result, 'Reference video selection');
   });
 
-  ipcMain.handle('select-onnx-file', async () => {
+  handleContract('selectOnnxFile', async () => {
     logger.info('Opening ONNX file selection dialog');
     const result = await dialog.showOpenDialog({
       properties: ['openFile'],
@@ -63,7 +64,7 @@ export function registerDialogHandlers() {
     return handleDialogResult<string>(result, 'ONNX file selection');
   });
 
-  ipcMain.handle('select-template-file', async () => {
+  handleContract('selectTemplateFile', async () => {
     logger.info('Opening template file selection dialog');
     const result = await dialog.showOpenDialog({
       properties: ['openFile'],
@@ -75,7 +76,7 @@ export function registerDialogHandlers() {
     return handleDialogResult<string>(result, 'Template file selection');
   });
 
-  ipcMain.handle('select-external-track', async (_event, options?: { kind?: 'audio' | 'subtitle' | 'any' }) => {
+  handleContract('selectExternalTrack', async ([options]) => {
     const kind = options?.kind === 'audio' || options?.kind === 'subtitle' ? options.kind : 'any';
     logger.info(`Opening external ${kind} track selection dialog`);
     const audioFilter = { name: 'Audio Tracks', extensions: AUDIO_EXTENSIONS };
@@ -133,7 +134,7 @@ export function registerDialogHandlers() {
     };
   });
 
-  ipcMain.handle('select-output-file', async (event, defaultName: string) => {
+  handleContract('selectOutputFile', async ([defaultName]) => {
     logger.info(`Opening output file selection dialog with default: ${defaultName}`);
     
     const ext = path.extname(defaultName).slice(1) || 'mp4';
@@ -160,7 +161,7 @@ export function registerDialogHandlers() {
     return handleDialogResult<string>(result, 'Output file selection');
   });
 
-  ipcMain.handle('select-workflow-file', async (event, mode: 'open' | 'save') => {
+  handleContract('selectWorkflowFile', async ([mode]) => {
     logger.info(`Selecting workflow file (mode: ${mode})`);
     try {
       if (mode === 'open') {
@@ -180,7 +181,7 @@ export function registerDialogHandlers() {
           ],
           defaultPath: 'My Workflow.vkworkflow'
         });
-        return result.canceled ? null : result.filePath;
+        return result.canceled ? null : result.filePath ?? null;
       }
     } catch (error) {
       logger.error('Error selecting workflow file:', error);
@@ -188,7 +189,7 @@ export function registerDialogHandlers() {
     }
   });
 
-  ipcMain.handle('select-folder', async () => {
+  handleContract('selectFolder', async () => {
     logger.info('Opening folder selection dialog');
     const result = await dialog.showOpenDialog({
       properties: ['openDirectory']
@@ -204,7 +205,7 @@ export function registerDialogHandlers() {
   });
 
   // Folder opening handlers
-  ipcMain.handle('open-output-folder', async (event, filePath: string) => {
+  handleContract('openOutputFolder', async ([filePath]) => {
     logger.info(`Opening output folder for: ${filePath}`);
     try {
       if (!fs.existsSync(filePath)) {
@@ -219,7 +220,7 @@ export function registerDialogHandlers() {
     }
   });
 
-  ipcMain.handle('open-logs-folder', async () => {
+  handleContract('openLogsFolder', async () => {
     logger.info('Opening logs folder');
     try {
       const logsDir = logger.getLogsDir();
@@ -232,7 +233,7 @@ export function registerDialogHandlers() {
     }
   });
 
-  ipcMain.handle('open-config-folder', async () => {
+  handleContract('openConfigFolder', async () => {
     logger.info('Opening config folder');
     try {
       await fs.ensureDir(PATHS.CONFIG);
@@ -244,7 +245,7 @@ export function registerDialogHandlers() {
     }
   });
 
-  ipcMain.handle('open-vs-plugins-folder', async () => {
+  handleContract('openVSPluginsFolder', async () => {
     logger.info('Opening VapourSynth plugins folder');
     try {
       await fs.ensureDir(PATHS.PLUGINS);
@@ -256,7 +257,7 @@ export function registerDialogHandlers() {
     }
   });
 
-  ipcMain.handle('open-vs-scripts-folder', async () => {
+  handleContract('openVSScriptsFolder', async () => {
     logger.info('Opening VapourSynth scripts folder');
     try {
       await fs.ensureDir(PATHS.SCRIPTS);
@@ -268,7 +269,8 @@ export function registerDialogHandlers() {
     }
   });
 
-  ipcMain.handle('open-external', async (event, url: string) => {
+  // The contract lets through http(s) addresses only.
+  handleContract('openExternal', async ([url]) => {
     logger.info(`Opening external URL: ${url}`);
     await shell.openExternal(url);
     return { success: true };
