@@ -20,24 +20,9 @@ import {
 import type { PreflightProblem } from './installPreflight';
 
 /** What an install, uninstall or setup phase reports back to the renderer. */
-export interface InstallResult {
-  success: boolean;
-  /** summary plus where the full log is, for places that show one string */
-  error?: string;
-  /** One sentence saying what went wrong and what to do */
-  summary?: string;
-  /** The output lines the summary was drawn from, for a collapsible details area */
-  evidence?: string;
-  logPath?: string;
-  /** Stopped because the user cancelled it; not a failure to report */
-  cancelled?: boolean;
-  /** Refused because another install or uninstall was already running */
-  alreadyRunning?: boolean;
-  /** Refused before it started (preflight); running it again cannot help */
-  blocked?: boolean;
-  /** Things the user should know about an install that otherwise worked */
-  warnings?: string[];
-}
+// Shared with the renderer through the IPC contract.
+import type { InstallResult } from './ipc/types';
+export type { InstallResult } from './ipc/types';
 
 // ---------------------------------------------------------------------------
 // Output capture

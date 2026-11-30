@@ -10,10 +10,11 @@ import type {
 } from '../electron/encodingSettings';
 import type { ContainerTrack, ExternalTrackProbed } from '../electron/mediaTracks';
 import type { ContractApi, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
-import type { PreviewFrameResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from '../electron/ipc/types';
+import type { InstallResult, PreviewFrameResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from '../electron/ipc/types';
 
 export type {
   AudioTrackRule,
+  InstallResult,
   PreviewFrameResult,
   PreviewLevels,
   PreviewOutput,
@@ -94,19 +95,11 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
   exportWorkflow: (workflow: WorkflowData, filePath: string) => Promise<{ success: boolean; error?: string }>;
   importWorkflow: (filePath: string) => Promise<{ success: boolean; workflow?: WorkflowData; error?: string }>;
 
-  checkEncodingSupport: (request: { encoder: import('../electron/encodingSupportTypes').NvencEncoder; pixelFormat: string }) => Promise<import('../electron/encodingSupportTypes').EncodingSupport>;
   getPipelineSettings: () => Promise<import('../electron/pipelineSettings').PipelineSettings>;
   setPipelineSettings: (settings: import('../electron/pipelineSettings').PipelineSettings) => Promise<void>;
   // Dependency management
   platform: NodeJS.Platform;
-  checkDependencies: () => Promise<boolean>;
-  /** Why NVENC encoding cannot work on this NVIDIA driver, or null */
-  getNvencDriverProblem: () => Promise<string | null>;
-  setupDependencies: () => Promise<InstallResult & { phase?: 'core' | 'plugins' }>;
   onSetupProgress: (callback: (progress: SetupProgress) => void) => () => void;
-  detectCudaSupport: () => Promise<boolean>;
-  getInferenceBackendInfo: () => Promise<{ hasCudaSupport: boolean; backend: BackendId }>;
-  getGpuStats: () => Promise<{ gpuMemoryUsed: number; gpuMemoryTotal: number; gpuUtilization: number } | null>;
   
   // Video operations
   /** One video file, for a step that matches against footage outside the chain. */
@@ -215,11 +208,6 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod> {
    * and script the user changed; `complete` reinstalls the plugin packages
    * from scratch and puts every shipped filter and script back to stock.
    */
-  installPluginDependencies: (mode?: 'partial' | 'complete') => Promise<InstallResult>;
-  retrySetupPlugins: () => Promise<InstallResult>;
-  uninstallPluginDependencies: () => Promise<InstallResult>;
-  checkPluginDependencies: () => Promise<{ installed: boolean; packages: string[] }>;
-  cancelPluginDependencyInstall: () => Promise<{ success: boolean }>;
   onPluginDependencyProgress: (callback: (progress: PluginDependencyProgress) => void) => () => void;
   
   // Update operations (the rest are in the contract, electron/ipc/contract.ts)
@@ -278,22 +266,6 @@ export interface VsMlrtVersionInfo {
   hasVersionMismatch: boolean;
   engineCount: number;
   needsNotification: boolean;
-}
-
-/** How an install, uninstall or setup phase ended (electron/installFlow.ts). */
-export interface InstallResult {
-  success: boolean;
-  /** summary plus where the full log is */
-  error?: string;
-  /** One sentence saying what went wrong and what to do */
-  summary?: string;
-  /** The output lines the summary was drawn from */
-  evidence?: string;
-  logPath?: string;
-  cancelled?: boolean;
-  alreadyRunning?: boolean;
-  blocked?: boolean;
-  warnings?: string[];
 }
 
 /** An install failure as the UI shows it: the sentence up front, the evidence behind "Details". */

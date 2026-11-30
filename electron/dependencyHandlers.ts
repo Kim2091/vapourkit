@@ -1,13 +1,10 @@
-import { z } from 'zod';
-import { handleValidated } from './ipcValidation';
-import { checkNvencEncoder, NVENC_FORMATS } from './encodingSupport';
-import { ipcMain } from 'electron';
+import { checkNvencEncoder } from './encodingSupport';
 import { logger } from './logger';
 import { configManager } from './configManager';
-import { pollGpuStats } from './utils';
+import { pollGpuStats, withLogSeparator } from './utils';
+import { handleContract } from './ipc/handle';
 import { detectGpuVendor } from './gpuDetection';
 import { getBackendsForVendor } from './vendorPackages';
-import { createIpcHandler } from './ipcUtilities';
 import { DependencyManager } from './dependencyManager';
 import { FFmpegManager } from './ffmpegManager';
 import { describeNvencDriverError, probeNvencDriver } from './nvencCheck';
@@ -28,7 +25,7 @@ export function registerDependencyHandlers(
   // A one-frame test encode, once per launch and only on NVIDIA machines;
   // null when NVENC works or there is nothing useful to say (nvencCheck.ts).
   let nvencCheck: Promise<string | null> | null = null;
-  ipcMain.handle('get-nvenc-driver-problem', () => {
+  handleContract('getNvencDriverProblem', () => {
     nvencCheck ??= (async () => {
       const ffmpegPath = FFmpegManager.getFFmpegPath();
       if (configManager.getGpuVendor() !== 'nvidia' || !ffmpegPath) return null;
@@ -41,63 +38,35 @@ export function registerDependencyHandlers(
     return nvencCheck;
   });
 
-  handleValidated('check-encoding-support', z.object({
-    encoder: z.enum(['h264_nvenc', 'hevc_nvenc', 'av1_nvenc']),
-    pixelFormat: z.string().refine(value => value === 'match_input' || value in NVENC_FORMATS),
-  }), async request => {
+  handleContract('checkEncodingSupport', async ([request]) => {
     const ffmpeg = FFmpegManager.getFFmpegPath();
     if (!ffmpeg) {
       return {
         available: false,
-        category: 'ffmpeg',
+        category: 'ffmpeg' as const,
         message: process.platform === 'linux' ? FFmpegManager.getHostPrerequisiteMessage() : 'FFmpeg is missing. Repair it using Start Setup in Settings.',
       };
     }
     return checkNvencEncoder(ffmpeg, request.encoder, request.pixelFormat);
   });
 
-  ipcMain.handle('check-dependencies', 
-    createIpcHandler(
-      'check-dependencies',
-      () => dependencyManager.checkDependencies(),
-      { logResult: true, throwOnError: true }
-    )
-  );
-
-  ipcMain.handle('detect-cuda-support',
-    createIpcHandler(
-      'detect-cuda-support',
-      async () => {
-        // Runs the full vendor probe and persists it (this handler fires at
-        // every app mount, so it keeps gpuVendor fresh across GPU/driver
-        // changes). The renderer contract stays a boolean: nvidia-smi success
-        // implied `true` before and still does.
-        const vendor = await detectGpuVendor(configManager.getGpuVendor());
-        await configManager.setGpuVendor(vendor);
-        logger.info(`GPU vendor: ${vendor}`);
-        return vendor === 'nvidia';
-      },
-      { logResult: true }
-    )
-  );
-
-  ipcMain.handle('get-inference-backend-info',
-    createIpcHandler(
-      'get-inference-backend-info',
-      async () => {
-        const vendor = await detectGpuVendor(configManager.getGpuVendor());
-        await configManager.setGpuVendor(vendor);
-        const backend = getBackendsForVendor(vendor)[0];
-        logger.info(`GPU vendor: ${vendor}; recommended inference backend: ${backend}`);
-        return { hasCudaSupport: vendor === 'nvidia', backend };
-      },
-      { logResult: true }
-    )
-  );
-
-  ipcMain.handle('get-gpu-stats', async () => {
-    return await pollGpuStats();
+  handleContract('checkDependencies', async () => {
+    const complete = await dependencyManager.checkDependencies();
+    logger.info(`Dependencies complete: ${complete}`);
+    return complete;
   });
+
+  // Runs the full vendor probe and saves it. The renderer asks at every
+  // launch, so the saved vendor follows GPU and driver changes.
+  handleContract('getInferenceBackendInfo', async () => {
+    const vendor = await detectGpuVendor(configManager.getGpuVendor());
+    await configManager.setGpuVendor(vendor);
+    const backend = getBackendsForVendor(vendor)[0];
+    logger.info(`GPU vendor: ${vendor}; recommended inference backend: ${backend}`);
+    return { hasCudaSupport: vendor === 'nvidia', backend };
+  });
+
+  handleContract('getGpuStats', () => pollGpuStats());
 
   // One setup at a time. A second request (the renderer reloaded mid-setup
   // and the button was pressed again, say) joins the running one instead of
@@ -135,17 +104,12 @@ export function registerDependencyHandlers(
     return { ...pluginResult, success: true };
   };
 
-  ipcMain.handle('setup-dependencies',
-    createIpcHandler(
-      'setup-dependencies',
-      () => setupFlight.run('setup', runSetup, () => ({ success: false, alreadyRunning: true })),
-      { useLogSeparator: true }
-    )
-  );
+  handleContract('setupDependencies', () =>
+    withLogSeparator(() => setupFlight.run('setup', runSetup, () => ({ success: false, alreadyRunning: true }))));
 
   // Plugin dependency handlers
-  ipcMain.handle('install-plugin-dependencies', async (_event, mode?: unknown) => {
-    const installMode = mode === 'complete' ? 'complete' : 'partial';
+  handleContract('installPluginDependencies', async ([mode]) => {
+    const installMode = mode ?? 'partial';
     logger.info(`Installing plugin dependencies (${installMode})`);
     try {
       const result = await pluginInstaller.installDependencies(installMode);
@@ -157,7 +121,7 @@ export function registerDependencyHandlers(
     }
   });
 
-  ipcMain.handle('uninstall-plugin-dependencies', async () => {
+  handleContract('uninstallPluginDependencies', async () => {
     logger.info('Uninstalling plugin dependencies');
     try {
       const result = await pluginInstaller.uninstallDependencies();
@@ -169,7 +133,7 @@ export function registerDependencyHandlers(
     }
   });
 
-  ipcMain.handle('check-plugin-dependencies', async () => {
+  handleContract('checkPluginDependencies', async () => {
     logger.info('Checking plugin dependencies');
     try {
       const result = await pluginInstaller.checkInstalled();
@@ -181,13 +145,13 @@ export function registerDependencyHandlers(
     }
   });
 
-  ipcMain.handle('cancel-plugin-dependency-install', async () => {
+  handleContract('cancelPluginDependencyInstall', async () => {
     logger.info('Cancelling plugin dependency operation');
     pluginInstaller.cancel();
     return { success: true };
   });
 
-  ipcMain.handle('retry-setup-plugins', async () => {
+  handleContract('retrySetupPlugins', async () => {
     logger.info('User-initiated retry of plugin install (setup mode)');
     try {
       const result = await pluginInstaller.installDependenciesForSetup();

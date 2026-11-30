@@ -99,3 +99,30 @@ export interface PreviewFrameResult {
   levels?: PreviewLevels | null;
   source?: PreviewSourceProps | null;
 }
+
+/** How an install, uninstall or setup phase ended (installFlow.ts). */
+export interface InstallResult {
+  success: boolean;
+  /** summary plus where the full log is, for places that show one string */
+  error?: string;
+  /** One sentence saying what went wrong and what to do */
+  summary?: string;
+  /** The output lines the summary was drawn from, for a collapsible details area */
+  evidence?: string;
+  logPath?: string;
+  /** Stopped because the user cancelled it; not a failure to report */
+  cancelled?: boolean;
+  /** Refused because another install or uninstall was already running */
+  alreadyRunning?: boolean;
+  /** Refused before it started (preflight); running it again cannot help */
+  blocked?: boolean;
+  /** Things the user should know about an install that otherwise worked */
+  warnings?: string[];
+}
+
+/** NVIDIA GPU load, from nvidia-smi. */
+export interface GpuStats {
+  gpuMemoryUsed: number;
+  gpuMemoryTotal: number;
+  gpuUtilization: number;
+}

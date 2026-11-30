@@ -208,11 +208,8 @@ export async function withLogSeparator<T>(
 /**
  * GPU stats returned by pollGpuStats
  */
-export interface GpuStats {
-  gpuMemoryUsed: number;
-  gpuMemoryTotal: number;
-  gpuUtilization: number;
-}
+import type { GpuStats } from './ipc/types';
+export type { GpuStats } from './ipc/types';
 
 /**
  * Polls nvidia-smi for GPU memory and utilization stats.

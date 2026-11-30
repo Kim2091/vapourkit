@@ -1,45 +1,5 @@
 import { BrowserWindow } from 'electron';
 import { logger } from './logger';
-import { withLogSeparator } from './utils';
-
-/**
- * Wraps an IPC handler with standard error handling and logging
- */
-export function createIpcHandler<T>(
-  handlerName: string,
-  handler: () => Promise<T>,
-  options: { 
-    logResult?: boolean;
-    throwOnError?: boolean;
-    useLogSeparator?: boolean;
-  } = {}
-): () => Promise<T | { success: false; error: string }> {
-  const { logResult = false, throwOnError = false, useLogSeparator = false } = options;
-  
-  const wrappedHandler = async () => {
-    logger.info(`IPC Handler: ${handlerName}`);
-    try {
-      const result = await handler();
-      if (logResult) {
-        logger.info(`${handlerName} completed:`, result);
-      } else {
-        logger.info(`${handlerName} completed successfully`);
-      }
-      return result;
-    } catch (error) {
-      const errorMsg = error instanceof Error ? error.message : 'Unknown error';
-      logger.error(`${handlerName} failed:`, errorMsg);
-      
-      if (throwOnError) {
-        throw error;
-      }
-      
-      return { success: false, error: errorMsg } as any;
-    }
-  };
-  
-  return useLogSeparator ? () => withLogSeparator(wrappedHandler) : wrappedHandler;
-}
 
 /**
  * Sends progress updates for model import

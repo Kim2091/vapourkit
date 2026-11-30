@@ -15,10 +15,13 @@
 // unmigrated handlers from growing.
 //
 // The preload is bundled (scripts/bundlePreload.mjs), so this file may be
-// imported there; keep it to zod and type-only imports.
+// imported there; keep it to zod, type-only imports and modules that import
+// nothing themselves (encodingSupportTypes.ts).
 
 import { z } from 'zod';
-import type { PreviewFrameResult, PreviewOutput, UpdateInfo, UpdateMode, UpdateReport, UpdateResult } from './types';
+import type { GpuStats, InstallResult, PreviewFrameResult, PreviewOutput, UpdateInfo, UpdateMode, UpdateReport, UpdateResult } from './types';
+import { NVENC_FORMATS, type EncodingSupport } from '../encodingSupportTypes';
+import type { BackendId } from '../providers/descriptors';
 import type { TemplateDecision } from '../templateReconcile';
 import type { ContainerTrack, ExternalTrackProbed } from '../mediaTracks';
 import type { SideChainAlignment } from '../chainGraph';
@@ -296,6 +299,24 @@ export const ipcContract = {
   /** A JPEG data URL, or null when ffmpeg could not make one. */
   getVideoThumbnail: def('get-video-thumbnail', z.tuple([z.string().min(1)]))<string | null>(),
   getVideoFrameAt: def('get-video-frame-at', z.tuple([z.string().min(1), z.number().nonnegative(), z.number().positive()]))<string | null>(),
+
+  // Setup, the plugin packages and the GPU (dependencyHandlers.ts); progress
+  // arrives as 'setup-progress' and 'plugin-dependency-progress' events.
+  checkDependencies: def('check-dependencies', none)<boolean>(),
+  getInferenceBackendInfo: def('get-inference-backend-info', none)<{ hasCudaSupport: boolean; backend: BackendId }>(),
+  getGpuStats: def('get-gpu-stats', none)<GpuStats | null>(),
+  /** Why NVENC encoding cannot work on this NVIDIA driver, or null. */
+  getNvencDriverProblem: def('get-nvenc-driver-problem', none)<string | null>(),
+  checkEncodingSupport: def('check-encoding-support', z.tuple([z.object({
+    encoder: z.enum(['h264_nvenc', 'hevc_nvenc', 'av1_nvenc']),
+    pixelFormat: z.string().refine(value => value === 'match_input' || value in NVENC_FORMATS, 'not a format NVENC is tested with'),
+  })]))<EncodingSupport>(),
+  setupDependencies: def('setup-dependencies', none)<InstallResult & { phase?: 'core' | 'plugins' }>(),
+  retrySetupPlugins: def('retry-setup-plugins', none)<InstallResult>(),
+  installPluginDependencies: def('install-plugin-dependencies', z.tuple([z.enum(['partial', 'complete']).optional()]))<InstallResult>(),
+  uninstallPluginDependencies: def('uninstall-plugin-dependencies', none)<InstallResult>(),
+  checkPluginDependencies: def('check-plugin-dependencies', none)<{ installed: boolean; packages: string[] }>(),
+  cancelPluginDependencyInstall: def('cancel-plugin-dependency-install', none)<{ success: boolean }>(),
 
   // The model catalog (modelCatalogHandlers.ts)
   listCatalogModels: def('model-catalog-list', none)<ComponentSnapshot>(),

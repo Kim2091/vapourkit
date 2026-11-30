@@ -20,13 +20,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setPipelineSettings: (settings: import('./pipelineSettings').PipelineSettings) => ipcRenderer.invoke('set-pipeline-settings', settings),
   // Dependency management
   platform: process.platform,
-  checkEncodingSupport: (request: { encoder: string; pixelFormat: string }) => ipcRenderer.invoke('check-encoding-support', request),
-  checkDependencies: () => ipcRenderer.invoke('check-dependencies'),
-  getNvencDriverProblem: () => ipcRenderer.invoke('get-nvenc-driver-problem'),
-  detectCudaSupport: () => ipcRenderer.invoke('detect-cuda-support'),
-  getInferenceBackendInfo: () => ipcRenderer.invoke('get-inference-backend-info'),
-  getGpuStats: () => ipcRenderer.invoke('get-gpu-stats'),
-  setupDependencies: () => ipcRenderer.invoke('setup-dependencies'),
   onSetupProgress: (callback: (progress: any) => void) => {
     const listener = (event: any, progress: any) => callback(progress);
     ipcRenderer.on('setup-progress', listener);
@@ -163,11 +156,6 @@ contextBridge.exposeInMainWorld('electronAPI', {
   setFilterConfigurations: (filters: any) => ipcRenderer.invoke('set-filter-configurations', filters),
   
   // Plugin dependency operations
-  installPluginDependencies: (mode?: 'partial' | 'complete') => ipcRenderer.invoke('install-plugin-dependencies', mode),
-  retrySetupPlugins: () => ipcRenderer.invoke('retry-setup-plugins'),
-  uninstallPluginDependencies: () => ipcRenderer.invoke('uninstall-plugin-dependencies'),
-  checkPluginDependencies: () => ipcRenderer.invoke('check-plugin-dependencies'),
-  cancelPluginDependencyInstall: () => ipcRenderer.invoke('cancel-plugin-dependency-install'),
   onPluginDependencyProgress: (callback: (progress: any) => void) => {
     const listener = (event: any, progress: any) => callback(progress);
     ipcRenderer.on('plugin-dependency-progress', listener);
