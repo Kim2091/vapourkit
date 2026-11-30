@@ -16,6 +16,9 @@
 // (bootstrap.ts points VAPOURKIT_DATA_DIR at it before anything loads).
 // GPU backends are not exercised: CI has no GPU.
 
+// Before anything that loads 7zip-min, as main.ts does: the setup extracts
+// archives with 7-Zip, whose binary has to be found outside the asar.
+import './asarFix';
 import { app } from 'electron';
 import { spawnSync } from 'child_process';
 import * as fs from 'fs-extra';

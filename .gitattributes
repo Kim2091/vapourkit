@@ -1,3 +1,6 @@
 # Golden scripts are compared byte for byte; a CRLF checkout on Windows
 # would make every one of them differ.
 electron/__golden__/** text eol=lf
+
+# Lock files: read by line and compared exactly in tests on every host.
+include/python-env/lock/*.txt text eol=lf

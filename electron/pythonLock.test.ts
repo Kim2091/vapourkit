@@ -30,7 +30,7 @@ describe('findLock', () => {
   ])('ships a lock for %s %s %s, with torch pinned to its index flavour', (platform, vendor, python) => {
     const file = findLock(repo, platform, vendor as 'nvidia', python);
     expect(file).not.toBeNull();
-    const pins = fs.readFileSync(file!, 'utf8').split('\n').filter(line => line.includes('=='));
+    const pins = fs.readFileSync(file!, 'utf8').split(/\r?\n/).filter(line => line.includes('=='));
     const torch = pins.find(line => line.startsWith('torch=='));
     if (vendor === 'nvidia') expect(torch).toMatch(/\+cu130$/);
     else if (platform === 'linux') expect(torch).toMatch(/\+cpu$/);
