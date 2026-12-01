@@ -128,13 +128,18 @@ export interface TimelineAudioEncoding {
   sampleRate: number;
 }
 
-/** ffmpeg's arguments for a timeline's audio, for buildPipeFFmpegArgs to place. */
+/**
+ * ffmpeg's arguments for a timeline's tracks (timelineTracks.ts), for
+ * buildPipeFFmpegArgs to place: inputs from 1 on, a graph that cuts and joins
+ * the audio, what to map after the picture, and how to encode and label it.
+ */
 export interface TimelineAudio {
-  /** The inputs, one per stretch that has sound; the first is ffmpeg's input 1. */
   inputArgs: string[];
+  /** Empty when no track needs a graph (subtitles only, or nothing). */
   filterComplex: string;
-  /** The filter graph's output, as -map takes it. */
-  outputLabel: string;
+  /** In output order: graph labels for audio, input streams for subtitles. */
+  maps: string[];
+  /** Codecs, metadata and dispositions; -an / -sn when there is none of a kind. */
   codecArgs: string[];
 }
 
@@ -161,68 +166,6 @@ export function timelineAudioEncoding(
     channels,
     sampleRate: 48000,
   };
-}
-
-/** Starts closer to a file's own start than this are not sought to. */
-const MIN_SEEK = 0.0005;
-
-/**
- * The audio of a timeline: each stretch's sound cut from its source's first
- * audio track, silence for a gap or a source with no sound, every piece made
- * exactly as long as its picture and joined in order. Null when nothing on
- * the timeline has sound, or the encoding is none.
- *
- * Each stretch is an input of its own, sought to its start, so a cut late in
- * a long file is not decoded from the beginning. Every piece is padded and
- * then trimmed to its duration: audio rarely ends where a frame does, and a
- * few missing samples at each cut would add up to drift down the timeline.
- */
-export function timelineAudioFor(
-  edl: TimelineEdl,
-  sourceOf: (path: string) => TimelineAudioSource | undefined,
-  encoding: TimelineAudioEncoding | null,
-): TimelineAudio | null {
-  if (!encoding) return null;
-  const sounding = (cut: TimelineCut) => cut.path !== null && !!sourceOf(cut.path)?.hasAudio;
-  if (!edl.items.some(sounding)) return null;
-
-  // Neighbouring silences are one piece.
-  const pieces: TimelineCut[] = [];
-  for (const cut of edl.items) {
-    const last = pieces[pieces.length - 1];
-    if (!sounding(cut) && last && last.path === null) last.duration += cut.duration;
-    else pieces.push(sounding(cut) ? { ...cut } : { path: null, start: 0, duration: cut.duration });
-  }
-
-  const layout = LAYOUTS[encoding.channels] ?? 'stereo';
-  const rate = encoding.sampleRate;
-  const inputArgs: string[] = [];
-  const chains: string[] = [];
-  let input = 1;
-  pieces.forEach((piece, at) => {
-    const length = piece.duration.toFixed(6);
-    const label = pieces.length === 1 ? '[vkaudio]' : `[vka${at}]`;
-    if (piece.path === null) {
-      chains.push(`anullsrc=r=${rate}:cl=${layout},atrim=end=${length}${label}`);
-      return;
-    }
-    const seek = piece.start - (sourceOf(piece.path)?.formatStart ?? 0);
-    if (seek >= MIN_SEEK) inputArgs.push('-ss', seek.toFixed(6));
-    inputArgs.push('-t', length, '-vn', '-sn', '-dn', '-i', piece.path);
-    chains.push(
-      `[${input}:a:0]aresample=${rate}:async=1:first_pts=0,`
-      + `aformat=sample_fmts=fltp:channel_layouts=${layout},`
-      + `apad=whole_dur=${length},atrim=end=${length},asetpts=PTS-STARTPTS${label}`,
-    );
-    input++;
-  });
-  if (pieces.length > 1) {
-    chains.push(`${pieces.map((_piece, at) => `[vka${at}]`).join('')}concat=n=${pieces.length}:v=0:a=1[vkaudio]`);
-  }
-
-  const codecArgs = ['-c:a', encoding.codec];
-  if (encoding.bitrateKbps) codecArgs.push('-b:a', `${encoding.bitrateKbps}k`);
-  return { inputArgs, filterComplex: chains.join(';'), outputLabel: '[vkaudio]', codecArgs };
 }
 
 /** A clip that runs its own workflow, where it sits on the timeline. */

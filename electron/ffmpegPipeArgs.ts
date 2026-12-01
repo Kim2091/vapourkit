@@ -119,13 +119,16 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
   }
 
   if (timeline) {
-    if (timelineAudio) ffmpegArgs.push(...timelineAudio.inputArgs, '-filter_complex', timelineAudio.filterComplex);
+    if (timelineAudio) {
+      ffmpegArgs.push(...timelineAudio.inputArgs);
+      if (timelineAudio.filterComplex) ffmpegArgs.push('-filter_complex', timelineAudio.filterComplex);
+    }
     ffmpegArgs.push('-map', '0:v:0');
-    if (timelineAudio) ffmpegArgs.push('-map', timelineAudio.outputLabel);
-    // The audio is made here, so arguments that choose it for the one-video
-    // case (a copy, most of all) are left out.
+    for (const map of timelineAudio?.maps ?? []) ffmpegArgs.push('-map', map);
+    // The tracks are made here, so arguments that choose them for the
+    // one-video case (a copy, most of all) are left out.
     ffmpegArgs.push(...stripGlobalAudioArgs(ffmpegConfig.videoArgs ?? []));
-    ffmpegArgs.push(...(timelineAudio ? timelineAudio.codecArgs : ['-an']), '-sn', '-map_chapters', '-1');
+    ffmpegArgs.push(...(timelineAudio ? timelineAudio.codecArgs : ['-an', '-sn']), '-map_chapters', '-1');
   } else if (!hasCustomTrackConfig(ffmpegConfig)) {
     // Main output: video from the pipe, audio and subtitles from the source
     ffmpegArgs.push('-map', '0:v:0');

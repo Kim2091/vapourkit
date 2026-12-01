@@ -30,38 +30,102 @@ import {
   resolveVideoCompareCommand,
 } from './videoCompare';
 import { buildScriptConfig, drainingUpscales, infoJob, upscaleJob, type ScriptEvaluator } from './videoJobs';
-import { parseTimelineEdl, timelineAudioEncoding, timelineAudioFor, timelineEdlPathFor, type TimelineAudio } from './timelinePlan';
-import type { VideoMetadata } from './videoMetadataExtractor';
+import { parseTimelineEdl, timelineAudioEncoding, timelineEdlPathFor, type TimelineAudio } from './timelinePlan';
+import { cutSubtitlePathFor, isTextSubtitle, retimeSubtitles, subtitleExtractFormat, timelineTracksFor, type CutSubtitle } from './timelineTracks';
+import { resolveAudioTrackPlan, resolveSubtitleTrackPlan } from './mediaTracks';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+import type { VideoProbe } from './videoUtils';
+
+const execFileAsync = promisify(execFile);
+
+/** A subtitle track as text, through ffmpeg: `ordinal` is the source's subtitle stream, or null for a whole file. */
+async function extractSubtitle(input: string, ordinal: number | null, format: 'srt' | 'ass'): Promise<string> {
+  const ffmpeg = FFmpegManager.getFFmpegPath();
+  if (!ffmpeg) throw new Error('FFmpeg is not available to read the subtitles.');
+  const map = ordinal === null ? ['-map', '0:s:0'] : ['-map', `0:s:${ordinal}`];
+  const { stdout } = await execFileAsync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', input, ...map, '-f', format, '-'], {
+    encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
+  });
+  return stdout;
+}
 
 /**
- * The audio of a timeline run, from what its script cut (the edl beside the
- * script) and a probe of each source on it. `firstProbe` is the probe of
- * `firstPath`, the timeline's first source, which the run has made already.
+ * The tracks of a timeline run: every enabled audio and subtitle track of the
+ * video, as the Audio & Subtitles panel resolves them, cut by what the script
+ * says it cut (the edl beside the script). Text subtitles are retimed into
+ * files beside the script; image subtitles cannot be, and are left out with
+ * a line in the log saying so.
  */
-async function planTimelineAudio(
+async function planTimelineTracks(
   scriptPath: string,
   outputPath: string,
-  firstProbe: VideoMetadata | null,
-  firstPath: string,
-): Promise<TimelineAudio | null> {
+  sourceProbe: VideoProbe,
+  sourcePath: string,
+  log: (line: string) => void,
+): Promise<TimelineAudio> {
   const edlPath = timelineEdlPathFor(scriptPath);
   const edl = parseTimelineEdl(await fs.readFile(edlPath, 'utf-8').catch(() => ''));
   if (!edl) {
     throw new Error('The timeline could not be read back from the script, so its audio cannot be cut. If the VapourSynth template was customised, restore the stock one.');
   }
-  const probes = new Map<string, VideoMetadata | null>([[firstPath, firstProbe]]);
+  const probes = new Map<string, VideoProbe['streams']>([[sourcePath, sourceProbe.streams]]);
   for (const cut of edl.items) {
     if (cut.path !== null && !probes.has(cut.path)) probes.set(cut.path, (await probeVideo(cut.path)).streams);
   }
   const ffmpegConfig = await FFmpegSettingsManager.loadFFmpegConfig(configManager);
-  return timelineAudioFor(
+  const videoArgs = ffmpegConfig.videoArgs ?? [];
+  const advanced = ffmpegConfig.encodingMode === 'advanced';
+  const sourceTracks = sourceProbe.display.tracks;
+  const streams = sourceProbe.streams;
+
+  const audio = advanced && videoArgs.includes('-an') ? [] : resolveAudioTrackPlan({
+    sourceTracks,
+    sourceCount: streams?.audioStreams,
+    audioTracks: ffmpegConfig.audioTracks,
+    audioTrackRules: ffmpegConfig.audioTrackRules,
+    externalTracks: ffmpegConfig.externalTracks,
+    audioTrackOrder: ffmpegConfig.audioTrackOrder,
+    defaults: { mode: ffmpegConfig.encodingMode ?? 'simple', ...ffmpegConfig.simpleAudioDefaults },
+  }).filter(lane => lane.enabled);
+
+  const subtitleLanes = advanced && videoArgs.includes('-sn') ? [] : resolveSubtitleTrackPlan({
+    sourceTracks,
+    sourceCount: streams?.subtitleStreams,
+    subtitleTracks: ffmpegConfig.subtitleTracks,
+    subtitleTrackRules: ffmpegConfig.subtitleTrackRules,
+    externalTracks: ffmpegConfig.externalTracks,
+    subtitleTrackOrder: ffmpegConfig.subtitleTrackOrder,
+  }).filter(lane => lane.enabled);
+
+  const subtitles: CutSubtitle[] = [];
+  for (const lane of subtitleLanes) {
+    const external = lane.origin === 'external' && lane.external ? lane.external.path : null;
+    const codec = external ? external.split('.').pop() : lane.sourceTrack?.codec;
+    const name = lane.title || lane.language || `subtitle ${subtitles.length + 1}`;
+    if (!external && !isTextSubtitle(codec)) {
+      log(`Timeline: subtitles "${name}" are pictures (${codec ?? 'unknown'}), which cannot be cut with the edit yet, so they are left out`);
+      continue;
+    }
+    const format = subtitleExtractFormat(codec);
+    const text = await extractSubtitle(external ?? sourcePath, external ? null : (lane.ordinal ?? 0), format);
+    // An added file is timed against the loaded video, so it is cut as that video is.
+    const file = cutSubtitlePathFor(scriptPath, subtitles.length, format);
+    await fs.writeFile(file, retimeSubtitles(text, format, edl, sourcePath), 'utf-8');
+    subtitles.push({ file, lane });
+  }
+
+  return timelineTracksFor({
     edl,
-    path => {
+    sourceOf: path => {
       const probe = probes.get(path);
       return probe ? { hasAudio: probe.hasAudio, formatStart: probe.startTime } : undefined;
     },
-    (ffmpegConfig.videoArgs ?? []).includes('-an') ? null : timelineAudioEncoding(outputPath, ffmpegConfig.simpleAudioDefaults),
-  );
+    audio,
+    subtitles,
+    fallback: videoArgs.includes('-an') ? null : timelineAudioEncoding(outputPath, ffmpegConfig.simpleAudioDefaults),
+    outputPath,
+  });
 }
 
 export function registerUpscaleHandlers(
@@ -282,10 +346,9 @@ export function registerUpscaleHandlers(
         // wrote down when the graph was evaluated just now.
         let timelineAudio: TimelineAudio | null | undefined;
         if (timeline && !outputInfo.error && !benchmarkMode) {
-          timelineAudio = await planTimelineAudio(scriptPath, outputPath, sourceProbe.streams, videoPath);
-          qlog(timelineAudio
-            ? `Timeline audio: ${timelineAudio.inputArgs.filter(arg => arg === '-i').length} piece(s) cut and joined`
-            : 'Timeline audio: none (no clip has sound, or audio is set to none)');
+          timelineAudio = await planTimelineTracks(scriptPath, outputPath, sourceProbe, videoPath, qlog);
+          const audioTracks = timelineAudio.maps.filter(map => map.startsWith('[')).length;
+          qlog(`Timeline tracks: ${audioTracks} audio and ${timelineAudio.maps.length - audioTracks} subtitle track(s), cut with the edit`);
         }
 
         qlog('Starting execution');

@@ -3,7 +3,6 @@ import {
   checkTimelinePlan,
   parseTimelineEdl,
   timelineAudioEncoding,
-  timelineAudioFor,
   timelineEdlPathFor,
   timelineFirstSource,
   timelineScriptCode,
@@ -106,55 +105,3 @@ describe('the audio encoding of a timeline', () => {
   });
 });
 
-describe('the audio of a timeline', () => {
-  const edl: TimelineEdl = {
-    fps: [24, 1],
-    frames: 240,
-    items: [
-      { path: '/a.mkv', start: 2.5, duration: 4 },
-      { path: null, start: 0, duration: 1 },
-      { path: '/silent.mp4', start: 0, duration: 2 },
-      { path: '/a.mkv', start: 0, duration: 3 },
-    ],
-  };
-  const sources: Record<string, { hasAudio: boolean; formatStart: number | null }> = {
-    '/a.mkv': { hasAudio: true, formatStart: 0.5 },
-    '/silent.mp4': { hasAudio: false, formatStart: 0 },
-  };
-  const aac = { codec: 'aac', bitrateKbps: 192, channels: 2, sampleRate: 48000 };
-  const audio = timelineAudioFor(edl, path => sources[path], aac)!;
-
-  it('opens one input per sounding stretch, sought to where its picture starts', () => {
-    // 2.5 s into the video is 2 s after the file's own start, which -ss counts from.
-    expect(audio.inputArgs).toEqual([
-      '-ss', '2.000000', '-t', '4.000000', '-vn', '-sn', '-dn', '-i', '/a.mkv',
-      '-t', '3.000000', '-vn', '-sn', '-dn', '-i', '/a.mkv',
-    ]);
-  });
-
-  it('makes every piece exactly as long as its picture, and joins them in order', () => {
-    const chains = audio.filterComplex.split(';');
-    expect(chains).toHaveLength(4);
-    expect(chains[0]).toBe('[1:a:0]aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,apad=whole_dur=4.000000,atrim=end=4.000000,asetpts=PTS-STARTPTS[vka0]');
-    // The gap and the clip with no sound are one silence.
-    expect(chains[1]).toBe('anullsrc=r=48000:cl=stereo,atrim=end=3.000000[vka1]');
-    expect(chains[2]).toContain('[2:a:0]');
-    expect(chains[2]).toContain('apad=whole_dur=3.000000,atrim=end=3.000000');
-    expect(chains[3]).toBe('[vka0][vka1][vka2]concat=n=3:v=0:a=1[vkaudio]');
-    expect(audio.outputLabel).toBe('[vkaudio]');
-    expect(audio.codecArgs).toEqual(['-c:a', 'aac', '-b:a', '192k']);
-  });
-
-  it('needs no join for one piece', () => {
-    const one = timelineAudioFor({ ...edl, items: [edl.items[3]] }, path => sources[path], { codec: 'flac', channels: 6, sampleRate: 48000 })!;
-    expect(one.filterComplex).toBe('[1:a:0]aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=5.1,apad=whole_dur=3.000000,atrim=end=3.000000,asetpts=PTS-STARTPTS[vkaudio]');
-    expect(one.codecArgs).toEqual(['-c:a', 'flac']);
-  });
-
-  it('is nothing when no clip has sound, or audio is off', () => {
-    expect(timelineAudioFor({ ...edl, items: [edl.items[1], edl.items[2]] }, path => sources[path], aac)).toBeNull();
-    expect(timelineAudioFor(edl, path => sources[path], null)).toBeNull();
-    // A source that could not be probed is treated as silent rather than mapped blind.
-    expect(timelineAudioFor(edl, () => undefined, aac)).toBeNull();
-  });
-});

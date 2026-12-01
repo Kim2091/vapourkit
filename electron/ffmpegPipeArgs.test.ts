@@ -211,9 +211,9 @@ describe('Core Track Studio per-stream muxing', () => {
 describe('a timeline run', () => {
   const timelineAudio = {
     inputArgs: ['-ss', '2.000000', '-t', '4.000000', '-vn', '-sn', '-dn', '-i', 'C:/a.mkv', '-t', '3.000000', '-vn', '-sn', '-dn', '-i', 'C:/b.mkv'],
-    filterComplex: '[1:a:0]anull[vka0];[2:a:0]anull[vka1];[vka0][vka1]concat=n=2:v=0:a=1[vkaudio]',
-    outputLabel: '[vkaudio]',
-    codecArgs: ['-c:a', 'aac', '-b:a', '192k'],
+    filterComplex: '[1:a:0]anull[vka0];[2:a:0]anull[vka1];[vka0][vka1]concat=n=2:v=0:a=1[vkaudio0]',
+    maps: ['[vkaudio0]'],
+    codecArgs: ['-c:a:0', 'aac', '-b:a:0', '192k', '-sn'],
   };
 
   it('maps the picture from the pipe and the audio from the joined pieces', () => {
@@ -224,11 +224,11 @@ describe('a timeline run', () => {
     expect(main.filter(arg => arg === '-i')).toHaveLength(3);
     expect(main).not.toContain('C:/in.mp4');
     expect(valueOf(main, '-filter_complex')).toBe(timelineAudio.filterComplex);
-    expect(main.join(' ')).toContain('-map 0:v:0 -map [vkaudio] -c:v libx265 -c:a aac -b:a 192k -sn -map_chapters -1');
+    expect(main.join(' ')).toContain('-map 0:v:0 -map [vkaudio0] -c:v libx265 -c:a:0 aac -b:a:0 192k -sn -map_chapters -1');
     expect(valueOf(main, '-fps_mode:v:0')).toBe('passthrough');
   });
 
-  it('carries nothing over from one source: no copied audio, subtitles, chapters or metadata', () => {
+  it('carries over no copied audio, chapters or metadata from the one source', () => {
     const args = build({
       timelineAudio,
       ffmpegConfig: { videoArgs: ['-c:v', 'libx264', '-c:a', 'copy'], copyMetadata: true, audioTracks: [0, 1], subtitleTracks: [0] },
