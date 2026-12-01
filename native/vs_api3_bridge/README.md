@@ -72,7 +72,7 @@ Outputs: `build/vs_api3_bridge.{dll,so}`, `build/vs_api3_shim.{dll,so}`, and (wh
 
 `tests/api3_conformance_plugin.cpp` compiles solely against the unmodified VapourSynth R79 C header (`tests/vendor/VapourSynth_R79.h`) and runs on VapourSynth R82 with `ENABLE_FRAME_REF_DEBUG | DISABLE_AUTO_LOADING`:
 
-- **14 / 14 tests passing** on Windows x64 (`VapourSynth R82`, zero frame-ref leaks):
+- **15 / 15 tests passing** on Linux x86_64 (`VapourSynth R82`, zero frame-ref leaks), run by Vapourkit's CI on every push; the original 14 also pass on Windows x64:
   - Core info pointer stability (`getCoreInfo`, `getCoreInfo2`), plugin/function enumeration (`getPlugins`, `getFunctions`, `getPluginById`, `getPluginByNs`, `getPluginPath`), dynamic `registerFunction`
   - Format presets & custom `registerFormat` caching + validation
   - Full `VSMap` / frame property coverage (`paReplace`, `paAppend`, `paTouch`, int/float arrays, binary data, `error=nullptr` reads, `peUnset`/`peType`/`peIndex` normalization)
@@ -86,6 +86,7 @@ Outputs: `build/vs_api3_bridge.{dll,so}`, `build/vs_api3_shim.{dll,so}`, and (wh
   - Synchronous `getFrame` and asynchronous `getFrameAsync`
   - Error propagation (`setError`, `setFilterError`, `arError`) & log handlers (`addMessageHandler`, `removeMessageHandler`, legacy `setMessageHandler`)
   - 120-frame multi-threaded stress test
+  - `getVideoInfo` on an optional clip that was not passed answers `NULL` (BilateralGPU asks before checking)
 
 ### 2. Real-World API 3 Plugin Suite (`tests/test_realworld_plugins.py`)
 
@@ -97,7 +98,7 @@ Tested locally on Windows x64 against VapourSynth R82 (`ENABLE_FRAME_REF_DEBUG |
 | CPU API 3 plugins (14) | `adaptivegrain_rs.dll`, `autocrop.dll`, `BM3D.dll`, `CAS.dll`, `dctfilter.dll`, `dfttest2_cpu.dll`, `libawarpsharp2.dll`, `libfillborders.dll`, `libmvtools.dll`, `libsangnom.dll`, `libscxvid.dll`, `vsnlm_ispc.dll`, `vsznedi3.dll`, `wnnm.dll` | **14 / 14 load + render frames** |
 | CUDA API 3 plugins (4) | `BilateralGPU_RTC.dll`, `bm3dcuda_rtc.dll`, `fgrain_cuda.dll`, `vsnlm_cuda.dll` | **4 / 4 load + register namespaces** (GPU execution requires NVIDIA CUDA GPU) |
 
-> Note: Linux x86_64 builds are configured in `.github/workflows/ci.yml` (`build_rpath`/`install_rpath: '$ORIGIN'`), and have not yet been executed locally on Linux.
+> The real-world suite needs the Windows plugin bundle, so it runs by hand. On Linux, Vapourkit bridges the API 3 plugins it installs (see `electron/api3Bridge.ts`).
 
 ## Known Limitations
 

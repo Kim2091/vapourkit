@@ -1,2 +1,1 @@
-option('build_tests', type : 'boolean', value : false,
-  description : 'Build the API 3 conformance test plugin (needs tests/, not in this repository)')
+option('build_tests', type : 'boolean', value : false, description : 'Build synthetic API 3 conformance test plugin')
