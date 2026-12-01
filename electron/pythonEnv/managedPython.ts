@@ -15,7 +15,7 @@
 // It installs only into the data folder: no executables in ~/.local/bin, no
 // user or project uv config read.
 
-import * as path from 'path';
+import { posix as path } from 'path';
 import * as fs from 'fs-extra';
 import { downloadToFile } from '../download';
 import { logger } from '../logger';
@@ -46,12 +46,12 @@ export interface ManagedPythonPaths {
 }
 
 export function managedPythonPaths(dataDir: string): ManagedPythonPaths {
-  const uvDir = path.posix.join(dataDir, 'tools', `uv-${UV_VERSION}`);
+  const uvDir = path.join(dataDir, 'tools', `uv-${UV_VERSION}`);
   return {
     uvDir,
-    uv: path.posix.join(uvDir, 'uv'),
-    pythonDir: path.posix.join(dataDir, 'python-runtime'),
-    cacheDir: path.posix.join(dataDir, 'temp', 'uv-cache'),
+    uv: path.join(uvDir, 'uv'),
+    pythonDir: path.join(dataDir, 'python-runtime'),
+    cacheDir: path.join(dataDir, 'temp', 'uv-cache'),
   };
 }
 
