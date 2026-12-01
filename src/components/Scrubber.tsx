@@ -7,7 +7,7 @@
 // type for precision.
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Scissors, RotateCcw, Crosshair, Play, Pause, Loader2, Repeat, ChevronDown, Palette } from 'lucide-react';
+import { Scissors, RotateCcw, Crosshair, Play, Pause, Loader2, Repeat, ChevronDown, Palette, Rows3 } from 'lucide-react';
 import type { VideoInfo, SegmentSelection } from '../electron.d';
 
 interface ScrubberProps {
@@ -43,6 +43,16 @@ interface ScrubberProps {
    * chain's grade, adding one at the end when there is none.
    */
   grade?: {
+    isOpen: boolean;
+    onToggle: () => void;
+  } | null;
+  /**
+   * The track editor's button. It takes the Segment button's place: cutting
+   * a clip down is what a segment did, and more. Segment's own control only
+   * comes back while a segment is on, so one set elsewhere can still be
+   * changed or turned off.
+   */
+  tracks?: {
     isOpen: boolean;
     onToggle: () => void;
   } | null;
@@ -154,6 +164,7 @@ export const Scrubber = memo<ScrubberProps>(({
   onSeekFrame,
   playback = null,
   grade = null,
+  tracks = null,
   programme = false,
 }: ScrubberProps) => {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -515,6 +526,24 @@ export const Scrubber = memo<ScrubberProps>(({
         </span>
       )}
 
+      {tracks && (
+        <button
+          type="button"
+          onClick={tracks.onToggle}
+          disabled={!hasVideo || isProcessing}
+          aria-pressed={tracks.isOpen}
+          title={tracks.isOpen ? 'Close the track editor' : 'Cut this video into clips and give each its own workflow'}
+          className={`h-[26px] px-2.5 flex-shrink-0 rounded-md inline-flex items-center gap-2 border text-[12px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 ${
+            tracks.isOpen
+              ? 'bg-accent-500/12 border-accent-500/45 text-accent-400 hover:bg-accent-500/20'
+              : 'bg-ink-850 border-ink-750 text-ink-400 hover:border-ink-700 hover:text-ink-200'
+          }`}
+        >
+          <Rows3 className="w-3.5 h-3.5" />
+          Tracks
+        </button>
+      )}
+
       {grade && (
         <button
           type="button"
@@ -533,7 +562,7 @@ export const Scrubber = memo<ScrubberProps>(({
         </button>
       )}
 
-      {!programme && <div className="relative flex-shrink-0" ref={popoverRef}>
+      {!programme && (!tracks || segment.enabled) && <div className="relative flex-shrink-0" ref={popoverRef}>
         {/* Split, because these are two different questions. The label is
             whether the segment applies at all — the thing you need to be able
             to take back — and the chevron is what its numbers are. Folding

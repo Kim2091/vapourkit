@@ -12,7 +12,7 @@
 //
 // All the decisions live in utils/timeline.ts. This file is the pixels.
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Film, Magnet, Maximize2, Plus, Redo, Scissors, Trash2, Undo, VolumeX, ZoomIn, ZoomOut,
   ArrowLeftToLine, ArrowRightToLine, ListX, FileVideo,
@@ -36,6 +36,15 @@ import {
   type Timeline,
 } from '../utils/timeline';
 
+/** One of the video's audio or subtitle tracks, as its row shows it. */
+export interface TrackRow {
+  name: string;
+  /** Off tracks are drawn dim: they are not in the output. */
+  enabled: boolean;
+  /** The output's default track of its kind. */
+  isDefault?: boolean;
+}
+
 interface TimelinePanelProps {
   timeline: Timeline;
   selectedId: string | null;
@@ -47,26 +56,42 @@ interface TimelinePanelProps {
   canUndo: boolean;
   canRedo: boolean;
   /** The video loaded in the window, offered as a clip: its name and what of it would be added. */
-  loaded: { name: string; range: string } | null;
+  loaded?: { name: string; range: string } | null;
   /** Files are being read before they can be added. */
-  isAdding: boolean;
+  isAdding?: boolean;
   onSelect: (id: string | null) => void;
   /** One edit, as a step undo can go back over. */
   onChange: (next: Timeline) => void;
   onSeek: (frame: number) => void;
   /** Show one frame of a source: the frame a trim is landing on. */
   onPeek: (sourcePath: string, frame: number, fps: number) => void;
-  onAddLoaded: () => void;
+  onAddLoaded?: () => void;
   /** Add these files, or ask for some when none are given. */
-  onAddFiles: (paths?: string[]) => void;
+  /** Offering other files is optional: the editor cuts the loaded video, so the app passes none. */
+  onAddFiles?: (paths?: string[]) => void;
+  /**
+   * The video's own audio and subtitle tracks, one row each under the
+   * picture. They follow the cuts; what each one does is set from its name.
+   */
+  tracks?: {
+    audio: TrackRow[];
+    subtitles: TrackRow[];
+  };
+  /** The transport, at the start of the panel's top line: the timeline is the time control while open. */
+  leading?: ReactNode;
+  /** At the end of the top line: the buttons that open and close the panel and the grade. */
+  trailing?: ReactNode;
   onUndo: () => void;
   onRedo: () => void;
 }
 
-const GUTTER = 44;
+const GUTTER = 150;
 const RULER_H = 20;
 const VIDEO_H = 46;
-const AUDIO_H = 22;
+const AUDIO_H = 14;
+const SUBTITLE_H = 12;
+/** Space between rows. */
+const ROW_GAP = 6;
 /** Room after the last clip, so there is somewhere to drop one at the end. */
 const TAIL = 120;
 const MAX_PX_PER_FRAME = 24;
@@ -139,8 +164,8 @@ type Gesture =
   | { kind: 'trim'; id: string; edge: 'in' | 'out'; x: number; draft: Timeline; delta: number };
 
 export const TimelinePanel = memo<TimelinePanelProps>(({
-  timeline, selectedId, playhead, disabled, privacyMode, canUndo, canRedo, loaded, isAdding,
-  onSelect, onChange, onSeek, onPeek, onAddLoaded, onAddFiles, onUndo, onRedo,
+  timeline, selectedId, playhead, disabled, privacyMode, canUndo, canRedo, loaded = null, isAdding = false,
+  onSelect, onChange, onSeek, onPeek, onAddLoaded, onAddFiles, onUndo, onRedo, tracks, leading, trailing,
 }: TimelinePanelProps) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ width: 0, left: 0 });
@@ -156,6 +181,24 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
   const total = useMemo(() => totalFrames(shown), [shown]);
   const fps = shown.format?.fps ?? 24;
   const empty = timeline.items.length === 0;
+
+  // The rows under the ruler: the picture, then each sound, then each set of
+  // subtitles, every one cut where the picture is. Without the video's tracks
+  // there is one sound row, the clip's own.
+  const rows = useMemo(() => {
+    const audio = tracks?.audio.length ? tracks.audio : [{ name: 'Sound', enabled: true }];
+    const list: { kind: 'video' | 'audio' | 'subtitle'; label: string; row: TrackRow; height: number; top: number }[] = [];
+    let top = RULER_H + 3;
+    const push = (kind: 'video' | 'audio' | 'subtitle', label: string, row: TrackRow, height: number) => {
+      list.push({ kind, label, row, height, top });
+      top += height + ROW_GAP;
+    };
+    push('video', 'V1', { name: 'Video', enabled: true }, VIDEO_H);
+    audio.forEach((row, at) => push('audio', `A${at + 1}`, row, AUDIO_H));
+    (tracks?.subtitles ?? []).forEach((row, at) => push('subtitle', `S${at + 1}`, row, SUBTITLE_H));
+    return { list, height: top - RULER_H };
+  }, [tracks]);
+  const tracksHeight = rows.height;
 
   const fitZoom = useCallback((frames: number) => {
     const width = scrollRef.current?.clientWidth ?? 0;
@@ -339,7 +382,9 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
 
   const clipName = (p: PlacedItem, n: number) => {
     if (p.item.kind === 'gap') return 'Gap';
-    return privacyMode ? `Clip ${n}` : (shown.sources[p.item.source]?.name ?? 'Missing source');
+    // One video cut up: its name on every clip says nothing, its number does.
+    if (privacyMode || Object.keys(shown.sources).length <= 1) return `Clip ${n}`;
+    return shown.sources[p.item.source]?.name ?? 'Missing source';
   };
 
   let clipNumber = 0;
@@ -350,7 +395,7 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
       aria-label="Timeline"
       className="flex-shrink-0 flex flex-col bg-ink-900 border-t border-ink-800 select-none"
       onDragOver={(event) => {
-        if (disabled || !event.dataTransfer.types.includes('Files')) return;
+        if (disabled || !onAddFiles || !event.dataTransfer.types.includes('Files')) return;
         event.preventDefault();
         event.stopPropagation();
         setDropping(true);
@@ -358,30 +403,32 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
       onDragLeave={() => setDropping(false)}
       onDrop={(event) => {
         setDropping(false);
-        if (disabled) return;
+        if (disabled || !onAddFiles) return;
         const files = Array.from(event.dataTransfer.files);
         if (files.length === 0) return;
         event.preventDefault();
         event.stopPropagation();
-        onAddFiles(files.map(file => window.electronAPI.getFilePathFromFile(file)));
+        onAddFiles?.(files.map(file => window.electronAPI.getFilePathFromFile(file)));
       }}
     >
       {/* Tools. Grouped by what they act on: what goes on, the cut at the
           playhead, the selected clip, history, then the view. */}
       <div className="h-[32px] flex-shrink-0 flex items-center gap-1 pl-3 pr-2 border-b border-ink-800">
-        <span className={`${LABEL} mr-2`}>Timeline</span>
+        {leading ?? <span className={`${LABEL} mr-2`}>Timeline</span>}
 
-        <button
-          type="button"
-          className={`${TOOL} px-1.5 !grid-flow-col gap-1 text-[11.5px]`}
-          disabled={disabled || isAdding}
-          onClick={() => onAddFiles()}
-          title="Add video files to the end of the timeline — or drop them here"
-        >
-          <Plus className={TOOL_ICON} />
-          <span>Add clips</span>
-        </button>
-        {loaded && (
+        {onAddFiles && (
+          <button
+            type="button"
+            className={`${TOOL} px-1.5 !grid-flow-col gap-1 text-[11.5px]`}
+            disabled={disabled || isAdding}
+            onClick={() => onAddFiles()}
+            title="Add video files to the end of the timeline — or drop them here"
+          >
+            <Plus className={TOOL_ICON} />
+            <span>Add clips</span>
+          </button>
+        )}
+        {loaded && onAddLoaded && (
           <button
             type="button"
             className={`${TOOL} px-1.5 !grid-flow-col gap-1 text-[11.5px] max-w-[260px]`}
@@ -468,25 +515,33 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
         <button type="button" className={TOOL} disabled={empty} onClick={() => { setZoom(null); if (scrollRef.current) scrollRef.current.scrollLeft = 0; }} title="Fit the whole timeline">
           <Maximize2 className={TOOL_ICON} />
         </button>
+        {trailing && <span className="w-px h-3.5 bg-ink-750 mx-1" />}
+        {trailing}
       </div>
 
       <div className="flex min-h-0">
         {/* Track names, level with their tracks */}
         <div className="flex-shrink-0 border-r border-ink-800 bg-ink-900" style={{ width: GUTTER }}>
-          <div style={{ height: RULER_H }} className="border-b border-ink-800" />
-          <div style={{ height: VIDEO_H + 6 }} className="grid place-items-center">
-            <span className={LABEL} title="Picture">V1</span>
-          </div>
-          <div style={{ height: AUDIO_H + 6 }} className="grid place-items-center">
-            <span className={LABEL} title="The sound of each clip, cut with it">A1</span>
-          </div>
+          <div style={{ height: RULER_H + 3 }} className="border-b border-ink-800" />
+          {rows.list.map(({ label, row, height }) => (
+            <div
+              key={label}
+              style={{ height: height + ROW_GAP }}
+              className={`flex items-center gap-1.5 px-2 min-w-0 text-[10.5px] ${row.enabled ? 'text-ink-400' : 'text-ink-600'}`}
+              title={row.enabled ? row.name : `${row.name} — off, not in the output`}
+            >
+              <span className={`${LABEL} flex-shrink-0`}>{label}</span>
+              <span className="truncate">{row.name}{row.enabled ? '' : ' · off'}</span>
+              {row.isDefault && <span className="ml-auto w-[5px] h-[5px] rounded-full bg-accent-500 flex-shrink-0" title="Default track" />}
+            </div>
+          ))}
         </div>
 
         <div
           ref={scrollRef}
           className={`flex-1 min-w-0 overflow-x-auto overflow-y-hidden relative ${dropping ? 'bg-accent-500/5' : ''} ${disabled ? 'opacity-60 pointer-events-none' : ''}`}
         >
-          <div className="relative" style={{ width: contentWidth, height: RULER_H + VIDEO_H + AUDIO_H + 12 }}>
+          <div className="relative" style={{ width: contentWidth, height: RULER_H + tracksHeight }}>
             {/* Ruler: press or drag to move the playhead */}
             <div
               className={`absolute left-0 right-0 top-0 overflow-hidden border-b border-ink-800 ${empty ? '' : 'cursor-pointer'}`}
@@ -507,15 +562,16 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
             {/* Track ground. Pressing it moves the playhead and lets go of the selection. */}
             <div
               className="absolute left-0 right-0"
-              style={{ top: RULER_H, height: VIDEO_H + AUDIO_H + 12 }}
+              style={{ top: RULER_H, height: tracksHeight }}
               onMouseDown={(event) => {
                 if (event.button !== 0) return;
                 onSelect(null);
                 startScrub(event);
               }}
             >
-              <div className="absolute left-0 right-0 bg-ink-950/60" style={{ top: 3, height: VIDEO_H }} />
-              <div className="absolute left-0 right-0 bg-ink-950/60" style={{ top: VIDEO_H + 9, height: AUDIO_H }} />
+              {rows.list.map(({ label, top, height }) => (
+                <div key={label} className="absolute left-0 right-0 bg-ink-950/60" style={{ top: top - RULER_H, height }} />
+              ))}
             </div>
 
             {empty && (
@@ -524,9 +580,9 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
                 <span>
                   {dropping
                     ? 'Drop to add these clips'
-                    : loaded
+                    : loaded && onAddLoaded
                       ? 'Add the loaded video or drop files here to start an edit. Until then, processing works on the loaded video as usual.'
-                      : 'Add clips or drop video files here to start an edit.'}
+                      : 'Load a video to cut it here.'}
                 </span>
               </div>
             )}
@@ -614,22 +670,30 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
                     {edge('out')}
                   </div>
 
-                  {/* Sound: the same piece, the same length */}
-                  <div
-                    className={`absolute rounded-[3px] border pointer-events-none ${
-                      isClip && source?.hasAudio
-                        ? selected ? 'bg-ink-700 border-ink-500' : 'bg-ink-800 border-ink-700'
-                        : 'border-dashed border-ink-800'
-                    }`}
-                    style={{ left, width, top: RULER_H + VIDEO_H + 9, height: AUDIO_H }}
-                  >
-                    {isClip && !source?.hasAudio && width > 60 && (
-                      <span className="absolute inset-0 px-1.5 flex items-center gap-1 text-[9.5px] text-ink-600">
-                        <VolumeX className="w-3 h-3 flex-shrink-0" />
-                        <span className="truncate">no sound</span>
-                      </span>
-                    )}
-                  </div>
+                  {/* Sound and subtitles: the same piece, the same length, quiet.
+                      They follow the picture's cuts; only the picture carries colour. */}
+                  {rows.list.filter(row => row.kind !== 'video').map(({ kind, label, row, top, height }) => (
+                    <div
+                      key={label}
+                      className={`absolute rounded-[2px] pointer-events-none ${
+                        !isClip
+                          ? 'border border-dashed border-ink-800'
+                          : kind === 'audio' && !source?.hasAudio
+                            ? 'border border-dashed border-ink-800'
+                            : !row.enabled
+                              ? 'bg-ink-850'
+                              : selected ? 'bg-ink-700' : kind === 'audio' ? 'bg-[#2a3a37]' : 'bg-ink-800'
+                      }`}
+                      style={{ left, width, top, height }}
+                    >
+                      {isClip && kind === 'audio' && !source?.hasAudio && width > 60 && (
+                        <span className="absolute inset-0 px-1.5 flex items-center gap-1 text-[9px] text-ink-600">
+                          <VolumeX className="w-2.5 h-2.5 flex-shrink-0" />
+                          <span className="truncate">no sound</span>
+                        </span>
+                      )}
+                    </div>
+                  ))}
                 </div>
               );
             })}
@@ -654,7 +718,7 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
             {dropMarker !== null && (
               <span
                 className="absolute z-20 w-[2px] bg-accent-300 pointer-events-none shadow-[0_0_6px_rgb(var(--accent-500))]"
-                style={{ left: dropMarker * pxPerFrame - 1, top: RULER_H, height: VIDEO_H + AUDIO_H + 12 }}
+                style={{ left: dropMarker * pxPerFrame - 1, top: RULER_H, height: tracksHeight }}
               />
             )}
 

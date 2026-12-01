@@ -27,8 +27,6 @@ interface ActionBarProps {
   isStartDisabled: boolean;
   /** Why the button is off, shown on hover. Undefined when it is not. */
   startDisabledReason?: string;
-  /** What starting does when it is not the loaded video that is processed. */
-  startLabel?: string;
 
   // Validation state
   isValidating: boolean;
@@ -95,7 +93,6 @@ export const ActionBar = memo(function ActionBar({
   isStopping,
   isStartDisabled,
   startDisabledReason,
-  startLabel,
   isValidating,
   validationStatus,
   validationError,
@@ -323,7 +320,7 @@ export const ActionBar = memo(function ActionBar({
           {isStopping ? <><Loader2 className="w-4 h-4 animate-spin" />Stopping</>
             : isProcessing ? <><XCircle className="w-4 h-4" />Stop</>
             : benchmarkMode ? <><Gauge className="w-4 h-4" />Start benchmark</>
-            : <><Sparkles className="w-4 h-4" />{startLabel ?? 'Start processing'}</>}
+            : <><Sparkles className="w-4 h-4" />Start processing</>}
         </button>
       )}
     </div>

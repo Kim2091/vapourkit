@@ -7,7 +7,7 @@
 // the title strip.
 
 import { memo } from 'react';
-import { Settings, Plug, RefreshCw, Lock, LockOpen, Info, List, Monitor, Film } from 'lucide-react';
+import { Settings, Plug, RefreshCw, Lock, LockOpen, Info, List, Monitor } from 'lucide-react';
 import { Logo } from './Logo';
 
 interface AppRailProps {
@@ -19,8 +19,6 @@ interface AppRailProps {
   onTogglePreview: () => void;
   queueCount: number;
   onToggleQueue: () => void;
-  showTimeline: boolean;
-  onToggleTimeline: () => void;
   onSettingsClick: () => void;
   onPluginsClick: () => void;
   onReloadBackend: () => void;
@@ -78,8 +76,6 @@ export const AppRail = memo<AppRailProps>(({
   onTogglePreview,
   queueCount,
   onToggleQueue,
-  showTimeline,
-  onToggleTimeline,
   onSettingsClick,
   onPluginsClick,
   onReloadBackend,
@@ -102,17 +98,6 @@ export const AppRail = memo<AppRailProps>(({
         onClick={onToggleQueue}
       >
         <List className={ICON} />
-      </RailButton>
-
-      <RailButton
-        label="Timeline"
-        title={showTimeline
-          ? 'Hide the timeline — processing goes back to the loaded video'
-          : 'Show the timeline: cut and join videos, and render the edit through the chain'}
-        active={showTimeline}
-        onClick={onToggleTimeline}
-      >
-        <Film className={ICON} />
       </RailButton>
 
       <RailButton label="Preview" title={showPreview ? 'Turn off preview panel' : 'Turn on preview panel'} active={showPreview} onClick={onTogglePreview}>

@@ -12,14 +12,15 @@ import { QueuePanel } from './components/QueuePanel';
 import { AppModals } from './components/AppModals';
 import { ActionBar } from './components/ActionBar';
 import { ConsoleDrawer } from './components/ConsoleDrawer';
-import { Scrubber } from './components/Scrubber';
+import { Scrubber, frameToTimecode } from './components/Scrubber';
 import { EngineBuildBanner } from './components/EngineBuildBanner';
 import type { BackendId, ColorimetrySettings, EncodingSettings, EngineBuildStatus, UpdateInfo, SegmentSelection, VsMlrtVersionInfo, Filter, FilterParameterValues, VideoInfo } from './electron';
 import { TimelinePanel } from './components/TimelinePanel';
 import { timelineSourceOf, useTimeline } from './hooks/useTimeline';
 import { useTimelineShortcuts, type TimelineKeyAction } from './hooks/useTimelineShortcuts';
 import { useUndoRedoShortcuts } from './hooks/useUndoRedoShortcuts';
-import { addClip, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, type Timeline, type TimelineSource } from './utils/timeline';
+import { addClip, EMPTY_TIMELINE, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, type Timeline } from './utils/timeline';
+import { timelineTrackRows } from './utils/timelineTracks';
 import { getBackendDescriptor, normalizeBackendForCurrentPlatform } from './utils/backends';
 import { hasUnbuiltEngineModel } from './utils/modelUtils';
 import { AppRail } from './components/AppRail';
@@ -46,7 +47,7 @@ import { useQueueProcessing } from './hooks/useQueueProcessing';
 import { useBatchConfig } from './hooks/useBatchConfig';
 import { useProcessingConfig } from './hooks/useProcessingConfig';
 import { getErrorMessage } from './types/errors';
-import { ChevronLeft } from 'lucide-react';
+import { ChevronLeft, Loader2, Pause, Play } from 'lucide-react';
 import { SetupScreen } from './components/SetupScreen';
 import { VideoPreviewPanel } from './components/VideoPreviewPanel';
 import { ColorGradeDock, GRADE_COMPACT_BELOW } from './components/ColorGradeDock';
@@ -615,6 +616,8 @@ function App() {
     }
     if (queueStore.showQueue) await closeQueue();
     tl.setShow(true);
+    // Opening the editor is opening the loaded video in it.
+    if (getTimeline().items.length === 0) handleAddLoadedVideo();
   };
 
   // The queue item shown stopped being what it was opened as: an edited item
@@ -920,10 +923,22 @@ function App() {
     wasTimelineActive.current = timelineActive;
     void closeChainPreview();
     updatePreviewFrame(null);
-    setPlayheadFrame(timelineActive ? 0 : null);
-    if (timelineActive) void handleSeekFrame(0);
+    // Either way there is a picture to show: the edit's first frame, or the
+    // loaded video's. Leaving it blank read as the video having gone.
+    setPlayheadFrame(0);
+    void handleSeekFrame(0);
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timelineActive]);
+
+  // A timeline restored from the last session opens with nothing under the
+  // playhead until something asks for a frame. Ask once there is a video.
+  const stagePath = stageVideo?.path ?? null;
+  useEffect(() => {
+    if (!timelineActive || !stagePath || playheadRef.current !== null) return;
+    setPlayheadFrame(0);
+    void handleSeekFrame(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timelineActive, stagePath]);
 
   // After an edit the picture under the playhead may be another one. An open
   // preview session was built on the edit as it was, so it is closed rather
@@ -944,41 +959,6 @@ function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editedTimeline]);
 
-  const [isAddingClips, setIsAddingClips] = useState(false);
-
-  /** Put files on the end of the timeline, asking for them when none are given. */
-  const handleAddClips = async (paths?: string[]) => {
-    try {
-      const files = paths ?? await window.electronAPI.selectVideoFile();
-      if (!files || files.length === 0) return;
-      setIsAddingClips(true);
-      for (const path of files) {
-        let source: TimelineSource | null = getTimeline().sources[path] ?? null;
-        if (!source) {
-          const info = path === videoInfo?.path ? videoInfo : await window.electronAPI.getVideoInfo(path);
-          source = timelineSourceOf(info);
-          if (!source) {
-            notify.warning('Clip not added', `${info.name} could not be indexed, so its frames cannot be cut.`);
-            continue;
-          }
-        }
-        const added = source;
-        applyTimelineEdit(current => addClip(current, added));
-      }
-      addConsoleLog(`Added ${files.length} clip(s) to the timeline`);
-      // The loaded video names the output; an edit started from nothing takes its first clip's.
-      if (!videoInfo) {
-        await loadProjectVideo(files[0]);
-        // Loading a video clears the preview; put the timeline's picture back.
-        void seekFrameRef.current(playheadRef.current ?? 0);
-      }
-    } catch (error) {
-      notify.error('Clip not added', getErrorMessage(error));
-    } finally {
-      setIsAddingClips(false);
-    }
-  };
-
   /** Put the loaded video on the end of the timeline: its segment when one is set, all of it otherwise. */
   const handleAddLoadedVideo = () => {
     if (!videoInfo) return;
@@ -992,6 +972,19 @@ function App() {
       : undefined;
     applyTimelineEdit(current => addClip(current, source, range));
   };
+
+  // The editor cuts the loaded video and nothing else. A timeline saved from
+  // another video (the last session's, or one loaded since) is not this
+  // video's edit, so it starts again from this one.
+  const loadedPath = videoInfo?.path ?? null;
+  useEffect(() => {
+    if (!loadedPath) return;
+    const sources = Object.keys(getTimeline().sources);
+    if (sources.length === 0 || (sources.length === 1 && sources[0] === loadedPath)) return;
+    applyTimelineEdit(EMPTY_TIMELINE);
+    if (tl.show) handleAddLoadedVideo();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loadedPath]);
 
   const pausePlayback = () => {
     if (chainPreview.playback.isPlaying) void chainPreview.playback.pause();
@@ -1254,6 +1247,9 @@ function App() {
   const handleStart = (model: string, backend: BackendId, steps: Filter[], streams: number, selection: SegmentSelection, benchmark: boolean) =>
     handleUpscale(model, backend, steps, streams, selection, benchmark, timelinePlan);
 
+  // The video's audio and subtitle tracks as the timeline's rows.
+  const timelineTracks = useMemo(() => timelineTrackRows(videoInfo, encoding), [videoInfo, encoding]);
+
   // Setup Screen
   if (isCheckingDeps || !isSetupComplete) {
     return (
@@ -1272,6 +1268,52 @@ function App() {
       />
     );
   }
+
+  // While the track editor is open it is the time control: the scrubber row
+  // goes, and its play button, timecode and the Tracks and Grade buttons ride
+  // on the timeline's top line instead, so there is one place for time.
+  const editorOpen = tl.show && !queueStore.showQueue;
+  const toggleButton = (label: string, open: boolean, onClick: () => void, title: string) => (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={!videoInfo || isProcessing}
+      aria-pressed={open}
+      title={title}
+      className={`h-[24px] px-2 rounded inline-flex items-center border text-[11.5px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 ${
+        open
+          ? 'bg-accent-500/12 border-accent-500/45 text-accent-400 hover:bg-accent-500/20'
+          : 'bg-ink-850 border-ink-750 text-ink-400 hover:border-ink-700 hover:text-ink-200'
+      }`}
+    >
+      {label}
+    </button>
+  );
+  const timelineToggles = (
+    <span className="inline-flex items-center gap-1.5">
+      {toggleButton('Tracks', true, () => { void handleToggleTimeline(); }, 'Close the track editor')}
+      {toggleButton('Grade', Boolean(colorGrade.editor), handleToggleGrade, colorGrade.editor ? 'Close the grade' : 'Colour grade this video')}
+    </span>
+  );
+  const timelineTransport = (
+    <span className="inline-flex items-center gap-2 mr-2">
+      <button
+        type="button"
+        onClick={handleTogglePlayback}
+        disabled={!stageVideo || isProcessing}
+        aria-label={chainPreview.playback.isPlaying ? 'Pause' : 'Play'}
+        title={chainPreview.playback.isPlaying ? 'Pause — Space' : 'Play — Space'}
+        className="h-[24px] w-[24px] grid place-items-center rounded border border-ink-750 bg-ink-850 text-ink-300 hover:text-ink-100 disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+      >
+        {isOpeningChainPreview
+          ? <Loader2 className="w-3 h-3 animate-spin" />
+          : chainPreview.playback.isPlaying ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+      </button>
+      <span className="font-mono tabular-nums text-[11.5px] text-ink-200">
+        {frameToTimecode(playheadFrame ?? 0, stageVideo?.fps ?? 24)}
+      </span>
+    </span>
+  );
 
   // The grading controls, under the picture or beside it (dockBeside).
   const gradeDock = (orientation: 'row' | 'column') => (
@@ -1313,8 +1355,6 @@ function App() {
         showQueue={queueStore.showQueue}
         queueCount={queue.length}
         onToggleQueue={handleToggleQueue}
-        showTimeline={tl.show && !queueStore.showQueue}
-        onToggleTimeline={handleToggleTimeline}
         showPreview={showPreview}
         onTogglePreview={() => setShowPreview(!showPreview)}
         isReloading={isReloading}
@@ -1444,8 +1484,9 @@ function App() {
 
                   {showPreview && colorGrade.editor && !dockBeside && gradeDock('row')}
 
-                  {showPreview && <Scrubber
+                  {showPreview && !editorOpen && <Scrubber
                     grade={{ isOpen: Boolean(colorGrade.editor), onToggle: handleToggleGrade }}
+                    tracks={{ isOpen: false, onToggle: () => { void handleToggleTimeline(); } }}
                     videoInfo={stageVideo}
                     segment={stageSegment}
                     programme={timelineActive}
@@ -1606,14 +1647,13 @@ function App() {
             privacyMode={privacyMode}
             canUndo={tl.canUndo}
             canRedo={tl.canRedo}
-            loaded={videoInfo ? { name: videoInfo.name, range: segment.enabled ? 'the selected segment' : 'all' } : null}
-            isAdding={isAddingClips}
+            tracks={timelineTracks}
+            leading={timelineTransport}
+            trailing={timelineToggles}
             onSelect={tl.select}
             onChange={applyTimelineEdit}
             onSeek={handleTimelineSeek}
             onPeek={handleTimelinePeek}
-            onAddLoaded={handleAddLoadedVideo}
-            onAddFiles={handleAddClips}
             onUndo={tl.undo}
             onRedo={tl.redo}
           />
@@ -1639,7 +1679,6 @@ function App() {
           isOpeningChainPreview={isOpeningChainPreview}
           previewerStatus={previewerStatus}
           videoInfo={stageVideo}
-          startLabel={timelineActive ? 'Render timeline' : undefined}
           selectedModel={selectedModel}
           defaultBackend={defaultBackend}
           filters={filters}
