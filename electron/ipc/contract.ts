@@ -180,6 +180,7 @@ const timelinePlan = z.object({
     in: z.number().int().nonnegative(),
     out: z.number().int().nonnegative(),
     length: z.number().int().positive(),
+    workflow: z.array(rendererObject).max(200).optional(),
   })).min(1).max(5000),
 }).optional();
 

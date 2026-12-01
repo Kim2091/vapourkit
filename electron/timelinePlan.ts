@@ -224,3 +224,28 @@ export function timelineAudioFor(
   if (encoding.bitrateKbps) codecArgs.push('-b:a', `${encoding.bitrateKbps}k`);
   return { inputArgs, filterComplex: chains.join(';'), outputLabel: '[vkaudio]', codecArgs };
 }
+
+/** A clip that runs its own workflow, where it sits on the timeline. */
+export interface TimelineCustomClip {
+  /** 1-based, counting clips only, as the timeline labels them. */
+  number: number;
+  /** Its frames on the timeline, [start, end). */
+  start: number;
+  end: number;
+  workflow: object[];
+}
+
+/** The clips with their own workflow, in order, with their place on the timeline. */
+export function timelineCustomClips(plan: TimelinePlan): TimelineCustomClip[] {
+  const out: TimelineCustomClip[] = [];
+  let at = 0;
+  let number = 0;
+  for (const item of plan.items) {
+    if (item.path !== null) number += 1;
+    if (item.path !== null && item.workflow) {
+      out.push({ number, start: at, end: at + item.length, workflow: item.workflow });
+    }
+    at += item.length;
+  }
+  return out;
+}

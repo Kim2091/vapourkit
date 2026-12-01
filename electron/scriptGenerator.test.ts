@@ -963,3 +963,48 @@ describe('a timeline', () => {
     expect(await fs.pathExists(scriptPath)).toBe(false);
   });
 });
+
+describe('a clip with its own workflow', () => {
+  const plan = (workflow?: Filter[]) => ({
+    width: 720,
+    height: 480,
+    fps: 23.98,
+    items: [
+      { path: 'C:\\videos\\input.mkv', in: 0, out: 100, length: 100 },
+      { path: 'C:\\videos\\input.mkv', in: 100, out: 160, length: 60, ...(workflow ? { workflow } : {}) },
+      { path: 'C:\\videos\\input.mkv', in: 160, out: 200, length: 40 },
+    ],
+  });
+
+  async function generateTimeline(filters: Filter[], timeline: ReturnType<typeof plan>, preview: boolean) {
+    const generator = new VapourSynthScriptGenerator('win32');
+    const scriptPath = await generator.generateScript({
+      inputVideo: 'C:\\videos\\input.mkv', filters, generatePreviewOutputs: preview, timeline,
+    });
+    const content = await fs.readFile(scriptPath, 'utf-8');
+    await generator.cleanupScript(scriptPath);
+    return content;
+  }
+
+  it('runs its steps on its own stretch and puts the result back over its frames', async () => {
+    const own = customFilter(0, 'Deinterlace', 'clip = core.std.SeparateFields(clip)');
+    const script = await generateTimeline([customFilter(0, 'CAS Sharpen')], plan([own]), false);
+    const start = script.indexOf('clip = _vk_timeline_clip[100:160] if 100 < _vk_timeline_clip.num_frames');
+    expect(start).toBeGreaterThan(script.indexOf('# Custom Filter: CAS Sharpen'));
+    expect(script.indexOf('core.std.SeparateFields(clip)')).toBeGreaterThan(start);
+    expect(script).toContain('_vk_pieces.append((100, 160, clip, "Clip 2"))');
+    expect(script).toContain('clip = vk_splice_over(clip, _vk_pieces, _vk_timeline_clip.num_frames)');
+  });
+
+  it('points the last preview tab at the spliced edit', async () => {
+    const own = customFilter(0, 'Deinterlace', 'clip = core.std.SeparateFields(clip)');
+    const script = await generateTimeline([customFilter(0, 'CAS Sharpen')], plan([own]), true);
+    const splice = script.indexOf('clip = vk_splice_over(');
+    expect(script.indexOf('_vk_set_output(clip, 1, "1. CAS Sharpen")', splice)).toBeGreaterThan(splice);
+  });
+
+  it('adds nothing when no clip has one', async () => {
+    const script = await generateTimeline([customFilter(0, 'CAS Sharpen')], plan(), false);
+    expect(script).not.toContain('vk_splice_over');
+  });
+});

@@ -16,10 +16,11 @@ import { Scrubber, frameToTimecode } from './components/Scrubber';
 import { EngineBuildBanner } from './components/EngineBuildBanner';
 import type { BackendId, ColorimetrySettings, EncodingSettings, EngineBuildStatus, UpdateInfo, SegmentSelection, VsMlrtVersionInfo, Filter, FilterParameterValues, VideoInfo } from './electron';
 import { TimelinePanel } from './components/TimelinePanel';
+import { ClipWorkflowSwitch } from './components/ClipWorkflowSwitch';
 import { timelineSourceOf, useTimeline } from './hooks/useTimeline';
 import { useTimelineShortcuts, type TimelineKeyAction } from './hooks/useTimelineShortcuts';
 import { useUndoRedoShortcuts } from './hooks/useUndoRedoShortcuts';
-import { addClip, EMPTY_TIMELINE, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, type Timeline } from './utils/timeline';
+import { addClip, EMPTY_TIMELINE, setClipWorkflow, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, type Timeline } from './utils/timeline';
 import { timelineTrackRows } from './utils/timelineTracks';
 import { getBackendDescriptor, normalizeBackendForCurrentPlatform } from './utils/backends';
 import { hasUnbuiltEngineModel } from './utils/modelUtils';
@@ -1247,6 +1248,20 @@ function App() {
   const handleStart = (model: string, backend: BackendId, steps: Filter[], streams: number, selection: SegmentSelection, benchmark: boolean) =>
     handleUpscale(model, backend, steps, streams, selection, benchmark, timelinePlan);
 
+  // The clip selected in the track editor, and the workflow the Filters
+  // column is editing: its own when it has one, the whole video's otherwise.
+  const selectedClipIndex = tl.show && !queueStore.showQueue
+    ? tl.timeline.items.filter(item => item.kind === 'clip').findIndex(item => item.id === tl.selectedId)
+    : -1;
+  const selectedClip = selectedClipIndex >= 0
+    ? tl.timeline.items.find(item => item.id === tl.selectedId && item.kind === 'clip') as Extract<Timeline['items'][number], { kind: 'clip' }> | undefined
+    : undefined;
+  const clipWorkflow = selectedClip?.workflow;
+  const handleClipWorkflowChange = useCallback((next: Filter[]) => {
+    if (!selectedClip) return;
+    applyTimelineEdit(current => setClipWorkflow(current, selectedClip.id, next));
+  }, [selectedClip, applyTimelineEdit]);
+
   // The video's audio and subtitle tracks as the timeline's rows.
   const timelineTracks = useMemo(() => timelineTrackRows(videoInfo, encoding), [videoInfo, encoding]);
 
@@ -1567,7 +1582,18 @@ function App() {
                     onDrop={handleDrop}
                   />
                   
+                  {selectedClip && (
+                    <ClipWorkflowSwitch
+                      clipNumber={selectedClipIndex + 1}
+                      custom={Boolean(clipWorkflow)}
+                      disabled={isProcessing}
+                      onUseWhole={() => applyTimelineEdit(current => setClipWorkflow(current, selectedClip.id, undefined))}
+                      onMakeCustom={() => applyTimelineEdit(current =>
+                        setClipWorkflow(current, selectedClip.id, structuredClone(filters)))}
+                    />
+                  )}
                   <ModelSelectionPanel
+                    key={clipWorkflow ? `clip:${selectedClip?.id}` : 'video'}
                     availableModels={availableModels}
                     isProcessing={isProcessing}
                     defaultBackend={defaultBackend}
@@ -1576,7 +1602,7 @@ function App() {
                     colorimetrySettings={colorimetrySettings}
                     videoInfo={videoInfo}
                     filterTemplates={filterTemplates}
-                    filters={filters}
+                    filters={clipWorkflow ?? filters}
                     onImportClick={() => {
                       setModalMode('import');
                       setShowImportModal(true);
@@ -1586,12 +1612,13 @@ function App() {
                       await loadUninitializedModels();
                     }}
                     onColorimetryChange={handleColorimetryChange}
-                    onFiltersChange={handleSetFilters}
+                    onFiltersChange={clipWorkflow ? handleClipWorkflowChange : handleSetFilters}
                     onSaveTemplate={saveTemplate}
                     onDeleteTemplate={deleteTemplate}
                     onRestoreTemplates={restoreTemplates}
                     onRefreshTemplates={loadTemplates}
-                    onOpenFilterEditor={handleOpenFilterEditor}
+                    // The visual editors work on the whole video's steps for now.
+                    onOpenFilterEditor={clipWorkflow ? undefined : handleOpenFilterEditor}
                     openEditorId={activeFilterEditorId}
                     lut={lutPanel}
                     beginStepPatch={beginStepPatch}

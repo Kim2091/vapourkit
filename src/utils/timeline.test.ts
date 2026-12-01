@@ -367,3 +367,29 @@ describe('edit history', () => {
     expect(history.past[0]).toBe(20);
   });
 });
+
+describe('a clip with its own workflow', () => {
+  const step = { id: 's1', enabled: true, filterType: 'custom', preset: 'Denoise', code: 'clip = clip', order: 0 } as const;
+
+  it('keeps it through a split, and sends it in the plan', async () => {
+    const { addClip, setClipWorkflow, splitAt, toPlan } = await import('./timeline');
+    const source = { path: '/v.mkv', name: 'v.mkv', fps: 24, frames: 100, width: 640, height: 480, hasAudio: true };
+    let t = addClip(EMPTY_TIMELINE, source);
+    t = setClipWorkflow(t, t.items[0].id, [step]);
+    t = splitAt(t, 40);
+    const plan = toPlan(t)!;
+    expect(plan.items.map(item => item.workflow?.length)).toEqual([1, 1]);
+  });
+
+  it('goes back to the whole video when cleared, and survives a save', async () => {
+    const { addClip, setClipWorkflow, parseTimeline } = await import('./timeline');
+    const source = { path: '/v.mkv', name: 'v.mkv', fps: 24, frames: 100, width: 640, height: 480, hasAudio: true };
+    let t = addClip(EMPTY_TIMELINE, source);
+    const id = t.items[0].id;
+    t = setClipWorkflow(t, id, [step]);
+    const saved = parseTimeline(JSON.parse(JSON.stringify(t)));
+    expect(saved.items[0]).toMatchObject({ workflow: [step] });
+    t = setClipWorkflow(t, id, undefined);
+    expect('workflow' in t.items[0]).toBe(false);
+  });
+});

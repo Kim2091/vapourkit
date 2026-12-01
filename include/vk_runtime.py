@@ -392,6 +392,47 @@ def _timeline_fit(c, like, width, height):
     return c
 
 
+def vk_splice_over(clip, pieces, timeline_frames):
+    """
+    `clip` with each clip that has its own workflow put back over its frames.
+
+    `pieces` are (start, end, picture, label): a clip's frames start to end - 1
+    on the timeline, and what its own workflow made of them. The whole video's
+    workflow ran over every frame, but VapourSynth only renders what is asked
+    for, so the frames these replace are never made. When the whole video's
+    workflow changed the frame count (interpolation, say), each range scales
+    with it, and a clip's own workflow has to have changed it the same way.
+    """
+    core = vs.core
+    total = max(1, int(timeline_frames))
+    ratio = clip.num_frames / total
+    out, at = [], 0
+    for start, end, piece, label in sorted(pieces, key=lambda p: p[0]):
+        # Validation renders only the first seconds of the edit, so a clip
+        # can start past its end (nothing to put back) or run over it.
+        if start >= total:
+            continue
+        # The script sliced the piece's input at the edit's end already.
+        end = min(end, total)
+        first = int(round(start * ratio))
+        last = max(first + 1, int(round(end * ratio)))
+        if piece.num_frames != last - first:
+            raise vs.Error(
+                label + "'s own workflow makes " + str(piece.num_frames) + " frames where the edit has "
+                + str(last - first) + ". A clip's workflow has to change the frame count the way the "
+                "whole video's does, so it can be cut back in. Remove the step that changes it, or "
+                "add the same one to the whole video's workflow."
+            )
+        piece = core.std.AssumeFPS(_timeline_fit(piece, clip, clip.width, clip.height), clip)
+        if first > at:
+            out.append(clip[at:first])
+        out.append(piece)
+        at = last
+    if at < clip.num_frames:
+        out.append(clip[at:])
+    return core.std.Splice(out) if len(out) > 1 else out[0]
+
+
 def vk_timeline(clip, settings, items, width, height, fps, edl=None):
     """
     The edited timeline as one clip, which the chain then runs on.

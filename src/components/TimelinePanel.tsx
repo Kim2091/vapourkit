@@ -590,6 +590,8 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
             {placed.map(p => {
               const isClip = p.item.kind === 'clip';
               if (isClip) clipNumber += 1;
+              // A clip running its own workflow is told apart at a glance.
+              const ownWorkflow = p.item.kind === 'clip' && Boolean(p.item.workflow);
               const left = p.start * pxPerFrame;
               const width = Math.max(2, (p.end - p.start) * pxPerFrame);
               const selected = p.item.id === selectedId;
@@ -630,9 +632,13 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
                     title={title}
                     className={`absolute rounded-[3px] overflow-hidden border ${
                       isClip
-                        ? selected
-                          ? 'bg-accent-500/25 border-accent-400'
-                          : 'bg-accent-500/12 border-accent-500/35 hover:border-accent-500/60'
+                        ? ownWorkflow
+                          ? selected
+                            ? 'bg-[#e0a458]/25 border-[#e0a458]'
+                            : 'bg-[#e0a458]/12 border-[#e0a458]/45 hover:border-[#e0a458]/70'
+                          : selected
+                            ? 'bg-accent-500/25 border-accent-400'
+                            : 'bg-accent-500/12 border-accent-500/35 hover:border-accent-500/60'
                         : selected
                           ? 'border-dashed border-ink-400 bg-ink-800/60'
                           : 'border-dashed border-ink-700 hover:border-ink-600'
@@ -659,6 +665,9 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
                         isClip ? 'bg-ink-950/70 text-ink-200' : 'text-ink-500'
                       }`}>
                         <span className="truncate">{name}</span>
+                        {ownWorkflow && width > 110 && (
+                          <span className="flex-shrink-0 text-[9.5px] text-[#e0a458]">own workflow</span>
+                        )}
                         {width > 150 && (
                           <span className="ml-auto flex-shrink-0 font-mono tabular-nums text-[9.5px] text-ink-400">
                             {timelineTimecode(length, fps, true)}

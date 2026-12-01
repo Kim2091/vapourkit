@@ -365,6 +365,11 @@ export interface TimelinePlanItem {
   in: number;
   out: number;
   length: number;
+  /**
+   * The clip's own workflow, run on it in place of the whole video's. Each
+   * process reads it as its own Filter type, as it does the main chain.
+   */
+  workflow?: object[];
 }
 
 /**

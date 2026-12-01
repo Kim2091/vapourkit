@@ -18,6 +18,7 @@
 // nothing, which is what the undo history keys on.
 
 import type { TimelinePlan } from '../../electron/ipc/types';
+import type { Filter } from '../electron.d';
 
 export interface TimelineSource {
   path: string;
@@ -39,6 +40,11 @@ export interface ClipItem {
   in: number;
   /** One past the last source frame shown. */
   out: number;
+  /**
+   * The clip's own workflow, run on it in place of the whole video's. Absent
+   * means it uses the whole video's. Both halves of a split keep it.
+   */
+  workflow?: Filter[];
 }
 
 export interface GapItem {
@@ -195,6 +201,22 @@ function halves(timeline: Timeline, item: TimelineItem, offset: number): [Timeli
   if (span < 2) return null;
   const cut = Math.max(item.in + 1, Math.min(item.out - 1, item.in + Math.round((offset * span) / length)));
   return [{ ...item, out: cut }, { ...item, id: newItemId(), in: cut }];
+}
+
+/**
+ * Give a clip its own workflow, or (undefined) put it back on the whole
+ * video's. The same timeline when nothing changes.
+ */
+export function setClipWorkflow(timeline: Timeline, id: string, workflow: Filter[] | undefined): Timeline {
+  const index = timeline.items.findIndex(item => item.id === id);
+  const target = timeline.items[index];
+  if (!target || target.kind !== 'clip') return timeline;
+  if (target.workflow === workflow) return timeline;
+  const next: ClipItem = { ...target };
+  if (workflow) next.workflow = workflow; else delete next.workflow;
+  const items = [...timeline.items];
+  items[index] = next;
+  return { ...timeline, items };
 }
 
 /**
@@ -371,7 +393,13 @@ export function toPlan(timeline: Timeline): TimelinePlan | null {
     fps: timeline.format.fps,
     items: timeline.items.map(item => item.kind === 'gap'
       ? { path: null, in: 0, out: 0, length: itemLength(timeline, item) }
-      : { path: item.source, in: item.in, out: item.out, length: itemLength(timeline, item) }),
+      : {
+        path: item.source,
+        in: item.in,
+        out: item.out,
+        length: itemLength(timeline, item),
+        ...(item.workflow ? { workflow: item.workflow } : {}),
+      }),
   };
 }
 
@@ -402,14 +430,18 @@ export function parseTimeline(raw: unknown): Timeline {
 
   const read: TimelineItem[] = [];
   const seen = new Set<string>();
-  for (const item of items as { kind?: unknown; id?: unknown; length?: unknown; source?: unknown; in?: unknown; out?: unknown }[]) {
+  for (const item of items as { kind?: unknown; id?: unknown; length?: unknown; source?: unknown; in?: unknown; out?: unknown; workflow?: unknown }[]) {
     if (!item || typeof item.id !== 'string' || !item.id || seen.has(item.id)) return EMPTY_TIMELINE;
     seen.add(item.id);
     if (item.kind === 'gap' && isCount(item.length) && item.length > 0) {
       read.push({ kind: 'gap', id: item.id, length: item.length });
     } else if (item.kind === 'clip' && typeof item.source === 'string' && known[item.source]
       && isCount(item.in) && isCount(item.out) && item.out > item.in && item.out <= known[item.source].frames) {
-      read.push({ kind: 'clip', id: item.id, source: item.source, in: item.in, out: item.out });
+      const workflow = Array.isArray(item.workflow)
+        && item.workflow.every(step => typeof step === 'object' && step !== null && !Array.isArray(step))
+        ? item.workflow as Filter[]
+        : undefined;
+      read.push({ kind: 'clip', id: item.id, source: item.source, in: item.in, out: item.out, ...(workflow ? { workflow } : {}) });
     } else {
       return EMPTY_TIMELINE;
     }

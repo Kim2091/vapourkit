@@ -13,7 +13,7 @@ import type { InferenceProvider } from './providers/types';
 import { parseReferenceVideo } from './referenceVideo';
 import { timecodesPathFor } from './sourceTiming';
 import { pyPath, pyString } from './pythonLiteral';
-import { timelineEdlPathFor, timelineScriptCode, type TimelinePlan } from './timelinePlan';
+import { timelineCustomClips, timelineEdlPathFor, timelineScriptCode, type TimelinePlan } from './timelinePlan';
 import {
   layoutChains,
   resolveReference,
@@ -423,6 +423,13 @@ export class ScriptRenderer {
       }
     }
 
+    // Kept for the clips that have their own workflow: each starts from its
+    // stretch of the edit as it stands here, after validation's trim, and not
+    // from what the whole video's workflow made of it.
+    if (config.timeline && timelineCustomClips(config.timeline).length > 0) {
+      filterCode += '_vk_timeline_clip = clip\n\n';
+    }
+
     // For vs-view previews, name output tabs via vsview's set_output API and
     // always register the unprocessed (but trimmed) input as output 0, so a
     // single-stage workflow still has a "before" clip to compare against.
@@ -456,7 +463,20 @@ export class ScriptRenderer {
     let previewOutputIndex = 0;
 
     /** One step's code, and its picture kept when something names it. */
-    const emitStep = (filter: Filter, first: number, outputIndex: number | null = null): string | null => {
+    /**
+     * Whose steps are being written. The main chain's, normally; a clip with
+     * its own workflow brings its own list, so a stage reference in it names
+     * a step of that workflow, and the pictures it keeps are its own.
+     */
+    interface StepScope { chain: Filter[]; wanted: Set<string>; emitted: Set<string> }
+    const mainScope: StepScope = { chain: filters, wanted: wantedStages, emitted: emittedStages };
+
+    const emitStep = (
+      filter: Filter,
+      first: number,
+      outputIndex: number | null = null,
+      scope: StepScope = mainScope,
+    ): string | null => {
       let stageLabel: string | null = null;
 
       if (filter.filterType === 'aiModel' && filter.modelPath) {
@@ -478,7 +498,7 @@ export class ScriptRenderer {
         filterCode += '# Custom Filter: ' + (filter.preset || 'Unnamed') + '\n';
         filterCode += this.renderCustomFilterCode(
           filter,
-          variable => this.renderStageReference(filter, variable, emittedStages, filters, first),
+          variable => this.renderStageReference(filter, variable, scope.emitted, scope.chain, first),
           // Only a main-chain step in a preview has an output to pair it with.
           indent => config.generatePreviewOutputs && outputIndex !== null
             ? `${indent}_vk_set_output(clip, ${GRADE_INPUT_OUTPUT_BASE + outputIndex}, "Grade input")`
@@ -491,9 +511,9 @@ export class ScriptRenderer {
       // produced. `emittedStages` is written here and nowhere else, which is
       // what lets a step further down resolve on having actually seen the line
       // rather than on a second opinion about whether it would be emitted.
-      if (stageLabel !== null && wantedStages.has(filter.id)) {
+      if (stageLabel !== null && scope.wanted.has(filter.id)) {
         filterCode += `${STAGES}[${pyString(filter.id)}] = clip\n\n`;
-        emittedStages.add(filter.id);
+        scope.emitted.add(filter.id);
       }
       return stageLabel;
     };
@@ -524,13 +544,43 @@ export class ScriptRenderer {
       emittedStages.add(head.id);
     }
 
+    let lastOutputLabel = 'Source';
     for (const filter of enabledMain) {
       const stageLabel = emitStep(filter, mainFirst, previewOutputIndex + 1);
       // Register an output after each stage that actually emitted code
       if (config.generatePreviewOutputs && stageLabel !== null) {
         previewOutputIndex++;
-        filterCode += `_vk_set_output(clip, ${previewOutputIndex}, ${pyString(`${previewOutputIndex}. ${stageLabel}`)})\n\n`;
+        lastOutputLabel = `${previewOutputIndex}. ${stageLabel}`;
+        filterCode += `_vk_set_output(clip, ${previewOutputIndex}, ${pyString(lastOutputLabel)})\n\n`;
       }
+    }
+
+    // Clips with their own workflow. Each runs its steps on its own stretch
+    // of the edit, as the timeline cut it, and is put back over its frames of
+    // what the whole video's workflow made. They have no tabs of their own:
+    // the last tab is pointed at the result, so it shows the edit as rendered.
+    const customClips = config.timeline ? timelineCustomClips(config.timeline) : [];
+    if (customClips.length > 0) {
+      filterCode += '# Clips with their own workflow, each put back over its frames\n';
+      filterCode += 'from vk_runtime import vk_splice_over\n';
+      if (wantedStages.size === 0 && sideChains.length === 0) filterCode += `${STAGES} = {}\n`;
+      filterCode += '_vk_pieces = []\n';
+      filterCode += '_vk_whole = (clip, original_clip)\n\n';
+      for (const custom of customClips) {
+        const chain = layoutChains(custom.workflow as Filter[]).main.steps.filter(f => f.enabled);
+        const scope: StepScope = { chain, wanted: this.referencedStageIds(chain), emitted: new Set() };
+        filterCode += `# Clip ${custom.number}: its own workflow\n`;
+        filterCode += `clip = _vk_timeline_clip[${custom.start}:${custom.end}] if ${custom.start} < _vk_timeline_clip.num_frames else _vk_timeline_clip[-1:]\n`;
+        filterCode += 'original_clip = clip\n\n';
+        for (const filter of chain) emitStep(filter, mainFirst, null, scope);
+        filterCode += `_vk_pieces.append((${custom.start}, ${custom.end}, clip, ${pyString(`Clip ${custom.number}`)}))\n\n`;
+      }
+      filterCode += 'clip, original_clip = _vk_whole\n';
+      filterCode += 'clip = vk_splice_over(clip, _vk_pieces, _vk_timeline_clip.num_frames)\n';
+      if (config.generatePreviewOutputs) {
+        filterCode += `_vk_set_output(clip, ${previewOutputIndex}, ${pyString(lastOutputLabel)})\n`;
+      }
+      filterCode += '\n';
     }
 
     // One tab per side chain, its last picture, clear of the main chain's
