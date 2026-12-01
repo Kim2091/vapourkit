@@ -6,7 +6,7 @@ import type { CompareMode, PickMode } from '../components/ColorGradeOverlay';
 import type { ViewerControls } from '../components/PreviewStepRail';
 import type { ToolRailControls } from '../components/GradeToolRail';
 import type { ScopeKind } from '../components/GradeScopes';
-import { GRADE_COMPACT_BELOW, GRADE_DOCK_HEIGHT, GRADE_DOCK_COMPACT_HEIGHT } from '../components/ColorGradeDock';
+import { GRADE_COMPACT_BELOW, GRADE_DOCK_HEIGHT, GRADE_DOCK_COMPACT_HEIGHT, GRADE_SIDE_DOCK_WIDTH } from '../components/ColorGradeDock';
 import { solveScopeColumnWidth, clampScopeColumnWidth } from '../components/GradeScopeColumn';
 import { solveBlackPoint, solveWhitePoint, solveNeutral, autoBalance } from '../utils/colorGrade';
 import { getPortableModelName } from '../utils/modelUtils';
@@ -28,6 +28,17 @@ interface UseGradeWorkspaceOptions {
   showQueue: boolean;
   settingsWidth: number;
   addConsoleLog: (message: string) => void;
+}
+
+/**
+ * Whether the grade's controls stand beside the picture rather than under it:
+ * only when the picture still gets its full height and the scope column still
+ * fits next to it, so the side layout is never worse than the dock below.
+ * Height: the strip, the preview header, the scrubber and padding.
+ */
+export function gradeDockBeside(paneWidth: number, windowHeight: number, aspect: number): boolean {
+  const pictureHeight = windowHeight - (45 + 37 + 41) - 24;
+  return solveScopeColumnWidth(paneWidth - GRADE_SIDE_DOCK_WIDTH, pictureHeight, aspect) > 0;
 }
 
 export function useGradeWorkspace({
@@ -110,18 +121,30 @@ export function useGradeWorkspace({
     - (showQueue ? 240 : 0)
     - (gradeFocus ? 34 : 5 + settingsWidth);
 
+  const sourceAspect = cropSourceSize && cropSourceSize.height > 0
+    ? cropSourceSize.width / cropSourceSize.height
+    : 16 / 9;
+
+  // On a wide, short window (21:9, 32:9) the dock under the picture spends the
+  // one thing that window is short of. The controls go beside the picture
+  // instead, as a column, when that costs nothing: the picture still gets its
+  // full height and the scope column still fits beside it. Anywhere that does
+  // not hold, a 16:9 window above all, the dock stays below, because a column
+  // would take width the picture or the scopes were using.
+  const dockBeside = Boolean(colorGrade.editor) && gradeDockBeside(gradePaneWidth, windowHeight, sourceAspect);
+  // What the viewer and its scope column have once the side dock is taken out.
+  const gradeViewerWidth = gradePaneWidth - (dockBeside ? GRADE_SIDE_DOCK_WIDTH : 0);
+
   const scopeColumnWidth = useMemo(() => {
     if (!colorGrade.editor) return 0;
     if (scopeColumnOverride !== null) {
-      return clampScopeColumnWidth(scopeColumnOverride, gradePaneWidth);
+      return clampScopeColumnWidth(scopeColumnOverride, gradeViewerWidth);
     }
-    const dockHeight = windowHeight < GRADE_COMPACT_BELOW ? GRADE_DOCK_COMPACT_HEIGHT : GRADE_DOCK_HEIGHT;
+    const dockHeight = dockBeside ? 0
+      : windowHeight < GRADE_COMPACT_BELOW ? GRADE_DOCK_COMPACT_HEIGHT : GRADE_DOCK_HEIGHT;
     const pictureHeight = windowHeight - (45 + 37 + dockHeight + 41) - 24;
-    const aspect = cropSourceSize && cropSourceSize.height > 0
-      ? cropSourceSize.width / cropSourceSize.height
-      : 16 / 9;
-    return solveScopeColumnWidth(gradePaneWidth, pictureHeight, aspect);
-  }, [colorGrade.editor, scopeColumnOverride, gradePaneWidth, windowHeight, cropSourceSize]);
+    return solveScopeColumnWidth(gradeViewerWidth, pictureHeight, sourceAspect);
+  }, [colorGrade.editor, scopeColumnOverride, gradeViewerWidth, dockBeside, windowHeight, sourceAspect]);
 
   const gradeStepLabel = useMemo(() => {
     if (!colorGrade.editor || !activeFilterEditor) return '';
@@ -402,7 +425,8 @@ export function useGradeWorkspace({
     setSettingsRevealed,
     scopeColumnWidth,
     setScopeColumnOverride,
-    gradePaneWidth,
+    gradePaneWidth: gradeViewerWidth,
+    dockBeside,
     gradeStepLabel,
     handlePick,
     handleAutoBalance,

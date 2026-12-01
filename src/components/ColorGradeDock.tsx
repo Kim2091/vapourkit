@@ -47,6 +47,11 @@ export const GRADE_DOCK_COMPACT_HEIGHT = 198;
 export const GRADE_DOCK_COMPACT_TALL = 214;
 /** Below this window height the balls shrink rather than eat the viewer. */
 export const GRADE_COMPACT_BELOW = 960;
+/** The dock's width when it stands beside the picture (orientation 'column'). */
+export const GRADE_SIDE_DOCK_WIDTH = 340;
+/** The balls there: two to a row, as large as two fit. */
+const SIDE_BALL = 108;
+const SIDE_BASE_PX = 14;
 
 interface ColorGradeDockProps {
   values: GradeValues;
@@ -78,6 +83,11 @@ interface ColorGradeDockProps {
    * the grade inside the same step, so it leads the header: match first, then
    * balance, then the wheels and sliders below, in the order the work goes.
    */
+  /**
+   * 'row' is the dock under the picture. 'column' stands beside it, on a wide
+   * short window where height is what the picture is short of.
+   */
+  orientation?: 'row' | 'column';
   match?: {
     filter: Filter;
     filters: Filter[];
@@ -375,6 +385,7 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
   onImportLut,
   tools,
   match = null,
+  orientation = 'row',
 }: ColorGradeDockProps) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -389,7 +400,8 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
     const observer = new ResizeObserver(update);
     observer.observe(element);
     return () => observer.disconnect();
-  }, []);
+    // The row dock mounts a new element when it comes back from the column.
+  }, [orientation]);
 
   const setBall = useCallback((name: BallName, ball: BallValues) => {
     onChange({ ...values, [name]: ball });
@@ -401,6 +413,193 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
 
   const { ballSize, scopeWidth, toneColumns, height, basePx } =
     solveDockLayout(width, compact, scopesInColumn);
+
+  const matching = match?.filter.parameters?.[MATCH_VARIABLES.enabled] === true;
+  const matchToggle = match && (
+    <label
+      className="inline-flex items-center gap-1.5 text-ink-300 whitespace-nowrap cursor-pointer select-none"
+      style={{ fontSize: GRADE_TYPE.button }}
+      title="Match the colour to a reference before grading. Undoes the shift a model or filter put in."
+    >
+      <input
+        type="checkbox"
+        checked={matching}
+        disabled={disabled}
+        onChange={event => match.onSetParameter(MATCH_VARIABLES.enabled, event.target.checked)}
+        className="accent-accent-500"
+      />
+      Match colours
+    </label>
+  );
+  const matchSource = (width: string) => match && matching && (
+    <StageSourceCard
+      inline
+      filter={match.filter}
+      filters={match.filters}
+      variable={MATCH_VARIABLES.source}
+      label="Match colours to"
+      disabled={disabled}
+      onChoose={source => match.onSetParameter(MATCH_VARIABLES.source, source)}
+      className={`h-[21px] ${width} rounded border border-ink-750 bg-ink-900 px-1 text-[0.88em] text-ink-200 focus:outline-none focus:border-accent-500 disabled:opacity-50`}
+    />
+  );
+  const autoBalance = (extra = '') => (
+    <button
+      type="button"
+      onClick={onAutoBalance}
+      disabled={disabled || !canAutoBalance}
+      title={canAutoBalance
+        ? 'Read the darkest and brightest ends off the frame and solve lift and gain together, so both land at once. Letterbox bars are ignored.'
+        : 'No sampled frame to read the two ends off'}
+      style={{ fontSize: GRADE_TYPE.button }}
+      className={`${HEADER_BUTTON} ${extra}`}
+    >
+      <Zap className="w-3 h-3" />
+      Auto balance
+    </button>
+  );
+  const pickers = (extra = '') => tools && (['black', 'neutral', 'white'] as const)
+    .map(mode => GRADE_TOOLS.find(tool => tool.mode === mode)!)
+    .map(tool => {
+      const armed = tools.pickMode === tool.mode;
+      return (
+        <button
+          key={tool.key}
+          type="button"
+          onClick={() => tools.onPickModeChange(armed ? null : tool.mode)}
+          disabled={disabled || !tools.canPick}
+          aria-pressed={armed}
+          title={tools.canPick
+            ? `${tool.hint} (${tool.key.toUpperCase()})`
+            : 'Step to the picture entering this grade to sample from it.'}
+          style={{ fontSize: GRADE_TYPE.button }}
+          className={`${HEADER_BUTTON} ${extra} ${armed ? '!border-accent-500 !text-accent-300 !bg-accent-500/15' : ''}`}
+        >
+          <tool.Icon className="w-3 h-3" />
+          {TOOL_NAMES[tool.mode as string]}
+        </button>
+      );
+    });
+  const gradeCommands = (
+    <>
+      {onImportLut && (
+        <button
+          type="button"
+          onClick={onImportLut}
+          disabled={disabled}
+          title="Bring a .cube or .3dl in as its own step in the chain"
+          style={{ fontSize: GRADE_TYPE.button }}
+          className={HEADER_BUTTON}
+        >
+          <Upload className="w-3 h-3" />
+          Import LUT
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => onApply(GRADE_NEUTRAL)}
+        disabled={disabled}
+        title="Reset every control on this grade"
+        style={{ fontSize: GRADE_TYPE.button }}
+        className={HEADER_BUTTON}
+      >
+        <RotateCcw className="w-3 h-3" />
+        Reset all
+      </button>
+      {onSaveTemplate && (
+        <button
+          type="button"
+          onClick={onSaveTemplate}
+          disabled={disabled}
+          title="Save this grade as a filter template"
+          style={{ fontSize: GRADE_TYPE.button }}
+          className={HEADER_BUTTON}
+        >
+          <Save className="w-3 h-3" />
+          Save as template
+        </button>
+      )}
+    </>
+  );
+  const title = (
+    <div className="h-7 flex-shrink-0 flex items-stretch gap-2.5 pr-2 bg-ink-850 border-b border-ink-800">
+      <span className="w-[3px] bg-accent-500 flex-shrink-0" aria-hidden="true" />
+      <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <span
+          className="font-display font-semibold uppercase tracking-[0.14em] text-ink-100 whitespace-nowrap"
+          style={{ fontSize: GRADE_TYPE.title }}
+        >
+          Grade
+        </span>
+        <span className="text-ink-500 truncate min-w-[3em]" style={{ fontSize: GRADE_TYPE.label }}>{stepLabel}</span>
+      </div>
+    </div>
+  );
+  const sectionTitle = (text: string) => (
+    <span
+      className="font-display font-semibold uppercase tracking-[0.13em] text-ink-500"
+      style={{ fontSize: GRADE_TYPE.section }}
+    >
+      {text}
+    </span>
+  );
+
+  if (orientation === 'column') {
+    // The same controls, stacked in the order the work goes: match and
+    // balance, then the wheels two to a row, then every slider in one column.
+    return (
+      <div
+        className="flex-shrink-0 flex flex-col min-h-0 bg-ink-900 border-r border-ink-700 overflow-y-auto"
+        style={{ width: GRADE_SIDE_DOCK_WIDTH, fontSize: SIDE_BASE_PX }}
+      >
+        {title}
+        <div className="flex flex-col gap-2 px-3 py-2.5 border-b border-ink-850">
+          {sectionTitle('Match & balance')}
+          {matchToggle}
+          {matchSource('w-full')}
+          {autoBalance('justify-center')}
+          {tools && <div className="grid grid-cols-3 gap-1.5">{pickers('justify-center')}</div>}
+        </div>
+        <div className="flex flex-col gap-2 px-3 py-2.5 border-b border-ink-850">
+          {sectionTitle('Wheels')}
+          <div className="grid grid-cols-2 gap-y-3 justify-items-center">
+            {BALL_SPECS.map(({ name, label, hint }) => (
+              <Trackball
+                key={name}
+                name={name}
+                label={label}
+                hint={hint}
+                value={values[name]}
+                size={SIDE_BALL}
+                basePx={SIDE_BASE_PX}
+                disabled={disabled}
+                onChange={(ball) => setBall(name, ball)}
+                onCommit={onCommit}
+              />
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-col gap-2 px-3 py-2.5 border-b border-ink-850">
+          {sectionTitle('Adjust')}
+          <div className="flex flex-col" style={{ gap: 6 }}>
+            {SCALAR_SPECS.map(spec => (
+              <div key={spec.name} style={{ minHeight: toneRowHeight(SIDE_BASE_PX) }} className="grid items-center">
+                <ToneSlider
+                  spec={spec}
+                  value={values[spec.name]}
+                  disabled={disabled}
+                  onChange={(value) => setScalar(spec.name, value)}
+                  onCommit={onCommit}
+                  onReset={() => onApply({ ...values, [spec.name]: GRADE_NEUTRAL[spec.name] })}
+                />
+              </div>
+            ))}
+          </div>
+        </div>
+        <div className="flex flex-wrap gap-1.5 px-3 py-2.5">{gradeCommands}</div>
+      </div>
+    );
+  }
 
   return (
     <div
@@ -428,106 +627,15 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
         <div className="flex items-center gap-1.5 self-center flex-shrink-0">
           {match && (
             <>
-              <label
-                className="inline-flex items-center gap-1.5 text-ink-300 whitespace-nowrap cursor-pointer select-none"
-                style={{ fontSize: GRADE_TYPE.button }}
-                title="Match the colour to a reference before grading. Undoes the shift a model or filter put in."
-              >
-                <input
-                  type="checkbox"
-                  checked={match.filter.parameters?.[MATCH_VARIABLES.enabled] === true}
-                  disabled={disabled}
-                  onChange={event => match.onSetParameter(MATCH_VARIABLES.enabled, event.target.checked)}
-                  className="accent-accent-500"
-                />
-                Match colours
-              </label>
-              {match.filter.parameters?.[MATCH_VARIABLES.enabled] === true && (
-                <StageSourceCard
-                  inline
-                  filter={match.filter}
-                  filters={match.filters}
-                  variable={MATCH_VARIABLES.source}
-                  label="Match colours to"
-                  disabled={disabled}
-                  onChoose={source => match.onSetParameter(MATCH_VARIABLES.source, source)}
-                  className="h-[21px] max-w-[13em] rounded border border-ink-750 bg-ink-900 px-1 text-[0.88em] text-ink-200 focus:outline-none focus:border-accent-500 disabled:opacity-50"
-                />
-              )}
+              {matchToggle}
+              {matchSource('max-w-[13em]')}
               <span className="w-px h-4 bg-ink-750 mx-0.5" aria-hidden="true" />
             </>
           )}
-          <button
-            type="button"
-            onClick={onAutoBalance}
-            disabled={disabled || !canAutoBalance}
-            title={canAutoBalance
-              ? 'Read the darkest and brightest ends off the frame and solve lift and gain together, so both land at once. Letterbox bars are ignored.'
-              : 'No sampled frame to read the two ends off'}
-            style={{ fontSize: GRADE_TYPE.button }}
-            className={HEADER_BUTTON}
-          >
-            <Zap className="w-3 h-3" />
-            Auto balance
-          </button>
-          {tools && (['black', 'neutral', 'white'] as const).map(mode => GRADE_TOOLS.find(tool => tool.mode === mode)!).map(tool => {
-            const armed = tools.pickMode === tool.mode;
-            return (
-              <button
-                key={tool.key}
-                type="button"
-                onClick={() => tools.onPickModeChange(armed ? null : tool.mode)}
-                disabled={disabled || !tools.canPick}
-                aria-pressed={armed}
-                title={tools.canPick
-                  ? `${tool.hint} (${tool.key.toUpperCase()})`
-                  : 'Step to the picture entering this grade to sample from it.'}
-                style={{ fontSize: GRADE_TYPE.button }}
-                className={`${HEADER_BUTTON} ${armed ? '!border-accent-500 !text-accent-300 !bg-accent-500/15' : ''}`}
-              >
-                <tool.Icon className="w-3 h-3" />
-                {TOOL_NAMES[tool.mode as string]}
-              </button>
-            );
-          })}
+          {autoBalance()}
+          {pickers()}
           <span className="w-px h-4 bg-ink-750 mx-0.5" aria-hidden="true" />
-          {onImportLut && (
-            <button
-              type="button"
-              onClick={onImportLut}
-              disabled={disabled}
-              title="Bring a .cube or .3dl in as its own step in the chain"
-              style={{ fontSize: GRADE_TYPE.button }}
-              className={HEADER_BUTTON}
-            >
-              <Upload className="w-3 h-3" />
-              Import LUT
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => onApply(GRADE_NEUTRAL)}
-            disabled={disabled}
-            title="Reset every control on this grade"
-            style={{ fontSize: GRADE_TYPE.button }}
-            className={HEADER_BUTTON}
-          >
-            <RotateCcw className="w-3 h-3" />
-            Reset all
-          </button>
-          {onSaveTemplate && (
-            <button
-              type="button"
-              onClick={onSaveTemplate}
-              disabled={disabled}
-              title="Save this grade as a filter template"
-              style={{ fontSize: GRADE_TYPE.button }}
-              className={HEADER_BUTTON}
-            >
-              <Save className="w-3 h-3" />
-              Save as template
-            </button>
-          )}
+          {gradeCommands}
         </div>
       </div>
 

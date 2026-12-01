@@ -1,29 +1,16 @@
-// src/components/GradeToolRail.tsx — the modal tools, beside the picture.
+// src/components/GradeToolRail.tsx — the grading tools: the pickers, their
+// keys, and the options bar under the picture.
 //
-// The grading controls went through three homes before this one, and each move
-// fixed a symptom rather than the cause. In the preview panel's title bar they
-// were 10px chips reading as chrome; gathered into a "Tools" column of the dock
-// they were legible but arbitrary, because that column held three unlike kinds
-// of thing and the only word covering all three was "Tools".
+// The pickers had a rail of their own beside the picture, four 14px glyphs
+// that only the hint bar explained. They are labelled buttons in the grade
+// dock now (Black, Grey, White), beside Auto balance and the colour match,
+// because balancing is one job and those are its tools. What stays here is
+// what every surface shares: the list of tools, their keys (K, W, N, and V to
+// put one away), and the hint bar, which says what an armed picker wants.
 //
-// The distinction that sorts them is Photoshop's. A *modal tool* changes what a
-// click on the picture does: it is exclusive, it is armed, it changes the
-// cursor, and it belongs beside the canvas. A *view toggle* changes how you
-// look at the same picture — those went to the step rail above, which already
-// answers "which picture am I seeing". A *command* fires once and writes to the
-// document — Auto balance and Reset all, which live in the dock header.
-//
-// Only the pickers are modal tools, which is what this rail holds. Three of
-// them, plus the compare tool that owns the picture when nothing is armed: an
-// arrow at the top of the rail is not decoration, it is where the split
-// divider's drag lives, and it is what makes putting a tool away feel like
-// something rather than nothing.
-//
-// The rail alone would not be self-explanatory — a column of four 14px glyphs
-// is exactly the legibility problem we started with. What carries it is the
-// hint bar below the picture: Photoshop's options bar, saying what the armed
-// tool wants from you. It is why the explanation that never fit in a 200px
-// column fits here.
+// A *modal tool* changes what a click on the picture does: it is exclusive and
+// it is armed. Compare is the picture's default, the split divider's drag,
+// and it is what is armed when no picker is.
 
 import { memo, useEffect } from 'react';
 import { MousePointer2, Pipette, Contrast } from 'lucide-react';
@@ -119,57 +106,6 @@ export function useToolShortcuts(tools: ToolRailControls | null): void {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [pickMode, onPickModeChange, canPick]);
 }
-
-/** The rail: one column, one armed tool. */
-export const GradeToolRail = memo<{ tools: ToolRailControls; disabled?: boolean }>(({
-  tools, disabled,
-}) => (
-  <div
-    role="radiogroup"
-    aria-label="Grading tools"
-    className="flex-shrink-0 w-9 flex flex-col items-center gap-1 py-2 bg-ink-900 border-r border-ink-800"
-  >
-    {GRADE_TOOLS.map(({ mode, key, label, Icon }, index) => {
-      const armed = tools.pickMode === mode;
-      const unavailable = disabled || (mode !== null && !tools.canPick);
-      return (
-        <div key={label} className="contents">
-          {/* The compare tool is a different kind of thing from the three
-              pickers — it is the picture's default, not a sample — so a rule
-              separates it rather than a gap that would read as a mistake. */}
-          {index === 1 && <span className="w-4 h-px bg-ink-800 my-0.5" aria-hidden="true" />}
-          <button
-            type="button"
-            role="radio"
-            aria-checked={armed}
-            disabled={unavailable}
-            onClick={() => tools.onPickModeChange(mode)}
-            title={unavailable ? `${label} — ${UNAVAILABLE}` : `${label} (${key.toUpperCase()})`}
-            className={`relative w-7 h-7 rounded flex items-center justify-center border transition-colors
-              focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-500
-              disabled:cursor-not-allowed ${
-                armed
-                  ? 'bg-accent-500/14 border-accent-500/55 text-accent-300'
-                  : unavailable
-                    ? 'border-transparent text-ink-700'
-                    : 'border-transparent text-ink-400 hover:text-ink-200 hover:bg-ink-850'
-              }`}
-          >
-            <Icon className="w-[15px] h-[15px]" />
-            <span
-              aria-hidden="true"
-              className={`absolute right-[1px] bottom-[-1px] font-mono text-[8px] leading-none ${
-                armed ? 'text-accent-300' : unavailable ? 'text-ink-800' : 'text-ink-600'
-              }`}
-            >
-              {key.toUpperCase()}
-            </span>
-          </button>
-        </div>
-      );
-    })}
-  </div>
-));
 
 /**
  * The options bar, under the picture.

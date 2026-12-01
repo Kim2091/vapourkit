@@ -873,6 +873,7 @@ function App() {
     scopeColumnWidth,
     setScopeColumnOverride,
     gradePaneWidth,
+    dockBeside,
     gradeStepLabel,
     handlePick,
     handleAutoBalance,
@@ -1032,6 +1033,34 @@ function App() {
     );
   }
 
+  // The grading controls, under the picture or beside it (dockBeside).
+  const gradeDock = (orientation: 'row' | 'column') => (
+    <ColorGradeDock
+      orientation={orientation}
+      values={colorGrade.values}
+      scopeSample={scopeSample}
+      stepLabel={gradeStepLabel}
+      compact={windowHeight < GRADE_COMPACT_BELOW}
+      scopesInColumn={scopeColumnWidth > 0}
+      disabled={isProcessing}
+      dockScope={dockScope}
+      onDockScopeChange={setDockScope}
+      onAutoBalance={handleAutoBalance}
+      canAutoBalance={scopeSample !== null}
+      onImportLut={handleImportLut}
+      tools={toolRail}
+      match={activeFilterEditor && activeFilterEditor.variables?.match_colours ? {
+        filter: activeFilterEditor,
+        filters,
+        onSetParameter: (name, value) => handleFilterParametersChange(
+          activeFilterEditor.id, { ...activeFilterEditor.parameters, [name]: value }),
+      } : null}
+      onChange={colorGrade.setValues}
+      onCommit={colorGrade.commit}
+      onApply={colorGrade.apply}
+    />
+  );
+
   // Main App UI
   return (
     <div className="h-screen flex bg-ink-950 overflow-hidden">
@@ -1113,6 +1142,8 @@ function App() {
         <div className="flex-1 min-w-0 flex overflow-hidden relative">
               {/* Preview pane — the console opens over it, the scrubber sits under it */}
               <div role="region" aria-label="Video preview panel" className="relative flex flex-col flex-1 min-w-0 min-h-0 overflow-hidden">
+                  <div className="flex-1 min-h-0 flex">
+                  {showPreview && colorGrade.editor && dockBeside && gradeDock('column')}
                   {showPreview ? <VideoPreviewPanel
                     previewFrame={previewFrame}
                     completedVideoPath={completedVideoPath}
@@ -1167,32 +1198,9 @@ function App() {
                       onReload: () => void chainPreview.open(),
                     } : null}
                   /> : <div className="flex-1 min-h-0 grid place-items-center text-ink-500 text-sm">Preview is disabled</div>}
+                  </div>
 
-                  {showPreview && colorGrade.editor && (
-                    <ColorGradeDock
-                      values={colorGrade.values}
-                      scopeSample={scopeSample}
-                      stepLabel={gradeStepLabel}
-                      compact={windowHeight < GRADE_COMPACT_BELOW}
-                      scopesInColumn={scopeColumnWidth > 0}
-                      disabled={isProcessing}
-                      dockScope={dockScope}
-                      onDockScopeChange={setDockScope}
-                      onAutoBalance={handleAutoBalance}
-                      canAutoBalance={scopeSample !== null}
-                      onImportLut={handleImportLut}
-                      tools={toolRail}
-                      match={activeFilterEditor && activeFilterEditor.variables?.match_colours ? {
-                        filter: activeFilterEditor,
-                        filters,
-                        onSetParameter: (name, value) => handleFilterParametersChange(
-                          activeFilterEditor.id, { ...activeFilterEditor.parameters, [name]: value }),
-                      } : null}
-                      onChange={colorGrade.setValues}
-                      onCommit={colorGrade.commit}
-                      onApply={colorGrade.apply}
-                    />
-                  )}
+                  {showPreview && colorGrade.editor && !dockBeside && gradeDock('row')}
 
                   {showPreview && <Scrubber
                     grade={{ isOpen: Boolean(colorGrade.editor), onToggle: handleToggleGrade }}
