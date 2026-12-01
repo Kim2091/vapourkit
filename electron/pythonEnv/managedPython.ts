@@ -90,8 +90,10 @@ export function uvEnvironment(paths: ManagedPythonPaths, base: NodeJS.ProcessEnv
 export const uvInstallArgs = (minor: string = MANAGED_PYTHON_MINOR): string[] =>
   ['python', 'install', minor, '--no-bin'];
 
+// Managed-only comes from UV_PYTHON_PREFERENCE in uvEnvironment; uv rejects
+// --managed-python alongside it (exit code 2, CI run 46553451151).
 export const uvFindArgs = (minor: string = MANAGED_PYTHON_MINOR): string[] =>
-  ['python', 'find', minor, '--managed-python'];
+  ['python', 'find', minor];
 
 /** Downloads uv into the data folder unless this version is already there. */
 async function ensureUv(paths: ManagedPythonPaths, arch: NodeJS.Architecture): Promise<void> {

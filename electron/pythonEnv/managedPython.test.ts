@@ -62,7 +62,8 @@ describe('managed Python', () => {
     expect(env.UV_NO_CONFIG).toBe('1');
     expect(env.UV_PYTHON_INSTALL_BIN).toBe('0');
     expect(uvInstallArgs()).toContain('--no-bin');
-    expect(uvFindArgs()).toContain('--managed-python');
+    expect(env.UV_PYTHON_PREFERENCE).toBe('only-managed');
+    expect(uvFindArgs()).not.toContain('--managed-python');
   });
 
   it('returns the interpreter uv reports inside its install folder', async () => {
