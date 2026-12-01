@@ -1606,13 +1606,20 @@ def build_low_precision_engine(opts, trt):
 
         clear_direct_match = candidates[0][1] >= 100000
         clear_score_lead = len(candidates) == 1 or candidates[0][1] >= candidates[1][1] * 2
-        if not clear_direct_match and not clear_score_lead:
-            raise RuntimeError(
-                'TensorRT named multiple equally likely failing nodes; refusing to guess an '
-                'FP32 fallback island automatically.'
-            )
-
         failing_node = candidates[0][0]
+        if not clear_direct_match and not clear_score_lead:
+            # A tie that includes a node already in FP32 is the same failure
+            # coming back around it: TensorRT can still run part of that node
+            # (a ConvTranspose's bias add, say) in low precision. That is the
+            # island-expansion case below, not a guess between strangers.
+            contenders = [name for name, score in candidates if score * 2 > candidates[0][1]]
+            repeated = [name for name in contenders if name in effective_high]
+            if not repeated:
+                raise RuntimeError(
+                    'TensorRT named multiple equally likely failing nodes; refusing to guess an '
+                    'FP32 fallback island automatically.'
+                )
+            failing_node = repeated[0]
         if failing_node in effective_high:
             nearby = neighborhood(
                 failing_node,
