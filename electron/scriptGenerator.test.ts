@@ -894,6 +894,8 @@ describe('a step handing the preview its grade input', () => {
     const script = await generate([graded(0)], false);
     expect(script).not.toContain('Grade input');
     expect(script).not.toContain('@vk-grade-input');
+  });
+});
 
 describe('a timeline', () => {
   const timeline = {
