@@ -32,6 +32,30 @@ const STATIC_MODEL_ERRORS = ['Static model does not take explicit shapes', 'optS
 /** A known library warning on stderr that is worth a status line, since the build carries on after it. */
 const ONNXSCRIPT_FALLBACK = 'The model version conversion is not supported by the onnxscript version converter';
 
+/**
+ * What a BF16 build prints when TensorRT has no BF16 implementation for part
+ * of the model and the FP32 fallbacks could not route around it.
+ */
+const BF16_DEAD_ENDS = [
+  'Could not find any implementation for node',
+  'refusing to guess an FP32 fallback island',
+  'repeatedly failed around an already FP32 fallback island',
+  'still failed after',
+];
+
+export const BF16_FAILURE_HINT =
+  'BF16 is the likely cause: TensorRT has no BF16 implementation for part of this model on this GPU. '
+  + 'Build it as FP16 instead (or FP32).';
+
+/**
+ * The advice to put in front of a failed build's message, or null. Only for
+ * BF16 builds that ended at a missing BF16 implementation; anything else
+ * (a bad path, running out of memory) is not helped by changing precision.
+ */
+export function bf16FailureHint(errorMsg: string, bf16: boolean): string | null {
+  return bf16 && BF16_DEAD_ENDS.some(text => errorMsg.includes(text)) ? BF16_FAILURE_HINT : null;
+}
+
 /** Rejects a build run the user cancelled. */
 class BuildCancelledError extends Error {
   constructor() {
@@ -142,8 +166,10 @@ export class TrtEngineBuildJob implements ModelBuildJob {
 
   /**
    * Converts a single ONNX model to a TensorRT engine with custom shapes and
-   * precision. A model with inherent static shapes refuses explicit shape
-   * arguments; that build is retried without them, and the outcome says so.
+   * precision. The builder ignores shape arguments for a model with inherent
+   * static shapes; should one still refuse them, the build is retried without
+   * them, and the outcome says so. A BF16 build that fails for want of a BF16
+   * implementation leads its message with the advice to use FP16.
    */
   async build(
     params: EngineBuildParams,
@@ -166,6 +192,12 @@ export class TrtEngineBuildJob implements ModelBuildJob {
       args = defaultBuildArgs(onnxPath, enginePath, minShapes, optShapes, maxShapes, useFp32, useBf16, useStaticShape);
     }
     args = args.filter(arg => !REMOVED_TRT_BUILD_ARGS.has(arg));
+    const bf16 = args.includes('--bf16');
+    const withHint = (error: unknown): unknown => {
+      if (!(error instanceof Error)) return error;
+      const hint = bf16FailureHint(error.message, bf16);
+      return hint ? new Error(`${hint}\n\n${error.message}`) : error;
+    };
 
     try {
       await this.runBuilder(args, callbacks);
@@ -175,7 +207,7 @@ export class TrtEngineBuildJob implements ModelBuildJob {
       if (error instanceof BuildCancelledError) return { kind: 'cancelled' };
       const errorMsg = error instanceof Error ? error.message : String(error);
       if (!useStaticShape || !STATIC_MODEL_ERRORS.some(text => errorMsg.includes(text))) {
-        throw error;
+        throw withHint(error);
       }
       if (this.cancelRequested) return { kind: 'cancelled' };
 
@@ -190,7 +222,7 @@ export class TrtEngineBuildJob implements ModelBuildJob {
         await this.runBuilder(argsWithoutShapes, callbacks);
       } catch (retryError) {
         if (retryError instanceof BuildCancelledError) return { kind: 'cancelled' };
-        throw retryError;
+        throw withHint(retryError);
       }
       logger.model(`Successfully converted ${path.basename(onnxPath)} to ${path.basename(enginePath)}`);
       return { kind: 'built', staticShapeFallback: { detectedShape } };

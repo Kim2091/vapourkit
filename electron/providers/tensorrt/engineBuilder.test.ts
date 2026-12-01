@@ -16,7 +16,7 @@ vi.mock('../../processLifecycle', () => ({
 vi.mock('../../trtexecShim', () => ({ ensureEngineBuilderScript: vi.fn(async () => 'C:\\vk\\build_trt_engine.py') }));
 
 import { spawn } from 'child_process';
-import { customBuildArgs, defaultBuildArgs, TrtEngineBuildJob } from './engineBuilder';
+import { BF16_FAILURE_HINT, bf16FailureHint, customBuildArgs, defaultBuildArgs, TrtEngineBuildJob } from './engineBuilder';
 import type { EngineBuildParams } from '../types';
 
 class FakeChild extends EventEmitter {
@@ -114,6 +114,28 @@ describe('TrtEngineBuildJob', () => {
   it('throws a real failure with both streams in the message', async () => {
     scriptedBuilds({ stdout: 'parsed\n', stderr: 'Error: out of memory\n', code: 2 });
     await expect(new TrtEngineBuildJob().build(params)).rejects.toThrow(/code 2: Error: out of memory\nparsed/);
+  });
+
+  // From a user's log: a BF16 build whose ConvTranspose had no BF16 tactic.
+  const bf16DeadEnd = 'Error: TensorRT engine build failed: TensorRT named multiple equally likely failing nodes; refusing to guess an FP32 fallback island automatically.\n';
+
+  it('puts the FP16 advice first when a BF16 build has no BF16 implementation', async () => {
+    scriptedBuilds({ stderr: bf16DeadEnd, code: 1 });
+    const error = await new TrtEngineBuildJob().build({ ...params, useBf16: true }).then(() => new Error("built"), (e: Error) => e);
+    expect(error.message.startsWith(BF16_FAILURE_HINT)).toBe(true);
+    expect(error.message).toContain('refusing to guess');
+  });
+
+  it('gives the advice for a custom command that asks for --bf16, and not for other failures', async () => {
+    scriptedBuilds({ stderr: bf16DeadEnd, code: 1 });
+    const custom = await new TrtEngineBuildJob()
+      .build({ ...params, customBuildParams: '--saveEngine=OUTPUT_PATH --bf16' })
+      .then(() => new Error("built"), (e: Error) => e);
+    expect(custom.message.startsWith(BF16_FAILURE_HINT)).toBe(true);
+
+    expect(bf16FailureHint(bf16DeadEnd, false)).toBeNull();
+    expect(bf16FailureHint('Error: out of memory', true)).toBeNull();
+    expect(bf16FailureHint('Could not find any implementation for node {ForeignNode[...]}', true)).toBe(BF16_FAILURE_HINT);
   });
 
   it('ends as cancelled when cancelled mid-build', async () => {

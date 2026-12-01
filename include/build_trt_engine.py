@@ -1195,6 +1195,29 @@ def _shape_options_given(opts):
     return bool(opts['static_shapes'] or opts['min_shapes'] or opts['opt_shapes'] or opts['max_shapes'])
 
 
+_static_shape_note_printed = False
+
+
+def _note_ignored_static_shapes(network, opts):
+    global _static_shape_note_printed
+    _static_shape_note_printed = True
+    requested = requested_shapes(opts)
+    for index in range(network.num_inputs):
+        tensor = network.get_input(index)
+        fixed = tuple(tensor.shape)
+        dims = 'x'.join(str(item) for item in fixed)
+        wanted = requested.get(tensor.name)
+        if wanted is not None and tuple(wanted) != fixed:
+            asked = 'x'.join(str(item) for item in wanted)
+            print(
+                f'Note: {tensor.name!r} is fixed at {dims} in this model; ignoring the requested '
+                f'shape {asked}. The engine only accepts {dims} input.',
+                flush=True,
+            )
+        else:
+            print(f'Note: {tensor.name!r} is fixed at {dims} in this model; shape arguments are not needed.', flush=True)
+
+
 def _configure_shape_profile(builder, network, config, opts):
     dynamic_inputs = [
         network.get_input(index)
@@ -1202,12 +1225,12 @@ def _configure_shape_profile(builder, network, config, opts):
         if any(dimension < 0 for dimension in network.get_input(index).shape)
     ]
     if not dynamic_inputs:
-        if _shape_options_given(opts):
-            dims = 'x'.join(str(item) for item in network.get_input(0).shape)
-            raise RuntimeError(
-                'Static model does not take explicit shapes since the shape of '
-                f'inference tensors will be determined by the model itself [{dims}]'
-            )
+        if _shape_options_given(opts) and not _static_shape_note_printed:
+            # trtexec refuses shape arguments for a model whose input shape is
+            # fixed. They cannot change the engine, so they are ignored rather
+            # than failing the build and costing a whole retry, which also
+            # dropped the rest of a custom command's arguments.
+            _note_ignored_static_shapes(network, opts)
         return
 
     optimized_shapes = requested_shapes(opts)
