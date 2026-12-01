@@ -160,10 +160,13 @@ interface StageSourceCardProps {
   onChoose: (sourceId: string) => void;
   /** Offer a video file outside the chain; the filter has to declare it can take one. */
   onPickVideo?: () => Promise<string | null>;
+  /** Just the dropdown, for a toolbar. The step's card still says what is wrong. */
+  inline?: boolean;
+  className?: string;
 }
 
 export const StageSourceCard = memo<StageSourceCardProps>(({
-  filter, filters, variable, label, disabled, onChoose, onPickVideo,
+  filter, filters, variable, label, disabled, onChoose, onPickVideo, inline = false, className,
 }) => {
   const chosen = stageSourceId(filter, variable);
   const link = stageLink(filters, filter, variable);
@@ -190,15 +193,14 @@ export const StageSourceCard = memo<StageSourceCardProps>(({
     if (path) onChoose(encodeReferenceVideo({ path, offset: video?.offset ?? 0 }));
   };
 
-  return (
-    <div className={BOX}>
-      <span className={HEADING}>{label || 'Match the colour of'}</span>
+  const select = (
       <select
         value={video ? CHOSEN_FILE : chosen}
         disabled={disabled}
         onChange={(event) => { void choose(event.target.value); }}
         title={video?.path}
-        className={SELECT}
+        className={inline ? className : SELECT}
+        aria-label={label || 'Match the colour of'}
       >
         <option value="">{inSideChain ? "This side chain's video, before any filter" : 'The source, before any filter'}</option>
         {(offered.length > 0 || chosenElsewhere) && (
@@ -238,6 +240,14 @@ export const StageSourceCard = memo<StageSourceCardProps>(({
           </optgroup>
         )}
       </select>
+  );
+
+  if (inline) return select;
+
+  return (
+    <div className={BOX}>
+      <span className={HEADING}>{label || 'Match the colour of'}</span>
+      {select}
 
       {link.state === 'source' && (
         <p className={`${PROSE} text-ink-500`}>

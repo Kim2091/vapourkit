@@ -5,7 +5,7 @@ import { CropEditorOverlay } from './CropEditorOverlay';
 import { ColorGradeOverlay, type CompareMode, type PickMode } from './ColorGradeOverlay';
 import { GradeScopeColumn } from './GradeScopeColumn';
 import { PreviewStepRail, type ViewerControls } from './PreviewStepRail';
-import { GradeToolRail, GradeToolHint, useToolShortcuts, type ToolRailControls } from './GradeToolRail';
+import { GradeToolHint, useToolShortcuts, type ToolRailControls } from './GradeToolRail';
 import { ChainPreviewCanvas } from './ChainPreviewCanvas';
 import { sampleFrame, sampleBuffer } from '../utils/gradeRenderer';
 import type { GradeValues } from '../utils/colorGrade';
@@ -312,9 +312,6 @@ export const VideoPreviewPanel = memo<VideoPreviewPanelProps>(({
         />
       )}
       <div className="flex-1 flex min-h-0 min-w-0">
-      {gradePreview && (
-        <GradeToolRail tools={gradePreview.toolRail} disabled={isProcessing} />
-      )}
       <div className="flex-1 flex flex-col min-h-0 min-w-0">
       <div className="flex-1 flex items-center justify-center p-3 min-h-0 min-w-0 overflow-auto">
         {chainFrame ? (

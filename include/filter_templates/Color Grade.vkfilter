@@ -1,6 +1,6 @@
 name = "Color Grade"
 category = [ "Color Modification" ]
-description = "Lift, gamma, gain and offset trackballs with temperature, tint, contrast, saturation and hue. Open the grading dock from the filter, or edit the numbers here."
+description = "Colour match plus lift, gamma, gain and offset trackballs with temperature, tint, contrast, saturation and hue. Press Grade under the preview, or open it from the step."
 code = """
 # Lift / gamma / gain / offset, per channel, in Rec.709 RGB.
 #
@@ -13,6 +13,34 @@ code = """
 #   per channel:  offset -> one lift/gain ramp (incl. white balance) -> gamma
 #                 -> contrast about the pivot -> brightness
 #   across:       hue rotation -> saturation
+
+# Colour match first, then the grade on top of it. Matching pulls the colour
+# back to a reference picture (the source, or the output of an earlier step)
+# with vs_colorfix's wavelet fix, which undoes the shift a model or filter put
+# in while keeping the detail it added. The grade then starts from that.
+match_colours = {{match_colours}}
+match_detail  = {{match_detail}}   # Wavelets: higher matches more globally, lower more locally.
+
+if match_colours:
+    try:
+        import vs_colorfix
+    except ImportError:
+        raise vs.Error(
+            "Color Grade: matching colours needs vs_colorfix, which comes with the plugin "
+            "dependencies. Install them from Plugins, or turn off Match colours on this step."
+        )
+    _match_reference = {{stage:match_source_id}}
+    _match_float = clip.format.replace(sample_type=vs.FLOAT, bits_per_sample=16).id
+    _matched = vs_colorfix.wavelet(
+        core.resize.Point(clip, format=_match_float),
+        core.resize.Bilinear(_match_reference, format=_match_float),
+        wavelets=int(match_detail), backend=VK_BACKEND, num_streams=2, gpu_id=0,
+    )
+    clip = core.resize.Point(_matched, format=clip.format.id)
+
+# The preview grades live on top of this picture. Vapourkit swaps the line
+# below for an extra preview output; anywhere else it is only a comment.
+# @vk-grade-input
 
 lift   = ({{lift_r}},   {{lift_g}},   {{lift_b}},   {{lift_m}})
 gamma  = ({{gamma_r}},  {{gamma_g}},  {{gamma_b}},  {{gamma_m}})
@@ -121,6 +149,22 @@ if not _is_neutral:
         clip = core.resize.Bicubic(_graded, format=_source_format)
     else:
         clip = core.resize.Bicubic(_graded, format=_source_format, matrix_s="709")"""
+
+[variables.match_colours]
+type = "boolean"
+default = false
+description = "Match the colour to a reference picture before grading. Undoes the colour shift a model or filter introduced."
+
+[variables.match_source_id]
+type = "string"
+default = ""
+hidden = true
+description = "The step whose colour to match, by id. Empty means the source. Set by Match colours to on the card."
+
+[variables.match_detail]
+type = "number"
+default = 4
+description = "Wavelets for the colour match. Higher matches more globally, lower more locally."
 
 [variables.lift_r]
 type = "number"

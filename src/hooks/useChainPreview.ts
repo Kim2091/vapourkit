@@ -9,7 +9,7 @@
 // built the chain, so it already knows what each step is called.
 
 import {
-  isMainChainStep, layoutChains, SIDE_CHAIN_OUTPUT_BASE, sideChainLabel, sideChainLetter, sideChainRuns,
+  isMainChainStep, layoutChains, SIDE_CHAIN_OUTPUT_BASE, GRADE_INPUT_OUTPUT_BASE, sideChainLabel, sideChainLetter, sideChainRuns,
 } from '../../electron/chainGraph';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type {
@@ -128,6 +128,8 @@ export interface UseChainPreviewResult {
   /** True when the chain changed under an open session, so it must reload. */
   isStale: boolean;
   steps: ChainPreviewStep[];
+  /** Grade-input outputs the session has (GRADE_INPUT_OUTPUT_BASE), never tabs. */
+  gradeInputs: ReadonlySet<number>;
   selected: number;
   frame: ChainPreviewFrame | null;
   /**
@@ -371,11 +373,19 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
   const labels = useMemo(() => stepLabels(filters), [filters]);
 
   const steps = useMemo<ChainPreviewStep[]>(
-    () => outputs.map(output => ({
+    // A grade input is a picture from inside a step, not a step of its own,
+    // so it never becomes a tab (GRADE_INPUT_OUTPUT_BASE).
+    () => outputs.filter(output => output.index < GRADE_INPUT_OUTPUT_BASE).map(output => ({
       ...output,
       label: outputLabel(filters, labels, output.index),
     })),
     [outputs, labels, filters],
+  );
+
+  /** The grade-input outputs this session has, by index. */
+  const gradeInputs = useMemo(
+    () => new Set(outputs.filter(output => output.index >= GRADE_INPUT_OUTPUT_BASE).map(output => output.index)),
+    [outputs],
   );
 
   const fail = useCallback((message: string, phase: ChainPreviewErrorPhase) => {
@@ -680,7 +690,8 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
       }
 
       warnApi3Plugins(result.api3Plugins);
-      const last = result.outputs[result.outputs.length - 1];
+      const tabs = result.outputs.filter(output => output.index < GRADE_INPUT_OUTPUT_BASE);
+      const last = tabs[tabs.length - 1] ?? result.outputs[result.outputs.length - 1];
       // Before the request below, which runs ahead of the render that would
       // otherwise put these in the ref.
       outputsRef.current = result.outputs;
@@ -914,6 +925,7 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
     isRendering,
     isStale,
     steps,
+    gradeInputs,
     selected,
     frame,
     reference,

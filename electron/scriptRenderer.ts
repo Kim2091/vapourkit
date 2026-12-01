@@ -17,6 +17,8 @@ import {
   layoutChains,
   resolveReference,
   SIDE_CHAIN_OUTPUT_BASE,
+  GRADE_INPUT_OUTPUT_BASE,
+  GRADE_INPUT_MARKER,
   sideChainLabel,
   sideChainLetter,
   sideChainRuns,
@@ -160,8 +162,14 @@ export class ScriptRenderer {
    * clip that step produced. They cannot collide with the plain form below,
    * which has no colon in it.
    */
-  private renderCustomFilterCode(filter: Filter, stage: (variable: string) => string): string {
-    const code = filter.code.trim().replace(STAGE_REFERENCE, (_match, key: string) => stage(key));
+  private renderCustomFilterCode(
+    filter: Filter,
+    stage: (variable: string) => string,
+    gradeInput: (indent: string) => string = () => '',
+  ): string {
+    const code = filter.code.trim()
+      .replace(STAGE_REFERENCE, (_match, key: string) => stage(key))
+      .replace(GRADE_INPUT_MARKER, (_match, indent: string) => gradeInput(indent));
     if (!filter.variables) return code;
 
     return code.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, (match, key: string) => {
@@ -432,7 +440,7 @@ export class ScriptRenderer {
     let previewOutputIndex = 0;
 
     /** One step's code, and its picture kept when something names it. */
-    const emitStep = (filter: Filter, first: number): string | null => {
+    const emitStep = (filter: Filter, first: number, outputIndex: number | null = null): string | null => {
       let stageLabel: string | null = null;
 
       if (filter.filterType === 'aiModel' && filter.modelPath) {
@@ -455,6 +463,10 @@ export class ScriptRenderer {
         filterCode += this.renderCustomFilterCode(
           filter,
           variable => this.renderStageReference(filter, variable, emittedStages, filters, first),
+          // Only a main-chain step in a preview has an output to pair it with.
+          indent => config.generatePreviewOutputs && outputIndex !== null
+            ? `${indent}_vk_set_output(clip, ${GRADE_INPUT_OUTPUT_BASE + outputIndex}, "Grade input")`
+            : '',
         ) + '\n\n';
         stageLabel = filter.preset || 'Custom Filter';
       }
@@ -497,7 +509,7 @@ export class ScriptRenderer {
     }
 
     for (const filter of enabledMain) {
-      const stageLabel = emitStep(filter, mainFirst);
+      const stageLabel = emitStep(filter, mainFirst, previewOutputIndex + 1);
       // Register an output after each stage that actually emitted code
       if (config.generatePreviewOutputs && stageLabel !== null) {
         previewOutputIndex++;

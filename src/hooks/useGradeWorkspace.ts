@@ -12,6 +12,7 @@ import { solveBlackPoint, solveWhitePoint, solveNeutral, autoBalance } from '../
 import { getPortableModelName } from '../utils/modelUtils';
 import { notify } from '../utils/notifications';
 import { useColorGrade } from './useColorGrade';
+import { GRADE_INPUT_OUTPUT_BASE } from '../../electron/chainGraph';
 import type { useChainPreview } from './useChainPreview';
 
 interface UseGradeWorkspaceOptions {
@@ -294,14 +295,27 @@ export function useGradeWorkspace({
     canPick: toolsAvailable.canPick,
   }), [pickMode, toolsAvailable.canPick]);
 
-  const gradeUpstreamOutput = useMemo(() => {
+  // The grade step's own output: output 0 is the source, so the filter at
+  // position p produces output p + 1.
+  const gradeStepOutput = useMemo(() => {
     if (!colorGrade.editor || !activeFilterEditor) return null;
     const enabled = filters.filter(filter => filter.enabled).sort((a, b) => a.order - b.order);
     const position = enabled.findIndex(filter => filter.id === activeFilterEditor.id);
-    // Output 0 is the source, so the filter at position p produces output
-    // p + 1 and receives output p.
-    return position < 0 ? null : position;
+    return position < 0 ? null : position + 1;
   }, [colorGrade.editor, activeFilterEditor, filters]);
+
+  // The picture the live grade is drawn on. Normally the output entering the
+  // step. With Match colours on, the match runs inside the step before the
+  // grade, and the shader cannot match, so the session parks on the step's
+  // grade input instead: the matched picture. A session opened before the
+  // match was switched on has no such output yet, and falls back until it
+  // reloads.
+  const matching = activeFilterEditor?.parameters?.match_colours === true;
+  const gradeUpstreamOutput = useMemo(() => {
+    if (gradeStepOutput === null) return null;
+    const gradeInput = GRADE_INPUT_OUTPUT_BASE + gradeStepOutput;
+    return matching && chainPreview.gradeInputs.has(gradeInput) ? gradeInput : gradeStepOutput - 1;
+  }, [gradeStepOutput, matching, chainPreview.gradeInputs]);
 
   const lastChainStep = chainPreview.steps.length
     ? chainPreview.steps[chainPreview.steps.length - 1].index
@@ -396,5 +410,6 @@ export function useGradeWorkspace({
     viewerControls,
     toolRail,
     gradeUpstreamOutput,
+    gradeStepOutput,
   };
 }

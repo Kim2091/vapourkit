@@ -6,6 +6,8 @@ import { NotificationContainer } from './components/NotificationContainer';
 import { ConfirmDialogHost } from './components/ConfirmDialogHost';
 import { ask } from './utils/dialogs';
 import { notify } from './utils/notifications';
+import { fromTemplate, prepareForEditor } from './utils/stepFromTemplate';
+import { isMainChainStep } from '../electron/chainGraph';
 import { QueuePanel } from './components/QueuePanel';
 import { AppModals } from './components/AppModals';
 import { ActionBar } from './components/ActionBar';
@@ -878,6 +880,7 @@ function App() {
     viewerControls,
     toolRail,
     gradeUpstreamOutput,
+    gradeStepOutput,
   } = useGradeWorkspace({
     activeFilterEditor,
     activeFilterEditorId,
@@ -890,6 +893,49 @@ function App() {
     settingsWidth,
     addConsoleLog,
   });
+
+  // The Grade button. Opens the chain's grade (the last one in the main chain
+  // when there are several), or adds a Color Grade at the end of the chain,
+  // where it sees everything the chain did, and opens that.
+  const handleToggleGrade = useCallback(() => {
+    if (colorGrade.editor) {
+      setActiveFilterEditorId(null);
+      return;
+    }
+    if (!videoInfo) {
+      notify.warning('Select a video first', 'Grading needs a frame to look at.');
+      return;
+    }
+    const templateOf = (filter: Filter) => filterTemplates.find(t => t.name === filter.preset);
+    const grades = filters
+      .filter(f => f.enabled && isMainChainStep(f) && (f.editor ?? templateOf(f)?.editor)?.type === 'colorGrade')
+      .sort((a, b) => b.order - a.order);
+    if (grades.length > 0) {
+      const prepared = prepareForEditor(grades[0], templateOf(grades[0]));
+      if (!prepared) return;
+      handleSetFilters(filters.map(f => (f.id === prepared.id ? prepared : f)));
+      void handleOpenFilterEditor(prepared);
+      return;
+    }
+    const template = filterTemplates.find(t => t.editor?.type === 'colorGrade');
+    if (!template) {
+      notify.warning(
+        'Color Grade is missing',
+        'The Color Grade filter is not installed. Restore the built-in filters from the filter picker to bring it back.',
+      );
+      return;
+    }
+    const step: Filter = {
+      id: `filter-${Date.now()}`,
+      enabled: true,
+      filterType: 'custom',
+      preset: template.name,
+      order: filters.reduce((max, f) => Math.max(max, f.order), -1) + 1,
+      ...fromTemplate(template),
+    };
+    handleSetFilters([...filters, step]);
+    void handleOpenFilterEditor(step);
+  }, [colorGrade.editor, setActiveFilterEditorId, videoInfo, filterTemplates, filters, handleSetFilters, handleOpenFilterEditor]);
 
   const { handlePickLutFile, handleImportLut } = useLutImport({
     filterTemplates,
@@ -1116,7 +1162,7 @@ function App() {
                         : chainPreview.steps.find(s => s.index === chainPreview.reference)?.label ?? null,
                       // The grade's own output and everything above it were
                       // built with the values the script loaded with.
-                      bakedFromStep: gradeUpstreamOutput === null ? null : gradeUpstreamOutput + 1,
+                      bakedFromStep: gradeStepOutput,
                       onSelect: chainPreview.select,
                       onReload: () => void chainPreview.open(),
                     } : null}
@@ -1135,6 +1181,13 @@ function App() {
                       onAutoBalance={handleAutoBalance}
                       canAutoBalance={scopeSample !== null}
                       onImportLut={handleImportLut}
+                      tools={toolRail}
+                      match={activeFilterEditor && activeFilterEditor.variables?.match_colours ? {
+                        filter: activeFilterEditor,
+                        filters,
+                        onSetParameter: (name, value) => handleFilterParametersChange(
+                          activeFilterEditor.id, { ...activeFilterEditor.parameters, [name]: value }),
+                      } : null}
                       onChange={colorGrade.setValues}
                       onCommit={colorGrade.commit}
                       onApply={colorGrade.apply}
@@ -1142,6 +1195,7 @@ function App() {
                   )}
 
                   {showPreview && <Scrubber
+                    grade={{ isOpen: Boolean(colorGrade.editor), onToggle: handleToggleGrade }}
                     videoInfo={videoInfo}
                     segment={segment}
                     isProcessing={isProcessing}
@@ -1246,6 +1300,7 @@ function App() {
                     onRestoreTemplates={restoreTemplates}
                     onRefreshTemplates={loadTemplates}
                     onOpenFilterEditor={handleOpenFilterEditor}
+                    openEditorId={activeFilterEditorId}
                     lut={lutPanel}
                     beginStepPatch={beginStepPatch}
                     chainEpoch={chainEpoch}

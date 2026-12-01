@@ -1,10 +1,11 @@
-import type { DragEvent } from 'react';
-import { GripVertical, X, ChevronDown, ChevronUp, Save, Trash2, Download, Filter as LucideFilter, Sparkles, Copy, Crop, Palette, Edit3 } from 'lucide-react';
+import { useState, type DragEvent } from 'react';
+import { GripVertical, X, ChevronDown, ChevronUp, Save, Trash2, Download, Filter as LucideFilter, Sparkles, Copy, Crop, Edit3 } from 'lucide-react';
 import type { BackendId, FilterBackend, Filter, FilterTemplate, ModelFile } from '../electron.d';
 import { BACKENDS, getBackendDescriptor } from '../utils/backends';
 import { PythonCodeEditor } from './PythonCodeEditor';
 import { CreateLutCard, LoadLutCard } from './LutStepCards';
 import { StageSourceCard } from './StageSourceCard';
+import { GradeStepCard } from './GradeStepCard';
 import { SaveTemplateForm, type SaveTemplateFields } from './SaveTemplateForm';
 import type { LutPanelActions } from './DynamicFilterPanel';
 
@@ -45,6 +46,8 @@ export interface StepCardContext {
   canSaveTemplate: boolean;
   canDeleteTemplate: boolean;
   canOpenEditor: boolean;
+  /** The step open in a visual editor, if any. */
+  openEditorId: string | null;
 }
 
 /** The panel's handlers a step card calls, each naming the step by id. */
@@ -126,6 +129,7 @@ export function StepCard({
     canSaveTemplate,
     canDeleteTemplate,
     canOpenEditor,
+    openEditorId,
   } = context;
   const selectedTemplate = filterTemplates.find(t => t.name === filter.preset);
   const isAIModel = filter.filterType === 'aiModel';
@@ -136,6 +140,11 @@ export function StepCard({
   // invitation to break a step that was working.
   const exposedVariables = Object.entries(declaredVariables ?? {})
     .filter(([, variable]) => !variable.hidden);
+  // A grade's card is a summary; its numbers, description and code are an
+  // "Edit values" away rather than 23 fields deep (GradeStepCard).
+  const isGrade = interactiveEditor?.type === 'colorGrade';
+  const [showGradeValues, setShowGradeValues] = useState(false);
+  const showRaw = !isGrade || showGradeValues;
 
   return (
     <div
@@ -458,6 +467,20 @@ export function StepCard({
                       ? () => window.electronAPI.selectReferenceVideo()
                       : undefined}
                   />
+                ) : interactiveEditor?.type === 'colorGrade' ? (
+                  <GradeStepCard
+                    filter={filter}
+                    editor={interactiveEditor}
+                    variables={declaredVariables}
+                    steps={steps}
+                    disabled={isProcessing}
+                    isOpen={openEditorId === filter.id}
+                    canOpen={canOpenEditor}
+                    showValues={showGradeValues}
+                    onOpen={() => actions.openEditor(filter, selectedTemplate)}
+                    onToggleValues={() => setShowGradeValues(open => !open)}
+                    onSetParameter={(name, value) => actions.setParameter(filter.id, name, value)}
+                  />
                 ) : interactiveEditor && canOpenEditor && interactiveEditor.type in EDITOR_LABELS && (
                   <button
                     onClick={() => actions.openEditor(filter, selectedTemplate)}
@@ -465,7 +488,7 @@ export function StepCard({
                     className="w-full h-7 px-2 rounded inline-flex items-center justify-center gap-1.5 text-[11.5px] font-semibold bg-accent-500/10 border border-accent-500/40 text-accent-300 hover:bg-accent-500/20 hover:border-accent-500/60 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                     title={interactiveEditor.label || EDITOR_TITLES[interactiveEditor.type]}
                   >
-                    {interactiveEditor.type === 'colorGrade' ? <Palette className="w-3.5 h-3.5" /> : <Crop className="w-3.5 h-3.5" />}
+                    <Crop className="w-3.5 h-3.5" />
                     {interactiveEditor.label || EDITOR_LABELS[interactiveEditor.type]}
                   </button>
                 )}
@@ -474,7 +497,7 @@ export function StepCard({
                     normal filter panel too: the visual editor is an
                     accelerator, while values remain inspectable and
                     editable in a saved .vkfilter configuration. */}
-                {exposedVariables.length > 0 && (
+                {showRaw && exposedVariables.length > 0 && (
                   <div className="grid grid-cols-2 gap-1.5 rounded-md border border-ink-800 bg-ink-950/40 p-2">
                     {exposedVariables.map(([name, variable]) => {
                       const value = filter.parameters?.[name] ?? variable.default ?? '';
@@ -521,14 +544,14 @@ export function StepCard({
                 )}
 
                 {/* Description */}
-                {selectedTemplate?.description && (
+                {showRaw && selectedTemplate?.description && (
                   <div className="p-2 bg-ink-900 rounded border border-ink-800">
                     <p className="text-[11.5px] text-ink-400 leading-snug">{selectedTemplate.description}</p>
                   </div>
                 )}
 
                 {/* Code Editor */}
-                <div className="relative rounded-md overflow-hidden border border-ink-600" onMouseDown={(e) => e.stopPropagation()} style={{ contain: 'layout' }}>
+                {showRaw && <div className="relative rounded-md overflow-hidden border border-ink-600" onMouseDown={(e) => e.stopPropagation()} style={{ contain: 'layout' }}>
                   <PythonCodeEditor
                     value={filter.code || ''}
                     onChange={(code) => actions.changeCode(filter.id, code)}
@@ -538,7 +561,7 @@ export function StepCard({
                     minHeight="120px"
                     className=""
                   />
-                </div>
+                </div>}
               </>
             )}
           </div>

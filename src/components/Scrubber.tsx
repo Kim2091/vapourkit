@@ -7,7 +7,7 @@
 // type for precision.
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Scissors, RotateCcw, Crosshair, Play, Pause, Loader2, Repeat, ChevronDown } from 'lucide-react';
+import { Scissors, RotateCcw, Crosshair, Play, Pause, Loader2, Repeat, ChevronDown, Palette } from 'lucide-react';
 import type { VideoInfo, SegmentSelection } from '../electron.d';
 
 interface ScrubberProps {
@@ -36,6 +36,15 @@ interface ScrubberProps {
     onPause: () => void;
     loop: boolean;
     onLoopChange: (loop: boolean) => void;
+  } | null;
+  /**
+   * Colour grading, a button away. It used to be reachable only through a
+   * button inside a Color Grade step you had to know to add; this opens the
+   * chain's grade, adding one at the end when there is none.
+   */
+  grade?: {
+    isOpen: boolean;
+    onToggle: () => void;
   } | null;
 }
 
@@ -138,6 +147,7 @@ export const Scrubber = memo<ScrubberProps>(({
   onSegmentChange,
   onSeekFrame,
   playback = null,
+  grade = null,
 }: ScrubberProps) => {
   const trackRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<Handle>(null);
@@ -496,6 +506,24 @@ export const Scrubber = memo<ScrubberProps>(({
             ? `${playback.achievedFps.toFixed(1)} / ${playback.targetFps.toFixed(2)}`
             : playback.targetFps.toFixed(2)}
         </span>
+      )}
+
+      {grade && (
+        <button
+          type="button"
+          onClick={grade.onToggle}
+          disabled={!hasVideo || isProcessing}
+          aria-pressed={grade.isOpen}
+          title={grade.isOpen ? 'Close the grade' : 'Colour grade this video'}
+          className={`h-[26px] px-2.5 flex-shrink-0 rounded-md inline-flex items-center gap-2 border text-[12px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 ${
+            grade.isOpen
+              ? 'bg-accent-500/12 border-accent-500/45 text-accent-400 hover:bg-accent-500/20'
+              : 'bg-ink-850 border-ink-750 text-ink-400 hover:border-ink-700 hover:text-ink-200'
+          }`}
+        >
+          <Palette className="w-3.5 h-3.5" />
+          Grade
+        </button>
       )}
 
       <div className="relative flex-shrink-0" ref={popoverRef}>

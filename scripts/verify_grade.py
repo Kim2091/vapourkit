@@ -26,10 +26,15 @@ code = raw.split('code = """', 1)[1].split('"""', 1)[0]
 subs = {}
 for ball in ('lift', 'gamma', 'gain', 'offset'):
     for ch in ('r', 'g', 'b', 'm'):
-        subs[f'{ball}_{ch}'] = v[ball][ch]
+        subs[f'{ball}_{ch}'] = float(v[ball][ch])
 for name in ('temperature','tint','contrast','pivot','saturation','hue','brightness'):
-    subs[name] = v[name]
-code = re.sub(r'\{\{\s*(\w+)\s*\}\}', lambda m: repr(float(subs[m.group(1)])), code)
+    subs[name] = float(v[name])
+# The colour match runs before the grade and is not what this checks, so it
+# stays off; its stage reference still has to be valid Python.
+subs['match_colours'] = False
+subs['match_detail'] = 4.0
+code = re.sub(r'\{\{\s*stage\s*:\s*\w+\s*\}\}', 'clip', code)
+code = re.sub(r'\{\{\s*(\w+)\s*\}\}', lambda m: repr(subs[m.group(1)]), code)
 
 # One pixel per column, as RGBS so nothing quantises.
 W, H = len(pixels), 1

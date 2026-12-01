@@ -22,6 +22,8 @@ interface ModelSelectionPanelProps {
   onRestoreTemplates?: () => Promise<string[]>;
   onRefreshTemplates?: () => Promise<void>;
   onOpenFilterEditor?: (filter: Filter) => void;
+  /** The step open in a visual editor, if any. */
+  openEditorId?: string | null;
   lut?: LutPanelActions;
   beginStepPatch?: (stepId: string) => (patch: (step: Filter) => Filter) => boolean;
   chainEpoch?: number;
@@ -46,6 +48,7 @@ export const ModelSelectionPanel = memo<ModelSelectionPanelProps>(({
   onImportClick,
   onModelsUpdated,
   onOpenFilterEditor,
+  openEditorId,
   lut,
   beginStepPatch,
   chainEpoch,
@@ -80,6 +83,7 @@ export const ModelSelectionPanel = memo<ModelSelectionPanelProps>(({
         onImportClick={onImportClick}
         onModelsUpdated={onModelsUpdated}
         onOpenFilterEditor={onOpenFilterEditor}
+        openEditorId={openEditorId}
         lut={lut}
         beginStepPatch={beginStepPatch}
         chainEpoch={chainEpoch}

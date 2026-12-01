@@ -3,6 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as TOML from '@iarna/toml';
 import {
+  gradeSummary,
   GRADE_NEUTRAL,
   BALL_SPECS,
   SCALAR_SPECS,
@@ -708,5 +709,27 @@ describe('the Color Grade template', () => {
     const template = loadTemplate();
     const parameters = gradeToParameters(template.editor, graded);
     expect(gradeFromParameters(template.editor, parameters)).toEqual(graded);
+  });
+});
+
+describe('gradeSummary', () => {
+  it('says nothing about a neutral grade', () => {
+    expect(gradeSummary(GRADE_NEUTRAL)).toEqual([]);
+  });
+
+  it('lists what changed, a ball by its master and whether it is tinted', () => {
+    expect(gradeSummary({
+      ...GRADE_NEUTRAL,
+      lift: { r: 0, g: 0, b: 0, m: -0.02 },
+      gain: { r: 1.04, g: 1, b: 0.98, m: 1 },
+      gamma: { r: 1, g: 1, b: 1, m: 1.1 },
+      temperature: 300,
+      saturation: 1.1,
+    })).toEqual(['Lift −0.02', 'Gamma +10%', 'Gain tinted', 'Temp +300K', 'Sat 1.10']);
+  });
+
+  it('mentions the pivot only when contrast uses it', () => {
+    expect(gradeSummary({ ...GRADE_NEUTRAL, pivot: 0.5 })).toEqual([]);
+    expect(gradeSummary({ ...GRADE_NEUTRAL, contrast: 1.2, pivot: 0.5 })).toEqual(['Contrast 1.20', 'Pivot 0.500']);
   });
 });

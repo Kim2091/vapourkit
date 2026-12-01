@@ -16,6 +16,7 @@ import { onBeforeClose } from '../utils/beforeClose';
 import { LoadVideoCard } from './LoadVideoCard';
 import { isSideChainHead, layoutChains, normalizeChainOrder, stepTag } from '../../electron/chainGraph';
 import type { LutJob } from '../hooks/useLutSteps';
+import { defaultsForVariables, fromTemplate, prepareForEditor } from '../utils/stepFromTemplate';
 
 interface DynamicFilterPanelProps {
   title?: string;
@@ -38,6 +39,8 @@ interface DynamicFilterPanelProps {
   onModelsUpdated?: () => Promise<void>;
   /** Opens a visual editor declared by the selected .vkfilter template. */
   onOpenFilterEditor?: (filter: Filter) => void;
+  /** The step open in a visual editor, if any. */
+  openEditorId?: string | null;
   /** What the chain's LUT steps can do, and the state of doing it. */
   lut?: LutPanelActions;
   /** Apply a long job's result to a step as the chain is when it ends (useFilterConfig). */
@@ -65,28 +68,6 @@ export interface LutPanelActions {
   previewOpen: boolean;
 }
 
-function defaultsForVariables(template: FilterTemplate | undefined): NonNullable<Filter['parameters']> | undefined {
-  if (!template?.variables) return undefined;
-
-  const parameters = Object.entries(template.variables).reduce<NonNullable<Filter['parameters']>>((values, [name, variable]) => {
-    if (variable.default !== undefined) values[name] = variable.default;
-    return values;
-  }, {});
-
-  return Object.keys(parameters).length > 0 ? parameters : undefined;
-}
-
-/** What a step takes from its template: the code, category, variable defaults, variables and editor. */
-function fromTemplate(template: FilterTemplate | undefined): Pick<Filter, 'code' | 'category' | 'parameters' | 'variables' | 'editor'> {
-  return {
-    code: template?.code || '',
-    category: template?.category,
-    parameters: defaultsForVariables(template),
-    variables: template?.variables,
-    editor: template?.editor,
-  };
-}
-
 export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
   title = 'Filters',
   filters,
@@ -104,6 +85,7 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
   onImportClick,
   onModelsUpdated,
   onOpenFilterEditor,
+  openEditorId = null,
   lut,
   beginStepPatch,
   chainEpoch = 0,
@@ -413,23 +395,8 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
   };
 
   const handleOpenInteractiveEditor = (filter: Filter, selectedTemplate?: FilterTemplate) => {
-    const editor = filter.editor ?? selectedTemplate?.editor;
-    if (!editor || !onOpenFilterEditor) return;
-
-    // Older saved filters did not retain template editor metadata. Hydrate them
-    // when opened so the edited values survive filter configuration, workflows,
-    // and queue operations from this point onward.
-    const variables = filter.variables ?? selectedTemplate?.variables;
-    const parameters = {
-      ...defaultsForVariables(selectedTemplate),
-      ...filter.parameters,
-    };
-    const preparedFilter: Filter = {
-      ...filter,
-      editor,
-      variables,
-      parameters: Object.keys(parameters).length > 0 ? parameters : undefined,
-    };
+    const preparedFilter = prepareForEditor(filter, selectedTemplate);
+    if (!preparedFilter || !onOpenFilterEditor) return;
     patchStep(filter.id, () => preparedFilter);
     onOpenFilterEditor(preparedFilter);
   };
@@ -592,6 +559,7 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
     canSaveTemplate: !!onSaveTemplate,
     canDeleteTemplate: !!onDeleteTemplate,
     canOpenEditor: !!onOpenFilterEditor,
+    openEditorId,
   };
 
   const stepActions: StepCardActions = {

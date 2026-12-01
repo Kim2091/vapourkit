@@ -23,6 +23,10 @@
 
 import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
 import { RotateCcw, Save, Gauge, Upload, Zap } from 'lucide-react';
+import type { Filter } from '../electron.d';
+import { GRADE_TOOLS, type ToolRailControls } from './GradeToolRail';
+import { MATCH_VARIABLES } from './GradeStepCard';
+import { StageSourceCard } from './StageSourceCard';
 import { Trackball, readoutColumns, trackballColumnWidth } from './Trackball';
 import { GRADE_TYPE, gradeBasePx } from './gradeType';
 import { Scope, SCOPE_LABELS, type ScopeKind } from './GradeScopes';
@@ -67,6 +71,18 @@ interface ColorGradeDockProps {
   onSaveTemplate?: () => void;
   /** Bring a table in as its own step in the chain. */
   onImportLut?: () => void;
+  /** The black, grey and white pickers. */
+  tools?: ToolRailControls;
+  /**
+   * The grade step's colour match, when its template has one. It runs before
+   * the grade inside the same step, so it leads the header: match first, then
+   * balance, then the wheels and sliders below, in the order the work goes.
+   */
+  match?: {
+    filter: Filter;
+    filters: Filter[];
+    onSetParameter: (name: string, value: string | number | boolean) => void;
+  } | null;
 }
 
 const DOCK_SCOPES: ScopeKind[] = ['parade', 'waveform', 'vectorscope', 'histogram'];
@@ -161,6 +177,12 @@ const formatScalar = (spec: ScalarSpec, value: number) => {
     : text;
   return spec.suffix ? `${signed}${spec.suffix}` : signed;
 };
+
+const HEADER_BUTTON =
+  'h-[21px] px-2 rounded inline-flex items-center gap-1.5 font-medium whitespace-nowrap bg-ink-850 border border-ink-750 text-ink-400 hover:text-ink-200 hover:border-ink-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500';
+
+/** The pickers' names on their buttons, which are shorter than the hint's. */
+const TOOL_NAMES: Record<string, string> = { black: 'Black', white: 'White', neutral: 'Grey' };
 
 /** How much slower the bar moves while shift is held. */
 const FINE = 0.2;
@@ -351,6 +373,8 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
   onApply,
   onSaveTemplate,
   onImportLut,
+  tools,
+  match = null,
 }: ColorGradeDockProps) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -387,36 +411,52 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
       <div className="h-7 flex-shrink-0 flex items-stretch gap-2.5 pr-2 bg-ink-850 border-b border-ink-800">
         <span className="w-[3px] bg-accent-500 flex-shrink-0" aria-hidden="true" />
         <div className="flex items-center gap-2.5 min-w-0 flex-1">
-          {/* "Color wheels" named the block that used to be the whole dock.
-              The tone grid and the scope are here too, and a panel whose
-              heading describes one of its columns is a panel you have to have
-              read to navigate. */}
           <span
             className="font-display font-semibold uppercase tracking-[0.14em] text-ink-100 whitespace-nowrap"
             style={{ fontSize: GRADE_TYPE.title }}
           >
             Grade
           </span>
-          <span className="text-ink-500 truncate" style={{ fontSize: GRADE_TYPE.label }}>{stepLabel}</span>
+          <span className="text-ink-500 truncate min-w-[3em]" style={{ fontSize: GRADE_TYPE.label }}>{stepLabel}</span>
         </div>
+
+        {/* Match and balance, first and in that order: the match runs before
+            the grade, and balancing is where a grade starts. They are a strip
+            rather than a column because the dock's width is spoken for at a
+            1200px window (see colorGradeDockLayout.test.ts), and a strip costs
+            the picture nothing. */}
         <div className="flex items-center gap-1.5 self-center flex-shrink-0">
-          {onImportLut && (
-            <button
-              type="button"
-              onClick={onImportLut}
-              disabled={disabled}
-              title="Bring a .cube or .3dl in as its own step in the chain"
-              style={{ fontSize: GRADE_TYPE.button }}
-              className="h-[21px] px-2 rounded inline-flex items-center gap-1.5 font-medium bg-ink-850 border border-ink-750 text-ink-400 hover:text-ink-200 hover:border-ink-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
-            >
-              <Upload className="w-3 h-3" />
-              Import LUT
-            </button>
+          {match && (
+            <>
+              <label
+                className="inline-flex items-center gap-1.5 text-ink-300 whitespace-nowrap cursor-pointer select-none"
+                style={{ fontSize: GRADE_TYPE.button }}
+                title="Match the colour to a reference before grading. Undoes the shift a model or filter put in."
+              >
+                <input
+                  type="checkbox"
+                  checked={match.filter.parameters?.[MATCH_VARIABLES.enabled] === true}
+                  disabled={disabled}
+                  onChange={event => match.onSetParameter(MATCH_VARIABLES.enabled, event.target.checked)}
+                  className="accent-accent-500"
+                />
+                Match colours
+              </label>
+              {match.filter.parameters?.[MATCH_VARIABLES.enabled] === true && (
+                <StageSourceCard
+                  inline
+                  filter={match.filter}
+                  filters={match.filters}
+                  variable={MATCH_VARIABLES.source}
+                  label="Match colours to"
+                  disabled={disabled}
+                  onChoose={source => match.onSetParameter(MATCH_VARIABLES.source, source)}
+                  className="h-[21px] max-w-[13em] rounded border border-ink-750 bg-ink-900 px-1 text-[0.88em] text-ink-200 focus:outline-none focus:border-accent-500 disabled:opacity-50"
+                />
+              )}
+              <span className="w-px h-4 bg-ink-750 mx-0.5" aria-hidden="true" />
+            </>
           )}
-          {/* The two whole-grade commands, together: one sets everything from
-              the picture, the other clears everything. Auto balance was in the
-              tools column, where it was the only thing in it that did not need
-              a click on the picture to do its work. */}
           <button
             type="button"
             onClick={onAutoBalance}
@@ -425,18 +465,52 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
               ? 'Read the darkest and brightest ends off the frame and solve lift and gain together, so both land at once. Letterbox bars are ignored.'
               : 'No sampled frame to read the two ends off'}
             style={{ fontSize: GRADE_TYPE.button }}
-            className="h-[21px] px-2 rounded inline-flex items-center gap-1.5 font-medium bg-ink-850 border border-ink-750 text-ink-400 hover:text-ink-200 hover:border-ink-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+            className={HEADER_BUTTON}
           >
             <Zap className="w-3 h-3" />
             Auto balance
           </button>
+          {tools && (['black', 'neutral', 'white'] as const).map(mode => GRADE_TOOLS.find(tool => tool.mode === mode)!).map(tool => {
+            const armed = tools.pickMode === tool.mode;
+            return (
+              <button
+                key={tool.key}
+                type="button"
+                onClick={() => tools.onPickModeChange(armed ? null : tool.mode)}
+                disabled={disabled || !tools.canPick}
+                aria-pressed={armed}
+                title={tools.canPick
+                  ? `${tool.hint} (${tool.key.toUpperCase()})`
+                  : 'Step to the picture entering this grade to sample from it.'}
+                style={{ fontSize: GRADE_TYPE.button }}
+                className={`${HEADER_BUTTON} ${armed ? '!border-accent-500 !text-accent-300 !bg-accent-500/15' : ''}`}
+              >
+                <tool.Icon className="w-3 h-3" />
+                {TOOL_NAMES[tool.mode as string]}
+              </button>
+            );
+          })}
+          <span className="w-px h-4 bg-ink-750 mx-0.5" aria-hidden="true" />
+          {onImportLut && (
+            <button
+              type="button"
+              onClick={onImportLut}
+              disabled={disabled}
+              title="Bring a .cube or .3dl in as its own step in the chain"
+              style={{ fontSize: GRADE_TYPE.button }}
+              className={HEADER_BUTTON}
+            >
+              <Upload className="w-3 h-3" />
+              Import LUT
+            </button>
+          )}
           <button
             type="button"
             onClick={() => onApply(GRADE_NEUTRAL)}
             disabled={disabled}
             title="Reset every control on this grade"
             style={{ fontSize: GRADE_TYPE.button }}
-            className="h-[21px] px-2 rounded inline-flex items-center gap-1.5 font-medium bg-ink-850 border border-ink-750 text-ink-400 hover:text-ink-200 hover:border-ink-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+            className={HEADER_BUTTON}
           >
             <RotateCcw className="w-3 h-3" />
             Reset all
@@ -448,7 +522,7 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
               disabled={disabled}
               title="Save this grade as a filter template"
               style={{ fontSize: GRADE_TYPE.button }}
-            className="h-[21px] px-2 rounded inline-flex items-center gap-1.5 font-medium bg-ink-850 border border-ink-750 text-ink-400 hover:text-ink-200 hover:border-ink-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+              className={HEADER_BUTTON}
             >
               <Save className="w-3 h-3" />
               Save as template

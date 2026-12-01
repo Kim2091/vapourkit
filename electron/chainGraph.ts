@@ -98,6 +98,18 @@ export const MAIN_CHAIN = '';
  */
 export const SIDE_CHAIN_OUTPUT_BASE = 1000;
 
+/**
+ * A step can hand the preview a picture from inside itself: the Color Grade
+ * filter's colour match, which runs before the grade and is what the live
+ * grade has to be drawn on top of (the shader can grade, but it cannot match).
+ * It is numbered from here plus the step's own output, clear of both ranges
+ * above, and it is never a tab of its own.
+ */
+export const GRADE_INPUT_OUTPUT_BASE = 2000;
+
+/** The template line a step marks its grade input with (see GRADE_INPUT_OUTPUT_BASE). */
+export const GRADE_INPUT_MARKER = /^([ \t]*)#\s*@vk-grade-input[ \t]*$/m;
+
 export function isSideChainHead(step: GraphStep): boolean {
   return step.filterType === 'videoSource';
 }

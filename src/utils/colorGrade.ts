@@ -720,6 +720,44 @@ export function isNeutralGrade(values: GradeValues): boolean {
   );
 }
 
+/**
+ * What a grade changes, as short labels for the step's card: one per ball or
+ * slider that is off neutral, in the dock's order. A ball reads its master as
+ * a number and says "tinted" when its channels pull apart, because four
+ * channel numbers on a card are what the card is trying to stop showing.
+ */
+export function gradeSummary(values: GradeValues): string[] {
+  const signed = (value: number, digits: number) =>
+    `${value > 0 ? '+' : value < 0 ? '−' : ''}${Math.abs(value).toFixed(digits)}`;
+  const near = (a: number, b: number) => Math.abs(a - b) < 1e-6;
+  const out: string[] = [];
+
+  for (const { name, label } of BALL_SPECS) {
+    const ball = values[name];
+    const neutral = BALL_NEUTRAL[name];
+    const tinted = !(near(ball.r, neutral.r) && near(ball.g, neutral.g) && near(ball.b, neutral.b));
+    const master = !near(ball.m, neutral.m);
+    if (!tinted && !master) continue;
+    const additive = neutral.m === 0;
+    const amount = master
+      ? (additive ? signed(ball.m, 2) : `${signed((ball.m - 1) * 100, 0)}%`)
+      : '';
+    out.push([label, amount, tinted ? 'tinted' : ''].filter(Boolean).join(' '));
+  }
+
+  const scalar = (label: string, value: number, neutral: number, text: string) => {
+    if (!near(value, neutral)) out.push(`${label} ${text}`);
+  };
+  scalar('Temp', values.temperature, 0, `${signed(values.temperature, 0)}K`);
+  scalar('Tint', values.tint, 0, signed(values.tint, 1));
+  scalar('Contrast', values.contrast, 1, values.contrast.toFixed(2));
+  if (!near(values.contrast, 1)) scalar('Pivot', values.pivot, GRADE_NEUTRAL.pivot, values.pivot.toFixed(3));
+  scalar('Sat', values.saturation, 1, values.saturation.toFixed(2));
+  scalar('Hue', values.hue, 0, `${signed(values.hue, 1)}°`);
+  scalar('Brightness', values.brightness, 0, signed(values.brightness, 3));
+  return out;
+}
+
 /* ------------------------------------------------------------------ */
 /* Reading and writing the filter's parameters                         */
 /* ------------------------------------------------------------------ */

@@ -872,3 +872,27 @@ it('stages the model helper safely for concurrent preview and render generation'
   expect(new Set(scripts).size).toBe(4);
   await Promise.all(scripts.map(file => fs.remove(file)));
 });
+
+describe('a step handing the preview its grade input', () => {
+  const graded = (order: number) => customFilter(order, 'Color Grade', [
+    'if match_colours:',
+    '    clip = core.std.Invert(clip)',
+    '# @vk-grade-input',
+    'clip = core.std.BoxBlur(clip)',
+  ].join('\n'));
+
+  it('becomes an output numbered clear of the steps, between the match and the grade', async () => {
+    const script = await generate([customFilter(0, 'CAS Sharpen'), graded(1)], true);
+    const input = script.indexOf('_vk_set_output(clip, 2002, "Grade input")');
+    expect(input).toBeGreaterThan(script.indexOf('core.std.Invert(clip)'));
+    expect(input).toBeLessThan(script.indexOf('core.std.BoxBlur(clip)\n\n_vk_set_output(clip, 2'));
+    // The step's own tab keeps its number.
+    expect(script).toContain('_vk_set_output(clip, 2, "2. Color Grade")');
+  });
+
+  it('is dropped from a render, where there are no preview outputs', async () => {
+    const script = await generate([graded(0)], false);
+    expect(script).not.toContain('Grade input');
+    expect(script).not.toContain('@vk-grade-input');
+  });
+});
