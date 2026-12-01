@@ -46,6 +46,12 @@ interface ScrubberProps {
     isOpen: boolean;
     onToggle: () => void;
   } | null;
+  /**
+   * The bar is showing an edited timeline rather than one file. A segment is
+   * a way of taking part of a file, which on a timeline is what trimming a
+   * clip does, so the segment control is not offered.
+   */
+  programme?: boolean;
 }
 
 export function frameToTimecode(frame: number, fps: number): string {
@@ -148,6 +154,7 @@ export const Scrubber = memo<ScrubberProps>(({
   onSeekFrame,
   playback = null,
   grade = null,
+  programme = false,
 }: ScrubberProps) => {
   const trackRef = useRef<HTMLDivElement>(null);
   const [dragging, setDragging] = useState<Handle>(null);
@@ -526,7 +533,7 @@ export const Scrubber = memo<ScrubberProps>(({
         </button>
       )}
 
-      <div className="relative flex-shrink-0" ref={popoverRef}>
+      {!programme && <div className="relative flex-shrink-0" ref={popoverRef}>
         {/* Split, because these are two different questions. The label is
             whether the segment applies at all — the thing you need to be able
             to take back — and the chevron is what its numbers are. Folding
@@ -638,7 +645,7 @@ export const Scrubber = memo<ScrubberProps>(({
             </div>
           </div>
         )}
-      </div>
+      </div>}
     </div>
   );
 });

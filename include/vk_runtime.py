@@ -357,10 +357,10 @@ _VK_COMMON_RATES = [(24000, 1001), (24, 1), (25, 1), (30000, 1001), (30, 1), (48
 def _timeline_rate(fps, clips):
     """The exact rate for a timeline the app describes as `fps` frames a second."""
     for c in clips:
-        if c.fps_num and abs(float(c.fps) - fps) < 0.02:
+        if c.fps_num and abs(float(c.fps) - fps) < 0.011:
             return c.fps_num, c.fps_den
     for num, den in _VK_COMMON_RATES:
-        if abs(num / den - fps) < 0.02:
+        if abs(num / den - fps) < 0.011:
             return num, den
     rate = Fraction(fps).limit_denominator(1000)
     return rate.numerator, rate.denominator

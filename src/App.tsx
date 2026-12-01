@@ -14,7 +14,12 @@ import { ActionBar } from './components/ActionBar';
 import { ConsoleDrawer } from './components/ConsoleDrawer';
 import { Scrubber } from './components/Scrubber';
 import { EngineBuildBanner } from './components/EngineBuildBanner';
-import type { BackendId, ColorimetrySettings, EncodingSettings, EngineBuildStatus, UpdateInfo, SegmentSelection, VsMlrtVersionInfo, Filter, FilterParameterValues } from './electron';
+import type { BackendId, ColorimetrySettings, EncodingSettings, EngineBuildStatus, UpdateInfo, SegmentSelection, VsMlrtVersionInfo, Filter, FilterParameterValues, VideoInfo } from './electron';
+import { TimelinePanel } from './components/TimelinePanel';
+import { timelineSourceOf, useTimeline } from './hooks/useTimeline';
+import { useTimelineShortcuts, type TimelineKeyAction } from './hooks/useTimelineShortcuts';
+import { useUndoRedoShortcuts } from './hooks/useUndoRedoShortcuts';
+import { addClip, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, type Timeline, type TimelineSource } from './utils/timeline';
 import { getBackendDescriptor, normalizeBackendForCurrentPlatform } from './utils/backends';
 import { hasUnbuiltEngineModel } from './utils/modelUtils';
 import { AppRail } from './components/AppRail';
@@ -194,11 +199,28 @@ function App() {
   });
   const { templates: filterTemplates, saveTemplate, deleteTemplate, restoreTemplates, loadTemplates } = useFilterTemplates(isSetupComplete);
 
+  // The timeline: an edit of one or more videos, rendered through the same
+  // chain in place of the loaded video while its pane is open and has clips.
+  const tl = useTimeline();
+  // Ctrl+Z undoes where the last edit was made: the timeline after an edit
+  // there, the chain after a change to it.
+  const [undoOwner, setUndoOwner] = useState<'chain' | 'timeline'>('chain');
+  const timelineOwnsUndo = tl.show && undoOwner === 'timeline';
+  const { apply: applyTimeline } = tl;
+  const applyTimelineEdit = useCallback((next: Timeline | ((current: Timeline) => Timeline)) => {
+    applyTimeline(next);
+    setUndoOwner('timeline');
+  }, [applyTimeline]);
+
   // State management hooks
   const {
     filters, handleSetFilters, beginStepPatch, chainEpoch,
     canUndo, canRedo, handleUndo, handleRedo,
-  } = useFilterConfig(workflow, isSetupComplete, addConsoleLog);
+  } = useFilterConfig(workflow, isSetupComplete, addConsoleLog, !timelineOwnsUndo);
+  useEffect(() => {
+    setUndoOwner('chain');
+  }, [filters]);
+  useUndoRedoShortcuts({ onUndo: tl.undo, onRedo: tl.redo, enabled: isSetupComplete && timelineOwnsUndo });
   const [activeFilterEditorId, setActiveFilterEditorId] = useState<string | null>(null);
   const {
     showConsole,
@@ -281,6 +303,27 @@ function App() {
     clearDiscordRichPresence,
   });
   
+  // What the chain is working on: the timeline while one is being edited,
+  // the loaded video otherwise. Everything that previews, validates or
+  // renders reads these; the settings column keeps describing the loaded
+  // video, which still names the output.
+  const timelinePlan = tl.show && !queueStore.showQueue ? tl.plan : null;
+  const timelineActive = timelinePlan !== null;
+  const timelineFrames = tl.frames;
+  const stageVideo = useMemo<VideoInfo | null>(() => {
+    if (!timelinePlan) return videoInfo;
+    return {
+      path: timelinePlan.items.find(item => item.path !== null)?.path ?? '',
+      name: 'Timeline',
+      size: 0,
+      sizeFormatted: '',
+      resolution: `${timelinePlan.width}x${timelinePlan.height}`,
+      fps: timelinePlan.fps,
+      frameCount: timelineFrames,
+    };
+  }, [timelinePlan, timelineFrames, videoInfo]);
+  const stageSegment = timelinePlan ? WHOLE_VIDEO : segment;
+
   // Destructure queue store for convenience
   const {
     queue,
@@ -513,6 +556,8 @@ function App() {
   const openQueue = (options: { addCurrentVideo?: boolean } = {}) => {
     if (queueOpenRef.current) return;
     queueOpenRef.current = true;
+    // The queue's items are single videos; the timeline waits, as it is, until the queue closes.
+    tl.setShow(false);
     workflow.openSession({
       videoPath: videoInfo?.path || null,
       outputPath: projectOutputPath || null,
@@ -563,6 +608,15 @@ function App() {
     else openQueue({ addCurrentVideo: true });
   };
 
+  const handleToggleTimeline = async () => {
+    if (tl.show) {
+      tl.setShow(false);
+      return;
+    }
+    if (queueStore.showQueue) await closeQueue();
+    tl.setShow(true);
+  };
+
   // The queue item shown stopped being what it was opened as: an edited item
   // started processing (it is encoded with the settings it had then, so later
   // edits would describe a render that never ran), or it was removed. Show the
@@ -610,13 +664,15 @@ function App() {
 
   // Output resolution validation hook (manual trigger only)
   const { isValidating, validationStatus, validationError, validateWorkflow, cancelValidation, clearValidationStatus } = useOutputResolution({
-    videoInfo,
+    videoInfo: stageVideo,
     selectedModel: selectedModel || '',
     defaultBackend,
     filters,
     numStreams,
+    timeline: timelinePlan,
     onLog: addConsoleLog,
-    onUpdateVideoInfo: setVideoInfo,
+    // The output details shown belong to the loaded video, not to an edit.
+    onUpdateVideoInfo: timelineActive ? () => {} : setVideoInfo,
     onError: (message) => notify.error('Workflow Validation Error', message),
   });
 
@@ -624,7 +680,7 @@ function App() {
   useEffect(() => {
     clearValidationStatus();
     setPreviewerStatus('idle');
-  }, [filters, selectedModel, defaultBackend, numStreams, videoInfo?.path, clearValidationStatus]);
+  }, [filters, selectedModel, defaultBackend, numStreams, videoInfo?.path, timelinePlan, clearValidationStatus]);
 
   // App-level side effects (update check, vs-mlrt version check, error handlers, focus recovery)
   const { closeModalWithFocusRestore } = useAppEffects({
@@ -655,7 +711,7 @@ function App() {
 
   // Launch vs-view with current workflow
   const handleLaunchPreviewer = useCallback(async () => {
-    if (!videoInfo || isLaunchingPreviewer) return;
+    if (!stageVideo || isLaunchingPreviewer) return;
     
     setIsLaunchingPreviewer(true);
     setPreviewerStatus('idle');
@@ -663,13 +719,14 @@ function App() {
     
     try {
       const result = await window.electronAPI.launchVsePreviewer(
-        videoInfo.path,
+        stageVideo.path,
         selectedModel,
         defaultBackend,
         true,
         filters,
         numStreams,
-        segment
+        stageSegment,
+        timelinePlan ?? undefined,
       );
       
       if (result.success) {
@@ -690,7 +747,7 @@ function App() {
     } finally {
       setIsLaunchingPreviewer(false);
     }
-  }, [videoInfo, selectedModel, defaultBackend, filters, numStreams, segment, addConsoleLog, isLaunchingPreviewer]);
+  }, [stageVideo, selectedModel, defaultBackend, filters, numStreams, stageSegment, timelinePlan, addConsoleLog, isLaunchingPreviewer]);
 
   // Settings column width — pixel-based drag on its left edge, persisted.
   const {
@@ -709,12 +766,13 @@ function App() {
   // A fixed width for now; sizing it to the pane arrives with the zoom work,
   // which is when the difference starts to matter.
   const chainPreview = useChainPreview({
-    videoInfo,
+    videoInfo: stageVideo,
     filters,
     selectedModel,
     defaultBackend,
     numStreams,
-    segment,
+    segment: stageSegment,
+    timeline: timelinePlan,
     previewWidth: 1280,
     liveParameterFilterId: activeFilterEditorId,
     onError: (message, phase) => {
@@ -790,8 +848,21 @@ function App() {
   }, [chainPreview.playback, chainPreviewOpen, isOpeningChainPreview,
       openChainPreview, addConsoleLog]);
 
+  /** Put one frame of a file in the preview, as ffmpeg decodes it. Newer requests win. */
+  const sourceFrameRequest = useRef(0);
+  const showSourceFrame = useCallback(async (path: string, frame: number, fps: number) => {
+    const request = ++sourceFrameRequest.current;
+    try {
+      const image = await window.electronAPI.getVideoFrameAt(path, frame, fps || 24);
+      if (image && request === sourceFrameRequest.current) updatePreviewFrame(image);
+    } catch (error) {
+      console.warn('Failed to extract frame:', error);
+    }
+  }, [updatePreviewFrame]);
+
+  const { getTimeline } = tl;
   const handleSeekFrame = useCallback(async (frameNumber: number) => {
-    if (!videoInfo) return;
+    if (!stageVideo) return;
 
     // With a session open the frame comes from the chain, not from ffmpeg.
     if (chainPreviewOpen) {
@@ -799,6 +870,21 @@ function App() {
       setPlayheadFrame(frameNumber);
       return;
     }
+
+    // On a timeline the playhead moves at once and the picture follows: the
+    // frame is whichever file's the edit puts there, and a gap has none.
+    if (timelineActive) {
+      setPlayheadFrame(frameNumber);
+      const at = sourceFrameAt(getTimeline(), frameNumber);
+      if (at) {
+        await showSourceFrame(at.source.path, at.frame, at.source.fps);
+      } else {
+        sourceFrameRequest.current++;
+        updatePreviewFrame(null);
+      }
+      return;
+    }
+    if (!videoInfo) return;
     
     try {
       const frameImage = await window.electronAPI.getVideoFrameAt(
@@ -815,15 +901,163 @@ function App() {
       // Silently fail - frame extraction is non-critical
       console.warn('Failed to extract frame:', error);
     }
-  }, [videoInfo, updatePreviewFrame, chainPreviewOpen, seekChainPreview]);
+  }, [videoInfo, stageVideo, timelineActive, getTimeline, showSourceFrame, updatePreviewFrame, chainPreviewOpen, seekChainPreview]);
+
+  // ---- Timeline editing -----------------------------------------------------
+
+  // For work that finishes after the render it started in: a seek then must
+  // be the current one, to the current playhead.
+  const seekFrameRef = useRef(handleSeekFrame);
+  seekFrameRef.current = handleSeekFrame;
+  const playheadRef = useRef(playheadFrame);
+  playheadRef.current = playheadFrame;
+
+  // Switching between the loaded video and the timeline changes what every
+  // frame number means, so the preview session and the playhead start over.
+  const wasTimelineActive = useRef(timelineActive);
+  useEffect(() => {
+    if (wasTimelineActive.current === timelineActive) return;
+    wasTimelineActive.current = timelineActive;
+    void closeChainPreview();
+    updatePreviewFrame(null);
+    setPlayheadFrame(timelineActive ? 0 : null);
+    if (timelineActive) void handleSeekFrame(0);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [timelineActive]);
+
+  // After an edit the picture under the playhead may be another one. An open
+  // preview session was built on the edit as it was, so it is closed rather
+  // than left showing frames that are no longer there; scrubbing falls back
+  // to the sources, and Play or Inspect opens a session on the new edit.
+  const editedTimeline = tl.timeline;
+  const seenTimeline = useRef(editedTimeline);
+  useEffect(() => {
+    if (seenTimeline.current === editedTimeline) return;
+    seenTimeline.current = editedTimeline;
+    if (!timelineActive) return;
+    const at = Math.max(0, Math.min(playheadFrame ?? 0, timelineFrames - 1));
+    if (chainPreviewOpen) {
+      void closeChainPreview().then(() => handleSeekFrame(at));
+    } else {
+      void handleSeekFrame(at);
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editedTimeline]);
+
+  const [isAddingClips, setIsAddingClips] = useState(false);
+
+  /** Put files on the end of the timeline, asking for them when none are given. */
+  const handleAddClips = async (paths?: string[]) => {
+    try {
+      const files = paths ?? await window.electronAPI.selectVideoFile();
+      if (!files || files.length === 0) return;
+      setIsAddingClips(true);
+      for (const path of files) {
+        let source: TimelineSource | null = getTimeline().sources[path] ?? null;
+        if (!source) {
+          const info = path === videoInfo?.path ? videoInfo : await window.electronAPI.getVideoInfo(path);
+          source = timelineSourceOf(info);
+          if (!source) {
+            notify.warning('Clip not added', `${info.name} could not be indexed, so its frames cannot be cut.`);
+            continue;
+          }
+        }
+        const added = source;
+        applyTimelineEdit(current => addClip(current, added));
+      }
+      addConsoleLog(`Added ${files.length} clip(s) to the timeline`);
+      // The loaded video names the output; an edit started from nothing takes its first clip's.
+      if (!videoInfo) {
+        await loadProjectVideo(files[0]);
+        // Loading a video clears the preview; put the timeline's picture back.
+        void seekFrameRef.current(playheadRef.current ?? 0);
+      }
+    } catch (error) {
+      notify.error('Clip not added', getErrorMessage(error));
+    } finally {
+      setIsAddingClips(false);
+    }
+  };
+
+  /** Put the loaded video on the end of the timeline: its segment when one is set, all of it otherwise. */
+  const handleAddLoadedVideo = () => {
+    if (!videoInfo) return;
+    const source = timelineSourceOf(videoInfo);
+    if (!source) {
+      notify.warning('Clip not added', 'The loaded video could not be indexed, so its frames cannot be cut.');
+      return;
+    }
+    const range = segment.enabled
+      ? { in: segment.startFrame, out: segment.endFrame === -1 ? source.frames : segment.endFrame }
+      : undefined;
+    applyTimelineEdit(current => addClip(current, source, range));
+  };
+
+  const pausePlayback = () => {
+    if (chainPreview.playback.isPlaying) void chainPreview.playback.pause();
+  };
+  const handleTimelineSeek = (frame: number) => {
+    pausePlayback();
+    void handleSeekFrame(frame);
+  };
+  const handleTimelinePeek = (path: string, frame: number, fps: number) => {
+    if (chainPreviewOpen) void closeChainPreview();
+    void showSourceFrame(path, frame, fps);
+  };
+
+  const handleTimelineKey = (action: TimelineKeyAction) => {
+    const current = getTimeline();
+    const at = playheadFrame ?? 0;
+    const last = Math.max(0, timelineFrames - 1);
+    switch (action) {
+      case 'play':
+        if (!chainPreview.playback.isPlaying) handleTogglePlayback();
+        return;
+      case 'pause':
+        pausePlayback();
+        return;
+      case 'back':
+        handleTimelineSeek(Math.max(0, at - Math.max(1, Math.round(stageVideo?.fps || 24))));
+        return;
+      case 'previous-cut':
+        handleTimelineSeek(neighbouringCut(current, at, -1));
+        return;
+      case 'next-cut':
+        handleTimelineSeek(Math.min(neighbouringCut(current, at, 1), last));
+        return;
+    }
+    // The rest change the edit, which a run in progress was started with.
+    if (isProcessing) return;
+    switch (action) {
+      case 'split':
+        applyTimelineEdit(splitAt(current, at));
+        return;
+      case 'lift':
+        if (tl.selectedId) applyTimelineEdit(liftDelete(current, tl.selectedId));
+        return;
+      case 'ripple-delete':
+        if (tl.selectedId) applyTimelineEdit(rippleDelete(current, tl.selectedId));
+        return;
+      case 'trim-in':
+      case 'trim-out': {
+        const trimmed = trimToFrame(current, at, action === 'trim-in' ? 'in' : 'out');
+        if (trimmed.timeline === current) return;
+        applyTimelineEdit(trimmed.timeline);
+        setPlayheadFrame(trimmed.playhead);
+        return;
+      }
+    }
+  };
 
   const activeFilterEditor = activeFilterEditorId
     ? filters.find(filter => filter.id === activeFilterEditorId) ?? null
     : null;
-  const cropSourceSize = parseFrameSize(videoInfo?.resolution);
+  const cropSourceSize = parseFrameSize(stageVideo?.resolution);
+  // A visual editor has keys of its own; the editing keys wait until it closes.
+  useTimelineShortcuts(timelineActive && !activeFilterEditorId, handleTimelineKey);
 
   const handleOpenFilterEditor = useCallback(async (filter: Filter) => {
-    if (!videoInfo) {
+    if (!stageVideo) {
       notify.warning('Select a video first', 'A source frame is needed to use the visual filter editor.');
       return;
     }
@@ -832,13 +1066,15 @@ function App() {
     setActiveFilterEditorId(filter.id);
 
     const frameNumber = playheadFrame ?? 0;
+    // On a timeline, the frame of whichever file is under the playhead.
+    const cut = timelineActive ? sourceFrameAt(getTimeline(), frameNumber) : null;
     try {
       // Always use an unprocessed source frame. A processed preview might have
       // already been cropped or resized, which would make pixel values wrong.
       const frameImage = await window.electronAPI.getVideoFrameAt(
-        videoInfo.path,
-        frameNumber,
-        videoInfo.fps || 24,
+        cut ? cut.source.path : stageVideo.path,
+        cut ? cut.frame : frameNumber,
+        (cut ? cut.source.fps : stageVideo.fps) || 24,
       );
       if (frameImage) {
         updatePreviewFrame(frameImage);
@@ -850,7 +1086,7 @@ function App() {
       console.warn('Failed to load frame for visual filter editor:', error);
       notify.error('Crop editor unavailable', 'Could not load a source frame for the editor.');
     }
-  }, [playheadFrame, updatePreviewFrame, videoInfo]);
+  }, [playheadFrame, updatePreviewFrame, stageVideo, timelineActive, getTimeline]);
 
   const handleFilterParametersChange = useCallback((filterId: string, parameters: FilterParameterValues) => {
     handleSetFilters(filters.map(filter => filter.id === filterId ? { ...filter, parameters } : filter));
@@ -952,8 +1188,8 @@ function App() {
   const lutSteps = useLutSteps({
     filters,
     beginStepPatch,
-    videoInfo,
-    segment,
+    videoInfo: stageVideo,
+    segment: stageSegment,
     playheadFrame,
     currentWorkflow,
     samplePair: chainPreview.samplePair,
@@ -1014,6 +1250,10 @@ function App() {
     return !hasEnabledFilter;
   })();
 
+  /** Start a run: of the timeline while one is being edited, of the loaded video otherwise. */
+  const handleStart = (model: string, backend: BackendId, steps: Filter[], streams: number, selection: SegmentSelection, benchmark: boolean) =>
+    handleUpscale(model, backend, steps, streams, selection, benchmark, timelinePlan);
+
   // Setup Screen
   if (isCheckingDeps || !isSetupComplete) {
     return (
@@ -1073,6 +1313,8 @@ function App() {
         showQueue={queueStore.showQueue}
         queueCount={queue.length}
         onToggleQueue={handleToggleQueue}
+        showTimeline={tl.show && !queueStore.showQueue}
+        onToggleTimeline={handleToggleTimeline}
         showPreview={showPreview}
         onTogglePreview={() => setShowPreview(!showPreview)}
         isReloading={isReloading}
@@ -1204,8 +1446,9 @@ function App() {
 
                   {showPreview && <Scrubber
                     grade={{ isOpen: Boolean(colorGrade.editor), onToggle: handleToggleGrade }}
-                    videoInfo={videoInfo}
-                    segment={segment}
+                    videoInfo={stageVideo}
+                    segment={stageSegment}
+                    programme={timelineActive}
                     isProcessing={isProcessing}
                     playhead={playheadFrame}
                     onSegmentChange={handleSegmentChange}
@@ -1353,6 +1596,29 @@ function App() {
         </div>
         </div>
 
+        {/* The edit, under everything it is made from */}
+        {tl.show && !queueStore.showQueue && (
+          <TimelinePanel
+            timeline={tl.timeline}
+            selectedId={tl.selectedId}
+            playhead={timelineActive ? playheadFrame ?? 0 : 0}
+            disabled={isProcessing}
+            privacyMode={privacyMode}
+            canUndo={tl.canUndo}
+            canRedo={tl.canRedo}
+            loaded={videoInfo ? { name: videoInfo.name, range: segment.enabled ? 'the selected segment' : 'all' } : null}
+            isAdding={isAddingClips}
+            onSelect={tl.select}
+            onChange={applyTimelineEdit}
+            onSeek={handleTimelineSeek}
+            onPeek={handleTimelinePeek}
+            onAddLoaded={handleAddLoadedVideo}
+            onAddFiles={handleAddClips}
+            onUndo={tl.undo}
+            onRedo={tl.redo}
+          />
+        )}
+
         {/* Engine build notice, then the one action bar */}
         <EngineBuildBanner engineBuild={engineBuild} />
         <ActionBar
@@ -1372,12 +1638,13 @@ function App() {
           chainPreviewOpen={chainPreview.isOpen}
           isOpeningChainPreview={isOpeningChainPreview}
           previewerStatus={previewerStatus}
-          videoInfo={videoInfo}
+          videoInfo={stageVideo}
+          startLabel={timelineActive ? 'Render timeline' : undefined}
           selectedModel={selectedModel}
           defaultBackend={defaultBackend}
           filters={filters}
           numStreams={numStreams}
-          segment={segment}
+          segment={stageSegment}
           benchmarkMode={benchmarkMode}
           showQueue={queueStore.showQueue}
           isQueueStarted={queueStore.isQueueStarted}
@@ -1386,7 +1653,7 @@ function App() {
           handleForceStop={handleForceStop}
           handleLaunchPreviewer={handleLaunchPreviewer}
           handleToggleChainPreview={handleToggleChainPreview}
-          handleUpscale={handleUpscale}
+          handleUpscale={handleStart}
           handleCancelUpscale={handleCancelUpscale}
           handleStartQueue={handleStartQueue}
           handleStopQueue={handleStopQueue}

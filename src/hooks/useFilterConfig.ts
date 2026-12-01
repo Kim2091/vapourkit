@@ -12,7 +12,9 @@ import { useUndoRedoShortcuts } from './useUndoRedoShortcuts';
 export function useFilterConfig(
   workflow: WorkflowDocument,
   isSetupComplete: boolean,
-  onLog: (message: string) => void
+  onLog: (message: string) => void,
+  /** False while Ctrl+Z belongs to something else: the timeline, after an edit there. */
+  shortcuts = true,
 ) {
   const { patch, getState, undo, redo } = workflow;
 
@@ -51,7 +53,7 @@ export function useFilterConfig(
   useUndoRedoShortcuts({
     onUndo: handleUndo,
     onRedo: handleRedo,
-    enabled: isSetupComplete,
+    enabled: isSetupComplete && shortcuts,
   });
 
   return {
