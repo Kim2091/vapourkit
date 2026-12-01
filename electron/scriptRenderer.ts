@@ -13,6 +13,7 @@ import type { InferenceProvider } from './providers/types';
 import { parseReferenceVideo } from './referenceVideo';
 import { timecodesPathFor } from './sourceTiming';
 import { pyPath, pyString } from './pythonLiteral';
+import { timelineEdlPathFor, timelineScriptCode, type TimelinePlan } from './timelinePlan';
 import {
   layoutChains,
   resolveReference,
@@ -131,6 +132,11 @@ export interface ScriptConfig {
   numStreams?: number;
   outputFormat?: string;
   segment?: SegmentSelection;
+  /**
+   * An edited timeline to run the chain on in place of inputVideo, which is
+   * then its first clip's source. The segment does not apply to one.
+   */
+  timeline?: TimelinePlan;
   validationMode?: boolean; // If true, only process first 5 seconds for validation
   sourceFps?: number; // Source video FPS for validation frame calculation
   generatePreviewOutputs?: boolean; // If true, add output nodes after each filter for vs-view
@@ -362,7 +368,8 @@ export class ScriptRenderer {
     // Where the main chain's segment starts, in its source's frames: what a
     // picture from another timeline is lined up against. Side chains are
     // never trimmed, so for them it is always 0.
-    const mainFirst = !config.validationMode && config.segment?.enabled ? config.segment.startFrame : 0;
+    const segment = config.timeline ? undefined : config.segment;
+    const mainFirst = !config.validationMode && segment?.enabled ? segment.startFrame : 0;
 
     const backendHelper = this.generateBackendHelper(defaultBackend);
     let filterCode = '';
@@ -370,10 +377,19 @@ export class ScriptRenderer {
     // An alignment is measured against one main video; against another (a
     // different file, a batch job) it says nothing, and the side chain is
     // paired by time like an unaligned one.
+    // Nor does it say anything about a timeline, whose frames are an edit's.
     const alignmentOf = (chain: Chain<Filter>) => {
-      const align = chain.head?.align;
+      const align = config.timeline ? undefined : chain.head?.align;
       return align && align.sections.length > 0 && samePath(align.alignedTo, config.inputVideo) ? align : undefined;
     };
+    // The timeline goes first: every line below, validation's trim included,
+    // then works on the edit as it would on one video. Only a run cuts audio,
+    // so only a run has the script write down what it cut.
+    if (config.timeline) {
+      const edl = config.validationMode || config.generatePreviewOutputs ? null : timelineEdlPathFor(scriptPath);
+      filterCode += timelineScriptCode(config.timeline, this.platform, edl);
+    }
+
     if (sideChains.some(alignmentOf)) {
       filterCode += '# The main source as loaded, before any trim: what an aligned side chain is put on\n';
       filterCode += 'vk_source = original_clip\n\n';
@@ -391,9 +407,9 @@ export class ScriptRenderer {
       filterCode += `original_clip = core.std.Trim(original_clip, first=0, last=min(${validationFrames - 1}, original_clip.num_frames - 1))\n\n`;
     }
     // Add segment trimming if enabled (and not in validation mode)
-    else if (config.segment?.enabled) {
-      const startFrame = config.segment.startFrame;
-      const endFrame = config.segment.endFrame;
+    else if (segment?.enabled) {
+      const startFrame = segment.startFrame;
+      const endFrame = segment.endFrame;
 
       filterCode += '# Segment Selection (Trim)\n';
       if (endFrame === -1) {

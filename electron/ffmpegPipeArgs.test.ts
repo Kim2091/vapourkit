@@ -207,3 +207,47 @@ describe('Core Track Studio per-stream muxing', () => {
     expect(args).toContain('-an');
   });
 });
+
+describe('a timeline run', () => {
+  const timelineAudio = {
+    inputArgs: ['-ss', '2.000000', '-t', '4.000000', '-vn', '-sn', '-dn', '-i', 'C:/a.mkv', '-t', '3.000000', '-vn', '-sn', '-dn', '-i', 'C:/b.mkv'],
+    filterComplex: '[1:a:0]anull[vka0];[2:a:0]anull[vka1];[vka0][vka1]concat=n=2:v=0:a=1[vkaudio]',
+    outputLabel: '[vkaudio]',
+    codecArgs: ['-c:a', 'aac', '-b:a', '192k'],
+  };
+
+  it('maps the picture from the pipe and the audio from the joined pieces', () => {
+    const args = build({ timelineAudio });
+    const output = args.indexOf('C:/out.mp4');
+    const main = args.slice(0, output);
+    // The pieces are the only inputs after the pipe: the source is not one.
+    expect(main.filter(arg => arg === '-i')).toHaveLength(3);
+    expect(main).not.toContain('C:/in.mp4');
+    expect(valueOf(main, '-filter_complex')).toBe(timelineAudio.filterComplex);
+    expect(main.join(' ')).toContain('-map 0:v:0 -map [vkaudio] -c:v libx265 -c:a aac -b:a 192k -sn -map_chapters -1');
+    expect(valueOf(main, '-fps_mode:v:0')).toBe('passthrough');
+  });
+
+  it('carries nothing over from one source: no copied audio, subtitles, chapters or metadata', () => {
+    const args = build({
+      timelineAudio,
+      ffmpegConfig: { videoArgs: ['-c:v', 'libx264', '-c:a', 'copy'], copyMetadata: true, audioTracks: [0, 1], subtitleTracks: [0] },
+    });
+    expect(args).not.toContain('-map_metadata');
+    expect(args).not.toContain('copy');
+    expect(args.join(' ')).not.toMatch(/-map \d+:[as]/);
+    expect(valueOf(args, '-map_chapters')).toBe('-1');
+  });
+
+  it('writes no audio track when the timeline has none', () => {
+    const args = build({ timelineAudio: null });
+    expect(args).toContain('-an');
+    expect(args).not.toContain('-filter_complex');
+    expect(args.slice(0, args.indexOf('C:/out.mp4')).filter(arg => arg === '-i')).toHaveLength(1);
+  });
+
+  it('still sends the preview frames', () => {
+    const args = build({ timelineAudio });
+    expect(args.slice(args.indexOf('C:/out.mp4')).join(' ')).toContain('-map 0:v:0 -vf fps=1,scale=-2:720 -f image2pipe');
+  });
+});

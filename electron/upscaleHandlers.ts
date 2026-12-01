@@ -30,6 +30,39 @@ import {
   resolveVideoCompareCommand,
 } from './videoCompare';
 import { buildScriptConfig, drainingUpscales, infoJob, upscaleJob, type ScriptEvaluator } from './videoJobs';
+import { parseTimelineEdl, timelineAudioEncoding, timelineAudioFor, timelineEdlPathFor, type TimelineAudio } from './timelinePlan';
+import type { VideoMetadata } from './videoMetadataExtractor';
+
+/**
+ * The audio of a timeline run, from what its script cut (the edl beside the
+ * script) and a probe of each source on it. `firstProbe` is the probe of
+ * `firstPath`, the timeline's first source, which the run has made already.
+ */
+async function planTimelineAudio(
+  scriptPath: string,
+  outputPath: string,
+  firstProbe: VideoMetadata | null,
+  firstPath: string,
+): Promise<TimelineAudio | null> {
+  const edlPath = timelineEdlPathFor(scriptPath);
+  const edl = parseTimelineEdl(await fs.readFile(edlPath, 'utf-8').catch(() => ''));
+  if (!edl) {
+    throw new Error('The timeline could not be read back from the script, so its audio cannot be cut. If the VapourSynth template was customised, restore the stock one.');
+  }
+  const probes = new Map<string, VideoMetadata | null>([[firstPath, firstProbe]]);
+  for (const cut of edl.items) {
+    if (cut.path !== null && !probes.has(cut.path)) probes.set(cut.path, (await probeVideo(cut.path)).streams);
+  }
+  const ffmpegConfig = await FFmpegSettingsManager.loadFFmpegConfig(configManager);
+  return timelineAudioFor(
+    edl,
+    path => {
+      const probe = probes.get(path);
+      return probe ? { hasAudio: probe.hasAudio, formatStart: probe.startTime } : undefined;
+    },
+    (ffmpegConfig.videoArgs ?? []).includes('-an') ? null : timelineAudioEncoding(outputPath, ffmpegConfig.simpleAudioDefaults),
+  );
+}
 
 export function registerUpscaleHandlers(
   mainWindow: BrowserWindow | null,
@@ -38,13 +71,13 @@ export function registerUpscaleHandlers(
   evaluateScript: ScriptEvaluator,
 ) {
   // Filters are the renderer's objects; the script renderer reads them.
-  handleContract('getOutputResolution', async ([videoPath, _modelPath, defaultBackend, _upscalingEnabled, stepObjects, _upscalePosition, numStreams, sourceFps]) => {
+  handleContract('getOutputResolution', async ([videoPath, _modelPath, defaultBackend, _upscalingEnabled, stepObjects, _upscalePosition, numStreams, sourceFps, timeline]) => {
     const filters = stepObjects as any[] | undefined;
     logger.info(`Getting output info for: ${videoPath} (validation mode - first 5 seconds)`);
     try {
       // Validation always evaluates only the first seconds, without a segment.
       const config = buildScriptConfig(
-        { videoPath, defaultBackend, filters, numStreams },
+        { videoPath, defaultBackend, filters, numStreams, timeline },
         { validationMode: true, sourceFps },
       );
       
@@ -102,7 +135,7 @@ export function registerUpscaleHandlers(
     return { success: true, cancelled: true };
   });
 
-  handleContract('startUpscale', async ([videoPath, modelPath, outputPath, defaultBackend, upscalingEnabled, stepObjects, _upscalePosition, numStreams, segment, benchmarkMode]) => {
+  handleContract('startUpscale', async ([videoPath, modelPath, outputPath, defaultBackend, upscalingEnabled, stepObjects, _upscalePosition, numStreams, segment, benchmarkMode, timeline]) => {
     const filters = stepObjects as any[] | undefined;
     return await withLogSeparator(async () => {
       const isUpscaling = upscalingEnabled !== false; // Default to true for backward compatibility
@@ -136,6 +169,10 @@ export function registerUpscaleHandlers(
 
       qlog('Starting processing');
       qlog(`Input: ${videoPath}`);
+      if (timeline) {
+        const clips = timeline.items.filter(item => item.path !== null);
+        qlog(`Timeline: ${clips.length} clip(s) from ${new Set(clips.map(item => item.path)).size} source(s), ${timeline.items.reduce((sum, item) => sum + item.length, 0)} frames at ${timeline.width}x${timeline.height}, ${timeline.fps} fps`);
+      }
       qlog(`Upscaling: ${isUpscaling ? 'enabled' : 'disabled'}`);
       if (isUpscaling && modelPath) {
         qlog(`Model: ${modelPath}`);
@@ -146,7 +183,7 @@ export function registerUpscaleHandlers(
       qlog(`Item log: ${itemLogger.getLogPath()}`);
       
       // Log segment selection
-      if (segment?.enabled) {
+      if (segment?.enabled && !timeline) {
         qlog(`Segment: frames ${segment.startFrame} to ${segment.endFrame === -1 ? 'end' : segment.endFrame}`);
       }
       
@@ -180,7 +217,7 @@ export function registerUpscaleHandlers(
         // Generate VapourSynth script
         qlog('Generating VapourSynth script');
         
-        const config = buildScriptConfig({ videoPath, defaultBackend, filters, numStreams, segment });
+        const config = buildScriptConfig({ videoPath, defaultBackend, filters, numStreams, segment, timeline });
 
         if (isUpscaling && modelPath) {
           qlog(`Model type: ${configManager.getModelType(modelPath)}`);
@@ -241,8 +278,18 @@ export function registerUpscaleHandlers(
           return { success: false, error: 'Canceled' };
         }
 
+        // A timeline's sound is cut by what the script says it cut, which it
+        // wrote down when the graph was evaluated just now.
+        let timelineAudio: TimelineAudio | null | undefined;
+        if (timeline && !outputInfo.error && !benchmarkMode) {
+          timelineAudio = await planTimelineAudio(scriptPath, outputPath, sourceProbe.streams, videoPath);
+          qlog(timelineAudio
+            ? `Timeline audio: ${timelineAudio.inputArgs.filter(arg => arg === '-i').length} piece(s) cut and joined`
+            : 'Timeline audio: none (no clip has sound, or audio is set to none)');
+        }
+
         qlog('Starting execution');
-        await executor.execute(scriptPath, outputPath, videoPath, { source: sourceProbe.streams, sourceTracks: sourceProbe.display.tracks, output: outputInfo }, segment?.enabled ? segment : undefined, fps, benchmarkMode);
+        await executor.execute(scriptPath, outputPath, videoPath, { source: sourceProbe.streams, sourceTracks: sourceProbe.display.tracks, output: outputInfo, timelineAudio }, segment?.enabled && !timeline ? segment : undefined, fps, benchmarkMode);
 
         qlog('Processing completed successfully');
         return { success: true, outputPath };

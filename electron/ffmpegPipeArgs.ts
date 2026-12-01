@@ -12,6 +12,7 @@ import {
   type TrackAudioCodec,
 } from './mediaTracks';
 import { frameRateFixFor, videoTimescaleFor, type AudioTrim } from './sourceTiming';
+import type { TimelineAudio } from './timelinePlan';
 
 /**
  * The vspipe arguments for the main encode: the script's first output as
@@ -39,6 +40,12 @@ export interface PipeArgsInput {
   ffmpegConfig: FFmpegConfig;
   /** How the source's audio and subtitles are cut to line up with the output video. */
   audioTrim: AudioTrim;
+  /**
+   * Set for a timeline run (timelinePlan.ts): its audio, or null for none.
+   * The picture is an edit of several files, so nothing of one source's -
+   * tracks, subtitles, chapters, metadata - is carried into the output.
+   */
+  timelineAudio?: TimelineAudio | null;
   benchmarkMode?: boolean;
   previewEnabled?: boolean;
   previewHeight?: number;
@@ -101,11 +108,25 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
     return ffmpegArgs;
   }
 
-  // Input 1 is always the untime-shifted source so -map_metadata 1 and non-delayed source streams work identically.
-  pushTrimArgs(ffmpegArgs, audioTrim);
-  ffmpegArgs.push('-i', inputPath);
+  const timelineAudio = input.timelineAudio;
+  const timeline = timelineAudio !== undefined;
 
-  if (!hasCustomTrackConfig(ffmpegConfig)) {
+  // Input 1 is always the untime-shifted source so -map_metadata 1 and non-delayed source streams work identically.
+  // A timeline has no one source: its inputs are the pieces of its audio.
+  if (!timeline) {
+    pushTrimArgs(ffmpegArgs, audioTrim);
+    ffmpegArgs.push('-i', inputPath);
+  }
+
+  if (timeline) {
+    if (timelineAudio) ffmpegArgs.push(...timelineAudio.inputArgs, '-filter_complex', timelineAudio.filterComplex);
+    ffmpegArgs.push('-map', '0:v:0');
+    if (timelineAudio) ffmpegArgs.push('-map', timelineAudio.outputLabel);
+    // The audio is made here, so arguments that choose it for the one-video
+    // case (a copy, most of all) are left out.
+    ffmpegArgs.push(...stripGlobalAudioArgs(ffmpegConfig.videoArgs ?? []));
+    ffmpegArgs.push(...(timelineAudio ? timelineAudio.codecArgs : ['-an']), '-sn', '-map_chapters', '-1');
+  } else if (!hasCustomTrackConfig(ffmpegConfig)) {
     // Main output: video from the pipe, audio and subtitles from the source
     ffmpegArgs.push('-map', '0:v:0');
     if (metadata.hasAudio) {
@@ -300,7 +321,7 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
   if (ffmpegConfig.preserveAspectRatio && metadata.dar) {
     ffmpegArgs.push('-aspect', metadata.dar);
   }
-  if (ffmpegConfig.copyMetadata) {
+  if (ffmpegConfig.copyMetadata && !timeline) {
     ffmpegArgs.push('-map_metadata', '1');
   }
   // MP4 and MOV get their index at the front, so playback can start before

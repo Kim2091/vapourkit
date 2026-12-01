@@ -205,10 +205,14 @@ def vk_open_video(path, settings):
     settings are read from it, with its defaults when a customised template
     does not define one.
     """
-    core = vs.core
     if not os.path.isfile(path):
         raise ValueError("The side chain video " + path + " is not there any more. Choose it again on its Load Video step.")
-    v = core.bs.VideoSource(source=path, cachemode=3)
+    return _prepared(vs.core.bs.VideoSource(source=path, cachemode=3), settings)
+
+
+def _prepared(v, settings):
+    """A source as loaded, given the template's colour tagging and working format."""
+    core = vs.core
     matrix = settings.get("default_matrix", "709")
     primaries = settings.get("default_primaries", "709")
     transfer = settings.get("default_transfer", "709")
@@ -343,6 +347,147 @@ def vk_timed_output(clip, source_fps, timecodes):
     clip = core.std.ModifyFrame(clip, clip, _fill)
     variable = core.std.Splice([clip, core.std.BlankClip(clip, length=1, fpsnum=0, fpsden=1)], mismatch=True)
     return variable[:clip.num_frames]
+
+
+# The frame rates a timeline is given when no clip on it has the rate asked
+# for: the app knows a source's rate only to two decimals.
+_VK_COMMON_RATES = [(24000, 1001), (24, 1), (25, 1), (30000, 1001), (30, 1), (48, 1), (50, 1), (60000, 1001), (60, 1), (120, 1)]
+
+
+def _timeline_rate(fps, clips):
+    """The exact rate for a timeline the app describes as `fps` frames a second."""
+    for c in clips:
+        if c.fps_num and abs(float(c.fps) - fps) < 0.02:
+            return c.fps_num, c.fps_den
+    for num, den in _VK_COMMON_RATES:
+        if abs(num / den - fps) < 0.02:
+            return num, den
+    rate = Fraction(fps).limit_denominator(1000)
+    return rate.numerator, rate.denominator
+
+
+def _black(fmt):
+    """Black in `fmt`, as BlankClip and AddBorders take a colour."""
+    if fmt.color_family == vs.YUV and fmt.sample_type == vs.INTEGER:
+        return [16 << (fmt.bits_per_sample - 8), 128 << (fmt.bits_per_sample - 8), 128 << (fmt.bits_per_sample - 8)]
+    return [0.0] * fmt.num_planes if fmt.sample_type == vs.FLOAT else [0] * fmt.num_planes
+
+
+def _timeline_fit(c, like, width, height):
+    """`c` in the timeline's frame and format: scaled to fit, centred, the rest black."""
+    core = vs.core
+    if c.format.id != like.format.id:
+        c = core.resize.Bicubic(c, format=like.format.id)
+    if c.width == width and c.height == height:
+        return c
+    step_w, step_h = 1 << like.format.subsampling_w, 1 << like.format.subsampling_h
+    scale = min(width / c.width, height / c.height)
+    w = max(step_w, min(width, int(round(c.width * scale / step_w)) * step_w))
+    h = max(step_h, min(height, int(round(c.height * scale / step_h)) * step_h))
+    c = core.resize.Bicubic(c, w, h)
+    if w != width or h != height:
+        left = ((width - w) // 2) // step_w * step_w
+        top = ((height - h) // 2) // step_h * step_h
+        c = core.std.AddBorders(c, left, width - w - left, top, height - h - top, color=_black(like.format))
+    return c
+
+
+def vk_timeline(clip, settings, items, width, height, fps, edl=None):
+    """
+    The edited timeline as one clip, which the chain then runs on.
+
+    `items` are its stretches in order: (path, first, end, length) is frames
+    first to end - 1 of a source, shown for `length` timeline frames, and
+    (None, 0, 0, length) is a gap, shown black. `clip` is the source the
+    template opened and `settings` the script's globals(); every other source
+    is opened and prepared the same way. Each stretch is fitted to the
+    timeline's `width` by `height` and given its rate, so sources of different
+    sizes and rates cut together. A stretch whose length is not its frame
+    count (another rate) shows the source frame nearest in time, and a source
+    with a variable frame rate is read by its timestamps.
+
+    When `edl` is a path, what the timeline cut is written there as JSON for
+    the app to cut the audio by: the rate, and for each stretch its source,
+    where it starts in that source in seconds, and how long it runs.
+    """
+    import bisect
+    import json
+
+    core = vs.core
+    main_path = settings.get("source_path")
+    opened = {}
+
+    def _same_file(a, b):
+        return os.path.normcase(os.path.abspath(a)) == os.path.normcase(os.path.abspath(b))
+
+    def _source(path):
+        if path in opened:
+            return opened[path]
+        if main_path is not None and _same_file(path, main_path):
+            entry = (clip, _read_timecodes(settings.get("source_timecodes") or ""))
+        else:
+            if not os.path.isfile(path):
+                raise ValueError("The timeline uses " + path + ", which is not there any more. Remove its clips or put the file back.")
+            if edl:
+                timecodes = edl + "." + str(len(opened)) + ".timecodes.txt"
+                v = core.bs.VideoSource(source=path, cachemode=3, timecodes=timecodes)
+                times = _read_timecodes(timecodes)
+                try:
+                    os.remove(timecodes)
+                except OSError:
+                    pass
+            else:
+                v, times = core.bs.VideoSource(source=path, cachemode=3), []
+            entry = (_prepared(v, settings), times)
+        opened[path] = entry
+        return entry
+
+    paths = [item[0] for item in items if item[0] is not None]
+    if not paths:
+        raise ValueError("The timeline has no clips on it.")
+    like = _source(paths[0])[0]
+    num, den = _timeline_rate(fps, [_source(path)[0] for path in dict.fromkeys(paths)])
+    black = core.std.SetFrameProps(
+        core.std.BlankClip(like, width=width, height=height, length=1, color=_black(like.format), keep=True),
+        _Matrix=vs.MATRIX_BT709, _Transfer=vs.TRANSFER_BT709, _Primaries=vs.PRIMARIES_BT709, _ColorRange=vs.RANGE_LIMITED)
+
+    pieces, cuts = [], []
+    for path, first, end, length in items:
+        length = max(1, int(length))
+        if path is None:
+            pieces.append(core.std.AssumeFPS(core.std.Loop(black, length), fpsnum=num, fpsden=den))
+            cuts.append({"path": None, "duration": length * den / num})
+            continue
+        src, times = _source(path)
+        first = min(max(int(first), 0), src.num_frames - 1)
+        end = min(max(int(end), first + 1), src.num_frames)
+        varies = len(times) >= src.num_frames and _frame_rate_varies(times)
+        if length == end - first and not varies:
+            piece = core.std.Trim(src, first, end - 1)
+        else:
+            if varies:
+                def _at(n, first=first, end=end, times=times):
+                    at = bisect.bisect_right(times, times[first] + n * 1000.0 * den / num + 0.5) - 1
+                    return min(max(at, first), end - 1)
+            else:
+                def _at(n, first=first, end=end, length=length):
+                    return min(first + (n * (end - first)) // length, end - 1)
+            base = core.std.BlankClip(src, length=length)
+            piece = core.std.FrameEval(base, lambda n, src=src, _at=_at: src[_at(n)])
+        pieces.append(core.std.AssumeFPS(_timeline_fit(piece, like, width, height), fpsnum=num, fpsden=den))
+        if len(times) > first:
+            start = times[first] / 1000.0
+        else:
+            start = first * src.fps_den / src.fps_num if src.fps_num else 0.0
+        cuts.append({"path": path, "start": start, "duration": length * den / num})
+
+    out = pieces[0] if len(pieces) == 1 else core.std.Splice(pieces)
+    if edl:
+        staged = edl + ".tmp"
+        with open(staged, "w", encoding="utf-8") as f:
+            json.dump({"fps": [num, den], "frames": out.num_frames, "items": cuts}, f)
+        os.replace(staged, edl)
+    return out
 
 
 _VK_AVS_LOADED = set()

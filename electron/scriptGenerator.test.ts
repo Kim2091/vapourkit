@@ -894,5 +894,70 @@ describe('a step handing the preview its grade input', () => {
     const script = await generate([graded(0)], false);
     expect(script).not.toContain('Grade input');
     expect(script).not.toContain('@vk-grade-input');
+
+describe('a timeline', () => {
+  const timeline = {
+    width: 1920,
+    height: 1080,
+    fps: 23.98,
+    items: [
+      { path: 'C:\\videos\\input.mkv', in: 24, out: 124, length: 100 },
+      { path: null, in: 0, out: 0, length: 12 },
+      { path: 'C:\\videos\\other.mp4', in: 0, out: 60, length: 48 },
+    ],
+  };
+  const render = async (config: Partial<Parameters<VapourSynthScriptGenerator['generateScript']>[0]> = {}) => {
+    const generator = new VapourSynthScriptGenerator('win32');
+    const scriptPath = await generator.generateScript({ inputVideo: 'C:\\videos\\input.mkv', filters: [], timeline, ...config });
+    const script = await fs.readFile(scriptPath, 'utf8');
+    await fs.remove(scriptPath);
+    return { script, scriptPath };
+  };
+
+  it('is assembled before the steps, after the runtime is configured', async () => {
+    const { script, scriptPath } = await render({ filters: [customFilter(0, 'CAS Sharpen')] });
+    expect(script).toContain('clip = vk_timeline(clip, globals(), [\n    ("C:/videos/input.mkv", 24, 124, 100),\n    (None, 0, 0, 12),\n    ("C:/videos/other.mp4", 0, 60, 48),\n], 1920, 1080, 23.98, edl=');
+    expect(script).toContain(`edl=${JSON.stringify(scriptPath.replace(/\\/g, '/').replace(/\.vpy$/, '.timeline.json'))})`);
+    expect(script.indexOf('vk_runtime.configure(')).toBeLessThan(script.indexOf('clip = vk_timeline('));
+    expect(script.indexOf('clip = vk_timeline(')).toBeLessThan(script.indexOf('# Custom Filter: CAS Sharpen'));
+    // The output keeps the timeline's constant rate, not the first file's timing.
+    expect(script.indexOf('source_timecodes = ""')).toBeLessThan(script.indexOf('vk_timed_output(clip'));
+  });
+
+  it('is what a segment would have trimmed, so the segment is left out', async () => {
+    const { script } = await render({ segment: { enabled: true, startFrame: 10, endFrame: 50 } });
+    expect(script).not.toContain('# Segment Selection (Trim)');
+    expect(script).not.toContain('core.std.Trim(clip, first=10');
+  });
+
+  it('is validated and previewed as one video would be, with no audio cut written', async () => {
+    const validation = (await render({ validationMode: true, sourceFps: 24 })).script;
+    expect(validation.indexOf('clip = vk_timeline(')).toBeLessThan(validation.indexOf('# Validation Mode'));
+    expect(validation).not.toContain('edl=');
+
+    const preview = (await render({ generatePreviewOutputs: true })).script;
+    expect(preview.indexOf('clip = vk_timeline(')).toBeLessThan(preview.indexOf('_vk_set_output(original_clip, 0, "Source")'));
+    expect(preview).not.toContain('edl=');
+  });
+
+  it('leaves a script without one exactly as it was', async () => {
+    const script = await generate([customFilter(0, 'CAS Sharpen')], false);
+    expect(script).not.toContain('vk_timeline');
+    expect(script).not.toContain('source_timecodes = ""');
+  });
+
+  it('is a helper the runtime defines, with the signature the script calls', async () => {
+    const runtime = await fs.readFile(RUNTIME_SRC, 'utf-8');
+    expect(runtime).toContain('def vk_timeline(clip, settings, items, width, height, fps, edl=None):');
+  });
+
+  it('removes what the script cut along with the script', async () => {
+    const generator = new VapourSynthScriptGenerator('win32');
+    const scriptPath = await generator.generateScript({ inputVideo: 'C:/input.mkv', filters: [], timeline });
+    const edl = scriptPath.replace(/\.vpy$/, '.timeline.json');
+    await fs.writeFile(edl, '{}');
+    await generator.cleanupScript(scriptPath);
+    expect(await fs.pathExists(edl)).toBe(false);
+    expect(await fs.pathExists(scriptPath)).toBe(false);
   });
 });

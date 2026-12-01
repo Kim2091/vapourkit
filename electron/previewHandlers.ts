@@ -103,7 +103,7 @@ export function registerPreviewHandlers(
 ) {
   handleContract('setPreviewEnabled', async ([enabled]) => { setPreviewEnabled(enabled); return { success: true }; });
 
-  handleContract('launchVsePreviewer', async ([videoPath, _modelPath, defaultBackend, _upscalingEnabled, stepObjects, numStreams, segment]) => {
+  handleContract('launchVsePreviewer', async ([videoPath, _modelPath, defaultBackend, _upscalingEnabled, stepObjects, numStreams, segment, timeline]) => {
     // Filters are the renderer's objects; the script renderer reads them.
     const filters = stepObjects as any[] | undefined;
     logger.info(`Launching vs-view for video: ${videoPath}`);
@@ -111,7 +111,7 @@ export function registerPreviewHandlers(
       // Generate VapourSynth script with the current workflow, with an output
       // after each step for filter comparison
       const scriptPath = await scriptGenerator.generateScript(buildScriptConfig(
-        { videoPath, defaultBackend, filters, numStreams, segment },
+        { videoPath, defaultBackend, filters, numStreams, segment, timeline },
         { generatePreviewOutputs: true },
       ));
       logger.info(`Generated preview script: ${scriptPath}`);
@@ -152,7 +152,7 @@ export function registerPreviewHandlers(
   // as long as the preview panel is open; a change to the chain closes it and
   // opens a new one, because the output indices move when filters do.
 
-  handleContract('previewOpen', async ([videoPath, _modelPath, defaultBackend, _upscalingEnabled, stepObjects, numStreams, segment], event) => {
+  handleContract('previewOpen', async ([videoPath, _modelPath, defaultBackend, _upscalingEnabled, stepObjects, numStreams, segment, timeline], event) => {
     const filters = stepObjects as any[] | undefined;
     const token = ++previewOpenToken;
     const superseded = () => token !== previewOpenToken;
@@ -160,7 +160,7 @@ export function registerPreviewHandlers(
 
     try {
       const scriptPath = await scriptGenerator.generateScript(buildScriptConfig(
-        { videoPath, defaultBackend, filters, numStreams, segment },
+        { videoPath, defaultBackend, filters, numStreams, segment, timeline },
         { generatePreviewOutputs: true },
       ));
       if (superseded()) {

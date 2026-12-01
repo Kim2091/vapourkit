@@ -351,3 +351,30 @@ export interface VsMlrtProgress {
   progress: number;
   message: string;
 }
+
+// ---- The timeline: an edit of one or more sources, rendered as one video ----
+
+/**
+ * One stretch of a timeline: frames `in` to `out` - 1 of a source, shown for
+ * `length` timeline frames, or a gap (`path` null, shown black and silent)
+ * of `length` frames. `length` differs from the frame count only when the
+ * source's frame rate is not the timeline's.
+ */
+export interface TimelinePlanItem {
+  path: string | null;
+  in: number;
+  out: number;
+  length: number;
+}
+
+/**
+ * What the renderer asks main to assemble (timelinePlan.ts): the frame every
+ * clip is fitted to, the rate, and the stretches in order. The rate is the
+ * renderer's two-decimal one; the script resolves the exact one.
+ */
+export interface TimelinePlan {
+  width: number;
+  height: number;
+  fps: number;
+  items: TimelinePlanItem[];
+}

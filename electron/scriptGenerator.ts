@@ -16,6 +16,7 @@ import { fixAsarPath } from './utils';
 import { configManager } from './configManager';
 import { logger } from './logger';
 import { timecodesPathFor } from './sourceTiming';
+import { timelineEdlPathFor } from './timelinePlan';
 import { RUNTIME_FILES, ScriptRenderer, type ScriptConfig } from './scriptRenderer';
 import { HOST } from './platform/host';
 
@@ -108,6 +109,7 @@ export class VapourSynthScriptGenerator {
     try {
       await fs.remove(scriptPath);
       await fs.remove(timecodesPathFor(scriptPath));
+      await fs.remove(timelineEdlPathFor(scriptPath));
     } catch (error) {
       logger.error('Error cleaning up script:', error);
     }
