@@ -12,90 +12,110 @@ const API4_EXPORT = 'VapourSynthPluginInit2';
 const API3_EXPORTS = new Set(['VapourSynthPluginInit', '_VapourSynthPluginInit@12']);
 const MAX_EXPORTS_TO_SCAN = 8192;
 
+/** Reads up to `length` bytes at `offset`; fewer at the end of the file. */
+export type RangeReader = (offset: number, length: number) => Promise<Buffer>;
+
+/** A RangeReader over a buffer already in memory. */
+export const bufferReader = (buffer: Buffer): RangeReader =>
+  async (offset, length) => buffer.subarray(offset, offset + length);
+
+const PE_HEADER_LIMIT = 64 * 1024;
+const PE_EXPORT_LIMIT = 4 * 1024 * 1024;
+
 /**
- * Inspects a Windows PE (.dll) buffer's export directory without spawning Python
+ * Inspects a Windows PE (.dll)'s export directory without spawning Python
  * to determine whether it exports VapourSynth API 4, API 3, or neither.
+ * Reads only the headers and the export directory, so a multi-gigabyte
+ * runtime DLL beside a plugin costs a few small reads, not the whole file.
  */
-export function inspectPeVapourSynthApi(buffer: Buffer): PeVapourSynthApi {
-  if (buffer.length < 0x40 || buffer.readUInt16LE(0) !== 0x5a4d) {
+export async function inspectPeVapourSynthApi(read: RangeReader): Promise<PeVapourSynthApi> {
+  const dos = await read(0, 0x40);
+  if (dos.length < 0x40 || dos.readUInt16LE(0) !== 0x5a4d) {
     return 'other';
   }
-  const peOffset = buffer.readUInt32LE(0x3c);
-  if (peOffset + 24 > buffer.length || buffer.readUInt32LE(peOffset) !== 0x00004550) {
+  const peOffset = dos.readUInt32LE(0x3c);
+  if (peOffset > PE_HEADER_LIMIT) return 'other';
+  const coff = await read(peOffset, 24);
+  if (coff.length < 24 || coff.readUInt32LE(0) !== 0x00004550) {
     return 'other';
   }
+  const numSections = coff.readUInt16LE(6);
+  const optHeaderSize = coff.readUInt16LE(20);
+  if (optHeaderSize < 2) return 'other';
 
-  const numSections = buffer.readUInt16LE(peOffset + 6);
-  const optHeaderSize = buffer.readUInt16LE(peOffset + 20);
   const optOffset = peOffset + 24;
-  if (optOffset + optHeaderSize > buffer.length || optHeaderSize < 2) {
-    return 'other';
-  }
+  const headerLength = optHeaderSize + numSections * 40;
+  if (headerLength > PE_HEADER_LIMIT) return 'other';
+  const header = await read(optOffset, headerLength);
+  if (header.length < optHeaderSize) return 'other';
 
-  const magic = buffer.readUInt16LE(optOffset);
+  const magic = header.readUInt16LE(0);
   let dataDirOffset: number;
   if (magic === 0x20b) {
-    dataDirOffset = optOffset + 112; // PE32+
+    dataDirOffset = 112; // PE32+
   } else if (magic === 0x10b) {
-    dataDirOffset = optOffset + 96; // PE32
+    dataDirOffset = 96; // PE32
   } else {
     return 'other';
   }
-
-  if (dataDirOffset + 8 > optOffset + optHeaderSize || dataDirOffset + 8 > buffer.length) {
+  if (dataDirOffset + 8 > optHeaderSize) {
     return 'other';
   }
 
-  const exportRva = buffer.readUInt32LE(dataDirOffset);
-  const exportSize = buffer.readUInt32LE(dataDirOffset + 4);
+  const exportRva = header.readUInt32LE(dataDirOffset);
+  const exportSize = header.readUInt32LE(dataDirOffset + 4);
   if (exportRva === 0 || exportSize === 0) {
     return 'other';
   }
 
-  const sectionTableOffset = optOffset + optHeaderSize;
   const sections: Array<{ vaddr: number; vsize: number; rptr: number }> = [];
   for (let i = 0; i < numSections; i++) {
-    const off = sectionTableOffset + i * 40;
-    if (off + 40 > buffer.length) break;
-    const vsize = buffer.readUInt32LE(off + 8);
-    const vaddr = buffer.readUInt32LE(off + 12);
-    const rsize = buffer.readUInt32LE(off + 16);
-    const rptr = buffer.readUInt32LE(off + 20);
+    const off = optHeaderSize + i * 40;
+    if (off + 40 > header.length) break;
+    const vsize = header.readUInt32LE(off + 8);
+    const vaddr = header.readUInt32LE(off + 12);
+    const rsize = header.readUInt32LE(off + 16);
+    const rptr = header.readUInt32LE(off + 20);
     sections.push({ vaddr, vsize: Math.max(vsize, rsize), rptr });
   }
-
   const rvaToOffset = (rva: number): number | null => {
     for (const s of sections) {
-      if (rva >= s.vaddr && rva < s.vaddr + s.vsize) {
-        const fileOff = s.rptr + (rva - s.vaddr);
-        return fileOff < buffer.length ? fileOff : null;
-      }
+      if (rva >= s.vaddr && rva < s.vaddr + s.vsize) return s.rptr + (rva - s.vaddr);
     }
     return null;
   };
 
   const exportOff = rvaToOffset(exportRva);
-  if (exportOff === null || exportOff + 36 > buffer.length) {
-    return 'other';
-  }
+  if (exportOff === null) return 'other';
+  // The export directory, its tables and its name strings normally all lie
+  // within [exportRva, exportRva + exportSize); read that span once.
+  const span = await read(exportOff, Math.min(Math.max(exportSize, 40), PE_EXPORT_LIMIT));
+  if (span.length < 40) return 'other';
+  const at = async (rva: number, length: number): Promise<Buffer | null> => {
+    const inside = rva - exportRva;
+    if (inside >= 0 && inside + length <= span.length) return span.subarray(inside, inside + length);
+    const off = rvaToOffset(rva);
+    return off === null ? null : read(off, length);
+  };
 
-  const numNames = Math.min(buffer.readUInt32LE(exportOff + 24), MAX_EXPORTS_TO_SCAN);
-  const namesRva = buffer.readUInt32LE(exportOff + 32);
-  const namesOff = rvaToOffset(namesRva);
-  if (namesOff === null) {
-    return 'other';
-  }
+  const numNames = Math.min(span.readUInt32LE(24), MAX_EXPORTS_TO_SCAN);
+  const names = await at(span.readUInt32LE(32), numNames * 4);
+  if (!names) return 'other';
 
   let hasApi3 = false;
-  for (let i = 0; i < numNames; i++) {
-    const entryOff = namesOff + i * 4;
-    if (entryOff + 4 > buffer.length) break;
-    const nameRva = buffer.readUInt32LE(entryOff);
-    const nameOff = rvaToOffset(nameRva);
-    if (nameOff === null) continue;
-    const endOff = buffer.indexOf(0, nameOff);
+  for (let i = 0; i + 4 <= names.length && i < numNames * 4; i += 4) {
+    const nameRva = names.readUInt32LE(i);
+    const inside = nameRva - exportRva;
+    let raw: Buffer | null;
+    if (inside >= 0 && inside < span.length) {
+      raw = span.subarray(inside, Math.min(span.length, inside + 64));
+    } else {
+      raw = await at(nameRva, 64);
+    }
+    if (!raw) continue;
+    const endOff = raw.indexOf(0);
     if (endOff === -1) continue;
-    const name = buffer.toString('ascii', nameOff, endOff);
+    const name = raw.toString('ascii', 0, endOff);
     if (name === API4_EXPORT) {
       return 'api4';
     }
@@ -108,11 +128,19 @@ export function inspectPeVapourSynthApi(buffer: Buffer): PeVapourSynthApi {
 }
 
 export async function inspectPeVapourSynthApiFile(filePath: string): Promise<PeVapourSynthApi> {
+  let handle: Awaited<ReturnType<typeof fs.promises.open>> | undefined;
   try {
-    const buf = await fs.readFile(filePath);
-    return inspectPeVapourSynthApi(buf);
+    handle = await fs.promises.open(filePath, 'r');
+    const file = handle;
+    return await inspectPeVapourSynthApi(async (offset, length) => {
+      const buffer = Buffer.alloc(length);
+      const { bytesRead } = await file.read(buffer, 0, length, offset);
+      return buffer.subarray(0, bytesRead);
+    });
   } catch {
     return 'other';
+  } finally {
+    await handle?.close().catch(() => {});
   }
 }
 
@@ -134,24 +162,27 @@ interface BridgeLayout {
   /** Name comparison: NTFS is case-insensitive, Linux file systems are not. */
   key: (name: string) => string;
   /**
-   * Windows only bridges plugins in the plugins root, where the bundled
-   * archives put them. Linux wheels put theirs in subfolders (bm3dcuda/,
-   * bilateralgpu/), so those are scanned too.
+   * What happens to an API 3 plugin in a subfolder, where the wheels put
+   * theirs (bm3dcuda/, bilateralgpu/, ort/). Linux moves it into targets/
+   * like a root plugin. Windows bridges it where it is, through a
+   * .api3target sidecar: the shim loads it with LOAD_WITH_ALTERED_SEARCH_PATH,
+   * so it still finds the DLLs beside it (ort/vsort.dll needs
+   * onnxruntime.dll), which a move to targets/ would leave behind.
    */
-  scanSubfolders: boolean;
+  subfolders: 'move' | 'in-place';
 }
 
 function bridgeLayout(platform: NodeJS.Platform): BridgeLayout | null {
   if (platform === 'win32') {
     return {
       ext: '.dll', bridgeName: BRIDGE_DLL_NAME, shimName: SHIM_DLL_NAME,
-      inspect: inspectPeVapourSynthApiFile, key: name => name.toLowerCase(), scanSubfolders: false,
+      inspect: inspectPeVapourSynthApiFile, key: name => name.toLowerCase(), subfolders: 'in-place',
     };
   }
   if (platform === 'linux') {
     return {
       ext: '.so', bridgeName: BRIDGE_SO_NAME, shimName: SHIM_SO_NAME,
-      inspect: inspectElfVapourSynthApiFile, key: name => name, scanSubfolders: true,
+      inspect: inspectElfVapourSynthApiFile, key: name => name, subfolders: 'move',
     };
   }
   return null;
@@ -183,8 +214,8 @@ export async function dropFromManifest(dir: string, pluginsDir: string, stem: st
 
 /**
  * The plugin files VapourSynth's autoloader would load: every library in the
- * plugins root, and on Linux in each subfolder too - only the ones its
- * manifest.vs lists, when it has one. bm3dcpu/ carries libbm3dcpu.so and
+ * plugins root and in each subfolder - only the ones its manifest.vs lists,
+ * when it has one. bm3dcpu/ carries libbm3dcpu.so and
  * libbm3dcpu.zn4.so and lists only the first; wrapping both would register
  * the namespace twice.
  */
@@ -195,7 +226,7 @@ async function listLoadablePlugins(pluginsDir: string, layout: BridgeLayout): Pr
     const full = path.join(pluginsDir, entry.name);
     if (entry.isFile() && isLibrary(entry.name)) {
       found.push(full);
-    } else if (layout.scanSubfolders && entry.isDirectory() && entry.name !== API3_COMPAT_DIRNAME) {
+    } else if (entry.isDirectory() && entry.name !== API3_COMPAT_DIRNAME) {
       const listed = await readManifestStems(full);
       const names = listed
         ? listed.map(stem => `${stem}${layout.ext}`)
@@ -245,9 +276,9 @@ async function writeManifest(compatDir: string, shimStems: string[]): Promise<vo
 /**
  * Keeps VapourSynth R80+ compatible with legacy API 3 plugins by moving API 3
  * plugins into `api3_compat/targets/` and placing a tiny API 4 shim
- * (`vs_api3_shim.dll` / `.so`) + `manifest.vs` in `api3_compat/`. Windows
- * bridges plugins in the plugins root; Linux also those in subfolders, which
- * is where its wheels put them.
+ * (`vs_api3_shim.dll` / `.so`) + `manifest.vs` in `api3_compat/`. Plugins in
+ * subfolders, where the wheels put them, are moved too on Linux and bridged
+ * in place through a sidecar on Windows (BridgeLayout.subfolders).
  *
  * Also reconciles external `.api3target` references (such as Windows MIGraphX)
  * and deletes stale bridged copies whenever a native API 4 replacement arrives.
@@ -273,6 +304,7 @@ export async function syncApi3Bridge(
   const targetsDir = path.join(compatDir, API3_TARGETS_DIRNAME);
   const crashing = new Set((options.crashingFiles ?? []).map(layout.key));
   const api4Names = new Set<string>();
+  const api4Paths: string[] = [];
   const pendingMoves: string[] = [];
   const removedStale: string[] = [];
 
@@ -283,6 +315,7 @@ export async function syncApi3Bridge(
     const kind = await layout.inspect(fullPath);
     if (kind === 'api4') {
       api4Names.add(layout.key(name));
+      api4Paths.push(fullPath);
     } else if (kind === 'api3') {
       pendingMoves.push(fullPath);
     }
@@ -293,9 +326,32 @@ export async function syncApi3Bridge(
     return { wrapped: [], removedStale: [] };
   }
 
-  if (pendingMoves.length > 0) {
+  const inPlace = layout.subfolders === 'in-place'
+    ? pendingMoves.filter(src => path.dirname(src) !== pluginsDir)
+    : [];
+  for (const src of inPlace) {
+    const fileName = path.basename(src);
+    const stem = fileName.slice(0, -layout.ext.length);
+    await fs.ensureDir(compatDir);
+    const rel = path.relative(compatDir, src).split(path.sep).join('/');
+    await fs.writeFile(path.join(compatDir, `${stem}${API3_TARGET_EXT}`), `${rel}\n`, 'utf8');
+    const dir = path.dirname(src);
+    if (await readManifestStems(dir) === null) {
+      // Without a manifest the core tries every DLL here, the API 3 one too
+      // ("uses API 3, which is no longer supported" on every run). List the
+      // folder's API 4 plugins instead, as migx/ does with none.
+      const keep = api4Paths.filter(file => path.dirname(file) === dir)
+        .map(file => path.basename(file).slice(0, -layout.ext.length));
+      await fs.writeFile(path.join(dir, 'manifest.vs'), ['[VapourSynth Manifest V1]', ...keep, ''].join('\n'), 'utf8');
+    } else {
+      await dropFromManifest(dir, pluginsDir, stem);
+    }
+  }
+  const toMove = pendingMoves.filter(src => !inPlace.includes(src));
+
+  if (toMove.length > 0) {
     await fs.ensureDir(targetsDir);
-    for (const src of pendingMoves) {
+    for (const src of toMove) {
       const fileName = path.basename(src);
       const dest = path.join(targetsDir, fileName);
       await fs.move(src, dest, { overwrite: true });

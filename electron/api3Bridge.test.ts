@@ -14,7 +14,7 @@ vi.mock('./logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-import { inspectPeVapourSynthApi, syncApi3Bridge, syncExternalApi3Plugin } from './api3Bridge';
+import { bufferReader, inspectPeVapourSynthApi, syncApi3Bridge, syncExternalApi3Plugin } from './api3Bridge';
 import { buildElf } from './elfTestFixture';
 
 /** Builds a minimal valid PE32+ DLL buffer with the given export names. */
@@ -66,13 +66,13 @@ function makeFakePeDll(exportNames: string[]): Buffer {
 }
 
 describe('inspectPeVapourSynthApi', () => {
-  it('detects API 4, API 3, and non-plugin DLLs', () => {
-    expect(inspectPeVapourSynthApi(makeFakePeDll(['VapourSynthPluginInit2']))).toBe('api4');
-    expect(inspectPeVapourSynthApi(makeFakePeDll(['VapourSynthPluginInit']))).toBe('api3');
-    expect(inspectPeVapourSynthApi(makeFakePeDll(['_VapourSynthPluginInit@12']))).toBe('api3');
-    expect(inspectPeVapourSynthApi(makeFakePeDll(['VapourSynthPluginInit', 'VapourSynthPluginInit2']))).toBe('api4');
-    expect(inspectPeVapourSynthApi(makeFakePeDll(['fftw_execute']))).toBe('other');
-    expect(inspectPeVapourSynthApi(Buffer.from('not a pe'))).toBe('other');
+  it('detects API 4, API 3, and non-plugin DLLs', async () => {
+    expect(await inspectPeVapourSynthApi(bufferReader(makeFakePeDll(['VapourSynthPluginInit2'])))).toBe('api4');
+    expect(await inspectPeVapourSynthApi(bufferReader(makeFakePeDll(['VapourSynthPluginInit'])))).toBe('api3');
+    expect(await inspectPeVapourSynthApi(bufferReader(makeFakePeDll(['_VapourSynthPluginInit@12'])))).toBe('api3');
+    expect(await inspectPeVapourSynthApi(bufferReader(makeFakePeDll(['VapourSynthPluginInit', 'VapourSynthPluginInit2'])))).toBe('api4');
+    expect(await inspectPeVapourSynthApi(bufferReader(makeFakePeDll(['fftw_execute'])))).toBe('other');
+    expect(await inspectPeVapourSynthApi(bufferReader(Buffer.from('not a pe')))).toBe('other');
   });
 });
 
@@ -144,6 +144,51 @@ describe('syncApi3Bridge', () => {
       .toBe('../migx/vsmigx.dll\n');
     expect(await fs.readFile(path.join(pluginsDir, 'api3_compat', 'manifest.vs'), 'utf8'))
       .toBe('[VapourSynth Manifest V1]\nvsmigx\n');
+  });
+
+  // The wheels' layout: each plugin in its own folder beside the DLLs it
+  // loads. A Windows user's log showed these going unbridged under R82.
+  it('bridges API 3 plugins in subfolders where they are, beside the DLLs they load', async () => {
+    const api3 = () => makeFakePeDll(['VapourSynthPluginInit']);
+    await fs.mkdir(path.join(pluginsDir, 'ort'), { recursive: true });
+    await fs.writeFile(path.join(pluginsDir, 'ort', 'vsort.dll'), api3());
+    await fs.writeFile(path.join(pluginsDir, 'ort', 'onnxruntime.dll'), makeFakePeDll(['OrtGetApiBase']));
+    await fs.mkdir(path.join(pluginsDir, 'bilateralgpu'), { recursive: true });
+    await fs.writeFile(path.join(pluginsDir, 'bilateralgpu', 'bilateralgpu.dll'), api3());
+    await fs.writeFile(path.join(pluginsDir, 'bilateralgpu', 'bilateralgpu_rtc.dll'), api3());
+    await fs.writeFile(path.join(pluginsDir, 'bilateralgpu', 'bilateral4.dll'), makeFakePeDll(['VapourSynthPluginInit2']));
+    // A manifest naming one of two builds: only that one is bridged, and it
+    // leaves the manifest so the core does not try it as well.
+    await fs.mkdir(path.join(pluginsDir, 'bm3dcpu'), { recursive: true });
+    await fs.writeFile(path.join(pluginsDir, 'bm3dcpu', 'bm3dcpu.dll'), api3());
+    await fs.writeFile(path.join(pluginsDir, 'bm3dcpu', 'bm3dcpu_avx512.dll'), api3());
+    await fs.writeFile(path.join(pluginsDir, 'bm3dcpu', 'manifest.vs'), '[VapourSynth Manifest V1]\nbm3dcpu\n');
+    await fs.writeFile(path.join(pluginsDir, 'vszip.dll'), makeFakePeDll(['VapourSynthPluginInit2']));
+
+    const res = await syncApi3Bridge(pluginsDir, { bridgeSourceDir: bridgeDir, platform: 'win32' });
+
+    expect([...res.wrapped].sort()).toEqual(['bilateralgpu.dll', 'bilateralgpu_rtc.dll', 'bm3dcpu.dll', 'vsort.dll']);
+    const compat = path.join(pluginsDir, 'api3_compat');
+    expect(await fs.readFile(path.join(compat, 'vsort.api3target'), 'utf8')).toBe('../ort/vsort.dll\n');
+    expect(await fs.readFile(path.join(compat, 'bm3dcpu.api3target'), 'utf8')).toBe('../bm3dcpu/bm3dcpu.dll\n');
+    expect(await fs.readFile(path.join(compat, 'vsort.dll'), 'utf8')).toBe('shim-bin');
+    // Nothing moved: each plugin still sits beside its own DLLs.
+    await expect(fs.access(path.join(pluginsDir, 'ort', 'vsort.dll'))).resolves.toBeUndefined();
+    await expect(fs.access(path.join(compat, 'targets'))).rejects.toThrow();
+    expect(await fs.readFile(path.join(pluginsDir, 'bm3dcpu', 'manifest.vs'), 'utf8')).not.toMatch(/^bm3dcpu$/m);
+    // A folder without a manifest gets one, so the core stops trying the API
+    // 3 DLL itself but still loads the API 4 plugin beside it.
+    expect(await fs.readFile(path.join(pluginsDir, 'bilateralgpu', 'manifest.vs'), 'utf8')).toBe('[VapourSynth Manifest V1]\nbilateral4\n');
+    expect(await fs.readFile(path.join(pluginsDir, 'ort', 'manifest.vs'), 'utf8')).toBe('[VapourSynth Manifest V1]\n');
+
+    // Idempotent, and a native API 4 build arriving unbridges it.
+    expect([...(await syncApi3Bridge(pluginsDir, { bridgeSourceDir: bridgeDir, platform: 'win32' })).wrapped].sort())
+      .toEqual(res.wrapped.slice().sort());
+    await fs.writeFile(path.join(pluginsDir, 'ort', 'vsort.dll'), makeFakePeDll(['VapourSynthPluginInit2']));
+    const after = await syncApi3Bridge(pluginsDir, { bridgeSourceDir: bridgeDir, platform: 'win32' });
+    expect(after.removedStale).toContain('vsort.dll');
+    await expect(fs.access(path.join(compat, 'vsort.api3target'))).rejects.toThrow();
+    await expect(fs.access(path.join(compat, 'vsort.dll'))).rejects.toThrow();
   });
 });
 
