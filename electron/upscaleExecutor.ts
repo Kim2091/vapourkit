@@ -21,6 +21,7 @@ import { VapourSynthInfoExtractor, OutputInfo } from './vapourSynthInfoExtractor
 import { FFmpegSettingsManager, FFmpegConfig } from './ffmpegSettingsManager';
 import { configManager } from './configManager';
 import { createEngineBuildTracker, type EngineBuildStatus } from './engineBuildProtocol';
+import { createApi3UseWatcher } from './api3UseWarning';
 import { createWorkloadSpawnOptions, terminateProcessTree } from './processLifecycle';
 import { buildPipeFFmpegArgs, movflagsFor, vspipeArgs } from './ffmpegPipeArgs';
 import { audioTrimFor, parseTimecodesV2, timecodesPathFor, type AudioTrim } from './sourceTiming';
@@ -420,6 +421,16 @@ export class UpscaleExecutor {
     // Engine builds normally happen during the earlier graph evaluation, but a
     // filter can defer one to the first frame — track this stderr stream too
     const buildTracker = createEngineBuildTracker(status => this.sendEngineBuildStatus(status));
+    // Bridged API 3 plugins may misbehave, so the user hears when one is used.
+    const api3Uses = createApi3UseWatcher(use => this.sendProgress({
+      type: 'warning',
+      currentFrame,
+      totalFrames,
+      fps: currentFPS,
+      percentage: totalFrames > 0 ? Math.round((currentFrame / totalFrames) * 100) : 0,
+      message: '',
+      api3Plugins: [use],
+    }));
     const MAX_STDERR_BUFFER_SIZE = 1024 * 1024; // 1MB max per stderr buffer
     const previewFrames = new JpegFrameSplitter();
     let lastPreviewSentTime = 0;
@@ -471,6 +482,7 @@ export class UpscaleExecutor {
         // The error is at the end, so the buffer keeps the newest output.
         vspipeStderrBuffer = (vspipeStderrBuffer + output).slice(-MAX_STDERR_BUFFER_SIZE);
         buildTracker.push(output);
+        api3Uses.push(output);
         logger.info(`[vspipe stderr] ${output.trim()}`);
       });
     }

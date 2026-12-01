@@ -11,7 +11,7 @@ import type {
 import type { ContainerTrack, ExternalTrackProbed } from '../electron/mediaTracks';
 import type { Capabilities } from '../electron/platform/capabilities';
 import type { ContractApi, EventApi, ImportModelParams, InitializeModelParams, ModelBuildResult, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
-import type { AlignProgress, ColorimetrySettings, EngineBuildStatus, GpuInfo, ModelBuildProgress, PluginDependencyProgress, SetupProgress, UpdateProgress, UpscaleProgress, VideoIndexProgress, VsMlrtProgress, GpuListResult, InstallResult, ModelFile, RocmMode, RocmSetting, RocmSettingResult, RocmStatus, VsMlrtVersionInfo, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from '../electron/ipc/types';
+import type { AlignProgress, Api3PluginUse, ColorimetrySettings, EngineBuildStatus, GpuInfo, ModelBuildProgress, PluginDependencyProgress, SetupProgress, UpdateProgress, UpscaleProgress, VideoIndexProgress, VsMlrtProgress, GpuListResult, InstallResult, ModelFile, RocmMode, RocmSetting, RocmSettingResult, RocmStatus, VsMlrtVersionInfo, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from '../electron/ipc/types';
 
 export type ImportModelResult = ModelBuildResult;
 export type ModelInitProgress = ModelBuildProgress;
@@ -26,6 +26,7 @@ export type {
   PluginDependencyProgress,
   SetupProgress,
   UpscaleProgress,
+  Api3PluginUse,
   VideoIndexProgress,
   VsMlrtProgress,
   ColorimetrySettings,

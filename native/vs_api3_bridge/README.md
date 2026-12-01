@@ -17,6 +17,8 @@ Instead, `vs-api3-bridge` splits the bridge into two small binaries:
    - Copied once per wrapped API 3 plugin (e.g. `api3_compat/Retinex.dll`) alongside an empty `manifest.vs` so VapourSynth's loader treats the folder as isolated proxy plugins.
    - On `VapourSynthPluginInit2`, it resolves the real API 3 target in `targets/<name>.dll` (or via a `<stem>.api3target` sidecar path for out-of-place targets), loads it, and invokes its `VapourSynthPluginInit` entry point with the bridge's `VSConfigPlugin` and `VSRegisterFunction` callbacks.
 
+The first time a script calls a bridged plugin, the bridge logs a warning on that core, once per plugin namespace: `API 3 plugin in use: <namespace> (<name>). It runs through Vapourkit's compatibility bridge and may not work correctly; ...`. Vapourkit reads it from vspipe and preview output (`electron/api3UseWarning.ts`) to tell the user.
+
 ```
 api3_compat/
 ├── manifest.vs
@@ -87,6 +89,7 @@ Outputs: `build/vs_api3_bridge.{dll,so}`, `build/vs_api3_shim.{dll,so}`, and (wh
   - Error propagation (`setError`, `setFilterError`, `arError`) & log handlers (`addMessageHandler`, `removeMessageHandler`, legacy `setMessageHandler`)
   - 120-frame multi-threaded stress test
   - `getVideoInfo` on an optional clip that was not passed answers `NULL` (BilateralGPU asks before checking)
+  - Calling a bridged plugin logs one "API 3 plugin in use" warning per core, again on a new core at a reused address
 
 ### 2. Real-World API 3 Plugin Suite (`tests/test_realworld_plugins.py`)
 

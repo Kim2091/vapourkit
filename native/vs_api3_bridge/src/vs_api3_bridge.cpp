@@ -10,6 +10,7 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -115,6 +116,9 @@ struct InitContext {
     const VSPLUGINAPI *vspapi = nullptr;
     std::string targetPathUtf8;
     bool configured = false;
+    // From configPlugin, for naming the plugin when one of its functions runs.
+    std::string pluginNamespace;
+    std::string pluginName;
 };
 
 thread_local InitContext *t_initCtx = nullptr;
@@ -165,6 +169,8 @@ void releaseLiveNode(VSNode *node) {
 struct RegisteredFunc {
     vs3::VSPublicFunction func = nullptr;
     void *userData = nullptr;
+    std::string pluginNamespace;
+    std::string pluginName;
 };
 
 struct CoreInfoSlot {
@@ -178,6 +184,8 @@ std::unordered_map<std::string, std::string> g_pluginTargetByShimPath;
 std::unordered_set<std::string> g_api3PluginIds;
 std::unordered_map<const VSNode *, std::unique_ptr<vs3::VSVideoInfo>> g_nodeInfoCache;
 std::unordered_map<VSCore *, std::unique_ptr<CoreInfoSlot>> g_coreInfoCache;
+// (core, namespace) pairs already warned about, so each script warns once per plugin.
+std::set<std::pair<VSCore *, std::string>> g_warnedApi3Uses;
 
 struct FormatKey {
     int colorFamily;
@@ -1386,9 +1394,44 @@ static int VS_CC v3PropSetFloatArray(VSMap *map, const char *key, const double *
     return api4()->mapSetFloatArray(map, key, d, size);
 }
 
+// Vapourkit matches "API 3 plugin in use: <namespace>" in vspipe and preview
+// output (electron/api3UseWarning.ts). Keep the wording in step with it.
+static void VS_CC warnTrackerLog(int, const char *, void *) VS_NOEXCEPT {}
+
+// A log handler's free runs when its core is destroyed, which forgets the
+// core's warnings before a later core can be allocated at the same address.
+static void VS_CC warnTrackerCoreFreed(void *userData) VS_NOEXCEPT {
+    auto *core = static_cast<VSCore *>(userData);
+    std::lock_guard<std::mutex> lock(g_stateMutex);
+    for (auto it = g_warnedApi3Uses.lower_bound({core, std::string()});
+         it != g_warnedApi3Uses.end() && it->first == core;) {
+        it = g_warnedApi3Uses.erase(it);
+    }
+}
+
+static void warnApi3Use(const RegisteredFunc *reg, VSCore *core, const VSAPI *vsapi) noexcept {
+    if (!vsapi || !core || reg->pluginNamespace.empty()) return;
+    bool firstForCore = false;
+    {
+        std::lock_guard<std::mutex> lock(g_stateMutex);
+        // The empty namespace marks a core whose free is already being watched.
+        firstForCore = g_warnedApi3Uses.emplace(core, std::string()).second;
+        if (!g_warnedApi3Uses.emplace(core, reg->pluginNamespace).second) return;
+    }
+    if (firstForCore) {
+        vsapi->addLogHandler(&warnTrackerLog, &warnTrackerCoreFreed, core, core);
+    }
+    std::string msg = "API 3 plugin in use: " + reg->pluginNamespace;
+    if (!reg->pluginName.empty()) msg += " (" + reg->pluginName + ")";
+    msg += ". It runs through Vapourkit's compatibility bridge and may not work correctly;"
+           " an API 4 build of the plugin is safer.";
+    vsapi->logMessage(::mtWarning, msg.c_str(), core);
+}
+
 static void VS_CC bridgePublicFunction(const VSMap *in, VSMap *out, void *userData, VSCore *core, const VSAPI *vsapi) VS_NOEXCEPT {
     captureApi4(core, vsapi);
     auto *reg = static_cast<RegisteredFunc *>(userData);
+    warnApi3Use(reg, core, vsapi);
     CreateContextGuard guard;
     reg->func(in, out, reg->userData, core, &g_vsapi3);
 }
@@ -1400,6 +1443,8 @@ static void VS_CC bridgeConfigPlugin(
     (void)apiVersion;
     if (!t_initCtx || !t_initCtx->vspapi) return;
     t_initCtx->configured = true;
+    t_initCtx->pluginNamespace = defaultNamespace ? defaultNamespace : "";
+    t_initCtx->pluginName = name ? name : "";
     if (identifier && *identifier) {
         std::lock_guard<std::mutex> lock(g_stateMutex);
         g_api3PluginIds.insert(identifier);
@@ -1419,7 +1464,8 @@ static void VS_CC bridgeRegisterFunction(
     RegisteredFunc *reg = nullptr;
     {
         std::lock_guard<std::mutex> lock(g_stateMutex);
-        g_registeredFuncs.push_back(std::make_unique<RegisteredFunc>(RegisteredFunc{argsFunc, functionData}));
+        g_registeredFuncs.push_back(std::make_unique<RegisteredFunc>(
+            RegisteredFunc{argsFunc, functionData, t_initCtx->pluginNamespace, t_initCtx->pluginName}));
         reg = g_registeredFuncs.back().get();
     }
     t_initCtx->vspapi->registerFunction(
@@ -1431,10 +1477,14 @@ static void VS_CC v3RegisterFunction(
 {
     if (!name || !argsFunc || !plugin) return;
     const std::string v4Args = translateV3ArgsToV4(args);
+    const VSAPI *v4 = api4();
+    const char *ns = v4 ? v4->getPluginNamespace(plugin) : nullptr;
+    const char *pluginName = v4 ? v4->getPluginName(plugin) : nullptr;
     RegisteredFunc *reg = nullptr;
     {
         std::lock_guard<std::mutex> lock(g_stateMutex);
-        g_registeredFuncs.push_back(std::make_unique<RegisteredFunc>(RegisteredFunc{argsFunc, functionData}));
+        g_registeredFuncs.push_back(std::make_unique<RegisteredFunc>(
+            RegisteredFunc{argsFunc, functionData, ns ? ns : "", pluginName ? pluginName : ""}));
         reg = g_registeredFuncs.back().get();
     }
     api4()->registerFunction(name, v4Args.c_str(), "any", &bridgePublicFunction, reg, plugin);
@@ -1637,7 +1687,7 @@ VS_BRIDGE_API void VS_CC vs_api3_bridge_init_shim(
         }
     }
 
-    InitContext ctx{plugin, vspapi, targetUtf8, false};
+    InitContext ctx{plugin, vspapi, targetUtf8, false, {}, {}};
     InitContext *prevCtx = t_initCtx;
     t_initCtx = &ctx;
     init3(&bridgeConfigPlugin, &bridgeRegisterFunction, plugin);

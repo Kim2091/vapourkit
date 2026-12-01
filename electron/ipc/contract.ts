@@ -36,6 +36,7 @@ import type {
   ModelMetadata,
   PreviewFrameResult,
   PreviewOutput,
+  Api3PluginUse,
   RocmSettingResult,
   UninitializedModel,
   UpdateInfo,
@@ -350,6 +351,8 @@ export const ipcContract = {
     outputs?: PreviewOutput[];
     /** Names the playback port this open handed over. */
     token?: string;
+    /** Bridged API 3 plugins the script used. */
+    api3Plugins?: Api3PluginUse[];
   }>(),
   /** Stops an open in flight, including a preflight sitting in an engine build. */
   previewCancel: def('preview-cancel', none)<{ success: boolean; cancelled: boolean }>(),

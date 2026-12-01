@@ -22,6 +22,7 @@ import { FFmpegManager } from './ffmpegManager';
 import { VsViewManager } from './vsViewManager';
 import { PreviewSession } from './previewSession';
 import { API3_UNSUPPORTED, describeCoreTooNew } from './vapoursynthCore';
+import { parseApi3PluginUses } from './api3UseWarning';
 import { buildScriptConfig, type ScriptEvaluator } from './videoJobs';
 
 /** A preview session and how to remove the script it was opened on. */
@@ -233,7 +234,7 @@ export function registerPreviewHandlers(
       event.sender.postMessage('preview-port', { token: portToken }, [port2]);
 
       logger.info(`Preview session open with ${outputs.length} steps`);
-      return { success: true, outputs, token: portToken };
+      return { success: true, outputs, token: portToken, api3Plugins: parseApi3PluginUses(session.recentStderr) };
     } catch (error) {
       if (openingJob && openingPreviewJob.holds(openingJob)) openingPreviewJob.stop();
       if (superseded()) return { success: false, cancelled: true };

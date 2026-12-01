@@ -141,6 +141,21 @@ class Api3BridgeConformanceTests(unittest.TestCase):
             self.assertEqual(ping["ok"], 1)
             self.assertEqual(ping["value"], 50)
 
+    def test_warns_once_per_core_when_a_bridged_function_runs(self) -> None:
+        for _ in range(2):
+            with self._new_core() as core:
+                messages: list[tuple[int, str]] = []
+                handle = core.add_log_handler(lambda mt, msg: messages.append((int(mt), msg)))
+                try:
+                    core.api3test.MetaInfo()
+                    core.api3test.MetaInfo()
+                    core.api3test.Formats()
+                finally:
+                    core.remove_log_handler(handle)
+                uses = [m for m in messages if "API 3 plugin in use: api3test" in m[1]]
+                self.assertEqual(len(uses), 1, messages)
+                self.assertEqual(uses[0][0], int(vs.MESSAGE_TYPE_WARNING))
+
     def test_video_info_of_missing_optional_clip(self) -> None:
         with self._new_core() as core:
             missing = core.api3test.OptionalClipInfo()

@@ -299,9 +299,15 @@ export interface ModelBuildProgress {
   detectedStatic?: boolean;
 }
 
+/** An API 3 plugin a script called, which runs through the compatibility bridge. */
+export interface Api3PluginUse {
+  namespace: string;
+  name?: string;
+}
+
 /** A processing run. */
 export interface UpscaleProgress {
-  type: 'progress' | 'complete' | 'error' | 'preview-frame';
+  type: 'progress' | 'complete' | 'error' | 'preview-frame' | 'warning';
   currentFrame: number;
   totalFrames: number;
   fps: number;
@@ -316,6 +322,8 @@ export interface UpscaleProgress {
   gpuMemoryUsed?: number;
   gpuMemoryTotal?: number;
   gpuUtilization?: number;
+  /** With type 'warning': a bridged API 3 plugin the run used. */
+  api3Plugins?: Api3PluginUse[];
 }
 
 /** A TensorRT engine build inside vspipe or the preview (engineBuildProtocol.ts). */

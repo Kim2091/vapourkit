@@ -3,6 +3,7 @@ import type { BackendId, ColorimetrySettings, VideoInfo, UpscaleProgress, Filter
 import { getBackendDescriptor } from '../utils/backends';
 import { getErrorMessage } from '../types/errors';
 import { notify } from '../utils/notifications';
+import { warnApi3Plugins } from '../utils/api3Warning';
 import { ask } from '../utils/dialogs';
 import { outputPathFor, withExtension } from '../utils/queueOutputPath';
 
@@ -122,6 +123,10 @@ export function useVideoProcessing({
   // Upscale progress listener - subscribe once and use refs to access current values
   useEffect(() => {
     const unsubscribe = window.electronAPI.onUpscaleProgress((progress: UpscaleProgress) => {
+      if (progress.type === 'warning') {
+        warnApi3Plugins(progress.api3Plugins);
+        return;
+      }
       if (progress.type === 'preview-frame' && !previewEnabledRef.current) return;
       if (progress.type === 'preview-frame' && progress.previewFrame) {
         // Store the pending frame and schedule update via requestAnimationFrame

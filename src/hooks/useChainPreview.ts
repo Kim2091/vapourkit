@@ -24,6 +24,7 @@ import type {
 } from '../electron.d';
 import { toOutputFrame, toSourceFrame, outputFps } from '../utils/previewFrameMap';
 import { previewPorts } from '../utils/previewPort';
+import { warnApi3Plugins } from '../utils/api3Warning';
 import { PlaybackPacer, type PlaybackStats } from '../utils/previewPlayback';
 
 /** What the session was doing when it failed. */
@@ -678,6 +679,7 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
         return;
       }
 
+      warnApi3Plugins(result.api3Plugins);
       const last = result.outputs[result.outputs.length - 1];
       // Before the request below, which runs ahead of the render that would
       // otherwise put these in the ref.
