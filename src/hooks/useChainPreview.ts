@@ -22,6 +22,7 @@ import type {
   SegmentSelection,
   VideoInfo,
 } from '../electron.d';
+import type { TimelinePlan } from '../../electron/ipc/types';
 import { toOutputFrame, toSourceFrame, outputFps } from '../utils/previewFrameMap';
 import { previewPorts } from '../utils/previewPort';
 import { warnApi3Plugins } from '../utils/api3Warning';
@@ -84,6 +85,12 @@ interface UseChainPreviewOptions {
   defaultBackend: BackendId;
   numStreams: number;
   segment: SegmentSelection;
+  /**
+   * The edited timeline the chain runs on in place of the one video, when the
+   * window is showing one. videoInfo then describes the timeline, and frame
+   * numbers are the timeline's.
+   */
+  timeline?: TimelinePlan | null;
   /** Width to render at. The session downscales; it never upscales. */
   previewWidth: number;
   /**
@@ -270,6 +277,8 @@ function chainKey(options: UseChainPreviewOptions, liveParameters: string | null
     backend: options.defaultBackend,
     streams: options.numStreams,
     segment: options.segment,
+    // An edit changes which frames there are, like a segment does.
+    timeline: options.timeline ?? undefined,
     filters: enabled,
   });
 }
@@ -679,6 +688,7 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
         filters,
         options.numStreams,
         options.segment,
+        options.timeline ?? undefined,
       );
 
       if (token !== openToken.current) return;
@@ -736,7 +746,7 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
     // `key` is read for the staleness marker, not to re-run this callback.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [videoInfo, filters, options.selectedModel, options.defaultBackend,
-      options.numStreams, options.segment, isOpening, fail, request, key,
+      options.numStreams, options.segment, options.timeline, isOpening, fail, request, key,
       onPortMessage, teardownPlayback]);
 
   const cancel = useCallback(async () => {

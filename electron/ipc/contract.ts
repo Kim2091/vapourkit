@@ -167,6 +167,23 @@ const workflowArgs = {
   segment: z.object({ enabled: z.boolean(), startFrame: z.number(), endFrame: z.number() }).optional(),
 } as const;
 
+/**
+ * An edited timeline to render in place of the one video (timelinePlan.ts).
+ * With one, videoPath is its first clip's source and no segment applies.
+ */
+const timelinePlan = z.object({
+  width: z.number().int().positive().max(16384),
+  height: z.number().int().positive().max(16384),
+  fps: z.number().positive().max(1000),
+  items: z.array(z.object({
+    path: z.string().min(1).nullable(),
+    in: z.number().int().nonnegative(),
+    out: z.number().int().nonnegative(),
+    length: z.number().int().positive(),
+    workflow: z.array(rendererObject).max(200).optional(),
+  })).min(1).max(5000),
+}).optional();
+
 /** A frame number, output index, stream id or width. */
 const frameIndex = z.number().int().nonnegative();
 
@@ -315,7 +332,7 @@ export const ipcContract = {
   // as 'upscale-progress' and 'video-index-progress' events.
   getOutputResolution: def('get-output-resolution', z.tuple([
     workflowArgs.videoPath, workflowArgs.modelPath, workflowArgs.defaultBackend, workflowArgs.upscalingEnabled,
-    workflowArgs.filters, workflowArgs.upscalePosition, workflowArgs.numStreams, z.number().optional(),
+    workflowArgs.filters, workflowArgs.upscalePosition, workflowArgs.numStreams, z.number().optional(), timelinePlan,
   ]))<{
     resolution: string | null;
     fps: number | null;
@@ -327,7 +344,7 @@ export const ipcContract = {
   cancelValidation: def('cancel-validation', none)<{ success: boolean; cancelled?: boolean }>(),
   startUpscale: def('start-upscale', z.tuple([
     workflowArgs.videoPath, workflowArgs.modelPath, z.string(), workflowArgs.defaultBackend, workflowArgs.upscalingEnabled,
-    workflowArgs.filters, workflowArgs.upscalePosition, workflowArgs.numStreams, workflowArgs.segment, z.boolean().optional(),
+    workflowArgs.filters, workflowArgs.upscalePosition, workflowArgs.numStreams, workflowArgs.segment, z.boolean().optional(), timelinePlan,
   ]))<{ success: boolean; outputPath?: string; error?: string }>(),
   cancelUpscale: def('cancel-upscale', none)<{ success: boolean }>(),
   killUpscale: def('kill-upscale', none)<{ success: boolean }>(),
@@ -339,11 +356,11 @@ export const ipcContract = {
   setPreviewEnabled: def('set-preview-enabled', z.tuple([z.boolean()]))<{ success: boolean }>(),
   launchVsePreviewer: def('launch-vse-previewer', z.tuple([
     workflowArgs.videoPath, workflowArgs.modelPath, workflowArgs.defaultBackend, workflowArgs.upscalingEnabled,
-    workflowArgs.filters, workflowArgs.numStreams, workflowArgs.segment,
+    workflowArgs.filters, workflowArgs.numStreams, workflowArgs.segment, timelinePlan,
   ]))<{ success: boolean; error?: string }>(),
   previewOpen: def('preview-open', z.tuple([
     workflowArgs.videoPath, workflowArgs.modelPath, workflowArgs.defaultBackend, workflowArgs.upscalingEnabled,
-    workflowArgs.filters, workflowArgs.numStreams, workflowArgs.segment,
+    workflowArgs.filters, workflowArgs.numStreams, workflowArgs.segment, timelinePlan,
   ]))<{
     success: boolean;
     error?: string;

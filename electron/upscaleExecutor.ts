@@ -25,6 +25,7 @@ import { createApi3UseWatcher } from './api3UseWarning';
 import { createWorkloadSpawnOptions, terminateProcessTree } from './processLifecycle';
 import { buildPipeFFmpegArgs, movflagsFor, vspipeArgs } from './ffmpegPipeArgs';
 import { audioTrimFor, parseTimecodesV2, timecodesPathFor, type AudioTrim } from './sourceTiming';
+import type { TimelineAudio } from './timelinePlan';
 
 export interface SegmentSelection {
   enabled: boolean;
@@ -40,6 +41,11 @@ export interface RunProbes {
   sourceTracks?: ContainerTrack[];
   /** The script's output clip, from getOutputInfo(). */
   output: OutputInfo;
+  /**
+   * Set for a timeline run: its audio, cut and joined from the sources on it,
+   * or null when it has none. The source's own tracks are then not mapped.
+   */
+  timelineAudio?: TimelineAudio | null;
 }
 
 export class UpscaleExecutor {
@@ -196,7 +202,7 @@ export class UpscaleExecutor {
 
     const env = this.setupEnvironment();
 
-    const ffmpegArgs = await this.buildFFmpegArgs(scriptPath, inputPath, outputPath, metadata, probes.sourceTracks, outputInfo, segment, fps, benchmarkMode);
+    const ffmpegArgs = await this.buildFFmpegArgs(scriptPath, inputPath, outputPath, metadata, probes.sourceTracks, outputInfo, segment, fps, benchmarkMode, probes.timelineAudio);
 
     // Nothing is awaited from here until both processes are tracked, so a stop
     // either lands before this check or finds them in this.process and
@@ -331,7 +337,7 @@ export class UpscaleExecutor {
     return trim;
   }
 
-  private async buildFFmpegArgs(scriptPath: string, inputPath: string, outputPath: string, metadata: VideoMetadata, sourceTracks: ContainerTrack[] | undefined, outputInfo: OutputInfo, segment?: SegmentSelection, fps?: number, benchmarkMode: boolean = false): Promise<string[]> {
+  private async buildFFmpegArgs(scriptPath: string, inputPath: string, outputPath: string, metadata: VideoMetadata, sourceTracks: ContainerTrack[] | undefined, outputInfo: OutputInfo, segment?: SegmentSelection, fps?: number, benchmarkMode: boolean = false, timelineAudio?: TimelineAudio | null): Promise<string[]> {
     if (outputInfo.variableFrameRate) {
       logger.upscale('Output has a variable frame rate; every frame keeps its source timestamp');
     }
@@ -345,6 +351,14 @@ export class UpscaleExecutor {
 
     logger.upscale('Building FFmpeg command with metadata passthrough and preview output');
     const ffmpegConfig = await FFmpegSettingsManager.loadFFmpegConfig(configManager);
+    if (timelineAudio !== undefined) {
+      logger.upscale(timelineAudio ? 'Timeline run: audio is cut and joined from the clips' : 'Timeline run: no audio');
+      return buildPipeFFmpegArgs({
+        inputPath, outputPath, metadata, sourceTracks, outputInfo, ffmpegConfig, timelineAudio,
+        audioTrim: { start: null, duration: null, exact: false },
+        previewEnabled: isPreviewEnabled(), previewHeight: configManager.getPipelineSettings?.().previewHeight, previewFps: configManager.getPipelineSettings?.().previewFps,
+      });
+    }
     const audioTrim = await this.resolveAudioTrim(scriptPath, metadata, segment, fps);
     if (metadata.hasAudio) logger.upscale(`Mapping ${metadata.audioStreams} audio stream(s)`);
     if (metadata.hasSubtitles) logger.upscale(`Mapping ${metadata.subtitleStreams} subtitle stream(s)`);

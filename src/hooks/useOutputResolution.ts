@@ -1,5 +1,6 @@
 import { useState, useCallback, useRef } from 'react';
 import type { VideoInfo, Filter, BackendId } from '../electron.d';
+import type { TimelinePlan } from '../../electron/ipc/types';
 
 interface UseOutputResolutionProps {
   videoInfo: VideoInfo | null;
@@ -7,6 +8,8 @@ interface UseOutputResolutionProps {
   defaultBackend: BackendId;
   filters: Filter[];
   numStreams: number;
+  /** The edited timeline to validate in place of the one video, when the window is showing one. */
+  timeline?: TimelinePlan | null;
   onLog: (message: string) => void;
   onUpdateVideoInfo: (updater: (prev: VideoInfo | null) => VideoInfo | null) => void;
   onError?: (message: string) => void;
@@ -29,6 +32,7 @@ export function useOutputResolution({
   defaultBackend,
   filters,
   numStreams,
+  timeline,
   onLog,
   onUpdateVideoInfo,
   onError,
@@ -97,7 +101,8 @@ export function useOutputResolution({
         filters,
         0,
         numStreams,
-        videoInfo.fps || undefined // Pass source FPS for validation frame calculation
+        videoInfo.fps || undefined, // Pass source FPS for validation frame calculation
+        timeline ?? undefined,
       );
       
       // Check if validation was cancelled

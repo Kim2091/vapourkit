@@ -6,6 +6,7 @@ import { notify } from '../utils/notifications';
 import { warnApi3Plugins } from '../utils/api3Warning';
 import { ask } from '../utils/dialogs';
 import { outputPathFor, withExtension } from '../utils/queueOutputPath';
+import type { TimelinePlan } from '../../electron/ipc/types';
 
 interface UseVideoProcessingProps {
   outputFormat: string;
@@ -244,7 +245,9 @@ export function useVideoProcessing({
     filters: Filter[],
     numStreams: number = 2,
     segment?: SegmentSelection,
-    benchmarkMode: boolean = false
+    benchmarkMode: boolean = false,
+    /** An edited timeline to render in place of the loaded video, which then only names the output. */
+    timeline?: TimelinePlan | null,
   ): Promise<void> => {
     if (!videoInfo) return;
     if (!benchmarkMode && !outputPath) return;
@@ -288,14 +291,17 @@ export function useVideoProcessing({
     if (benchmarkMode) {
       onLog('Benchmark mode: output will be discarded');
     }
-    if (segment?.enabled) {
+    const timelineSource = timeline?.items.find(item => item.path !== null)?.path;
+    if (timeline) {
+      onLog(`Timeline: ${timeline.items.filter(item => item.path !== null).length} clip(s), ${timeline.items.reduce((sum, item) => sum + item.length, 0)} frames`);
+    } else if (segment?.enabled) {
       onLog(`Segment: frames ${segment.startFrame} to ${segment.endFrame === -1 ? 'end' : segment.endFrame}`);
     }
 
     try {
       await whenConfigSaved();
       const result = await window.electronAPI.startUpscale(
-        videoInfo.path,
+        timelineSource ?? videoInfo.path,
         selectedModel,
         outputPath || 'benchmark',
         defaultBackend,
@@ -303,8 +309,9 @@ export function useVideoProcessing({
         filters,
         0,
         numStreams,
-        segment,
-        benchmarkMode
+        timeline ? undefined : segment,
+        benchmarkMode,
+        timeline ?? undefined,
       );
       if (request !== renderRequestRef.current) return;
       if (!result.success) {

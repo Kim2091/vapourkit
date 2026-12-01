@@ -15,6 +15,7 @@ import { VapourSynthInfoExtractor, type OutputInfo } from './vapourSynthInfoExtr
 import { JobSlot } from './jobSlot';
 import { DependencyManager } from './dependencyManager';
 import { QueueItemLogger } from './queueItemLogger';
+import type { TimelinePlan } from './timelinePlan';
 
 /** A processing run: its executor and its per-item log. */
 interface UpscaleJob {
@@ -87,6 +88,8 @@ export interface ScriptRequest {
   filters?: any[];
   numStreams?: number;
   segment?: { enabled: boolean; startFrame: number; endFrame: number };
+  /** An edited timeline to render in place of the one video. */
+  timeline?: TimelinePlan;
 }
 
 /**
@@ -105,6 +108,7 @@ export function buildScriptConfig(
     numStreams: request.numStreams || 2,
     outputFormat: configManager.getProcessingFormat(),
     segment: request.segment?.enabled ? request.segment : undefined,
+    ...(request.timeline ? { timeline: request.timeline } : {}),
     ...options,
   };
 }
