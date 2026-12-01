@@ -24,7 +24,8 @@ export interface UpdateProgress {
 }
 
 export type UpdateResult =
-  | { success: true; path?: string }
+  /** staged: a portable update is extracted and swaps in on restart (portableSwap.ts) */
+  | { success: true; path?: string; staged?: boolean }
   | { success: false; error: string; busy?: boolean };
 
 export interface UpdateReport {

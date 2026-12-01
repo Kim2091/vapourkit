@@ -11,6 +11,7 @@ import { stopAllAlignments } from './alignHandlers';
 import { shutdownDiscordRichPresence } from './discordRichPresence';
 import { handleVideoRequest, VIDEO_SCHEME } from './videoProtocol';
 import { HOST } from './platform/host';
+import { settlePortableSwap } from './appUpdater';
 
 // ============================================================================
 // INITIALIZATION
@@ -49,6 +50,7 @@ app.whenReady().then(() => {
 
   // Create the main window
   const mainWindow = windowManager.createWindow();
+  settlePortableSwap(mainWindow);
   const managers = windowManager.getManagers();
 
   // Register all IPC handlers

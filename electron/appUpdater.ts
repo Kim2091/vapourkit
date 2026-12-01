@@ -9,7 +9,7 @@
 // Python environment is running; the user is told what to wait for instead.
 
 import { sendEvent } from './ipc/send';
-import { app, shell, type WebContents } from 'electron';
+import { app, dialog, shell, type BrowserWindow, type WebContents } from 'electron';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -20,12 +20,25 @@ import { getLastFoundRelease, type GitHubReleaseAsset } from './updateChecker';
 import { isRenderActive } from './videoHandlers';
 import { isModelOperationActive } from './modelHandlers';
 import { pipLockHolder } from './pip';
+import { extract7z } from './archive';
+import {
+  SWAP_SCRIPT,
+  pendingSwapFor,
+  stagedRoot,
+  startSwap,
+  swapPaths,
+  swapScriptArgs,
+  takeSwapResult,
+  type PendingSwap,
+} from './portableSwap';
 
 export type { UpdateProgress, UpdateResult } from './ipc/types';
 import type { UpdateProgress, UpdateResult } from './ipc/types';
 
 let mode: UpdateMode | null = null;
 let downloadedPortable: string | null = null;
+/** The extracted update, ready to swap in; null when it could not be staged. */
+let stagedPortable: { root: string; version: string } | null = null;
 let downloading: Promise<UpdateResult> | null = null;
 
 export function getUpdateMode(): UpdateMode {
@@ -132,7 +145,81 @@ async function downloadPortable(report: (progress: UpdateProgress) => void): Pro
   report({ percent: 100, transferred: total, total });
   downloadedPortable = target;
   logger.info(`Portable update downloaded and verified: ${target}`);
-  return { success: true, path: target };
+  stagedPortable = await stagePortable(target, release.version);
+  return { success: true, path: target, staged: stagedPortable !== null };
+}
+
+const installDir = (): string => path.dirname(process.execPath);
+const exeName = (): string => path.basename(process.execPath);
+
+/**
+ * Extracts the verified archive beside the install for the swap
+ * (portableSwap.ts). Null when it cannot be: a folder this user cannot write,
+ * an archive without the app in it. The update then falls back to showing
+ * the archive, for extracting by hand.
+ */
+async function stagePortable(archive: string, version: string): Promise<{ root: string; version: string } | null> {
+  const paths = swapPaths(installDir());
+  try {
+    await fs.promises.rm(paths.staging, { recursive: true, force: true });
+    await fs.promises.mkdir(paths.staging, { recursive: true });
+    await extract7z(archive, paths.staging);
+    const root = stagedRoot(paths.staging, exeName());
+    if (!root) throw new Error(`the archive has no ${exeName()}`);
+    logger.info(`Portable update staged at ${root}`);
+    return { root, version };
+  } catch (error) {
+    logger.warn('Could not stage the portable update; it will have to be extracted by hand:', error);
+    await fs.promises.rm(paths.staging, { recursive: true, force: true }).catch(() => undefined);
+    return null;
+  }
+}
+
+/** Writes the swap script, starts it and quits so it can replace this copy. */
+async function swapPortable(staged: { root: string; version: string }): Promise<UpdateResult> {
+  const paths = swapPaths(installDir());
+  const pending: PendingSwap = { version: staged.version, from: app.getVersion() };
+  await fs.promises.writeFile(paths.script, SWAP_SCRIPT, 'utf8');
+  await fs.promises.writeFile(paths.pending, JSON.stringify(pending), 'utf8');
+  await fs.promises.rm(paths.result, { force: true });
+  startSwap(paths, swapScriptArgs(paths, { stagedRoot: staged.root, exe: exeName(), waitPid: process.pid }));
+  logger.info(`Quitting to swap in ${staged.version}`);
+  setImmediate(() => app.quit());
+  return { success: true };
+}
+
+/**
+ * At startup, for the portable build: confirms a swap that started this
+ * version once its window has loaded, or tells the user about one that was
+ * rolled back.
+ */
+export function settlePortableSwap(window: BrowserWindow): void {
+  if (!app.isPackaged || getUpdateMode() !== 'portable') return;
+  const paths = swapPaths(installDir());
+  const pending = pendingSwapFor(paths, app.getVersion());
+  if (pending) {
+    window.webContents.once('did-finish-load', () => {
+      fs.promises.writeFile(paths.confirmed, 'ok', 'utf8')
+        .then(() => logger.info(`Updated from ${pending.from} to ${pending.version}; confirmed the swap`))
+        .catch(error => logger.error('Could not confirm the update; it will be rolled back:', error));
+    });
+    return;
+  }
+  const result = takeSwapResult(paths);
+  if (!result) return;
+  if (result.outcome === 'updated') {
+    logger.info(`The update to ${result.version ?? 'the new version'} finished`);
+    return;
+  }
+  logger.warn(`The update to ${result.version ?? 'the new version'} was ${result.outcome}: ${result.detail}`);
+  window.webContents.once('did-finish-load', () => {
+    void dialog.showMessageBox(window, {
+      type: 'warning',
+      title: 'Update not installed',
+      message: `Vapourkit could not update to ${result.version ?? 'the new version'}, so this version was kept.`,
+      detail: `${result.detail ? `${result.detail[0].toUpperCase()}${result.detail.slice(1)}.` : ''}\n\nThe steps are logged in ${paths.log}.`,
+    });
+  });
 }
 
 /** Downloads the update the last check found; progress goes to `sender`. */
@@ -157,20 +244,25 @@ export function downloadUpdate(sender: WebContents | null): Promise<UpdateResult
 }
 
 /**
- * Applies a downloaded update: restarts into the installer (auto), or shows
- * the verified archive (portable).
+ * Applies a downloaded update: restarts into the installer (auto), or quits
+ * so the swap script replaces this folder (portable; when the update could
+ * not be staged, shows the verified archive instead).
  */
 export async function installUpdate(): Promise<UpdateResult> {
   const current = getUpdateMode();
-  if (current === 'portable') {
-    if (!downloadedPortable) return { success: false, error: 'Download the update first.' };
-    shell.showItemInFolder(downloadedPortable);
-    return { success: true, path: downloadedPortable };
+  if (current !== 'auto' && current !== 'portable') {
+    return { success: false, error: 'Updates are not installed from inside this copy.' };
   }
-  if (current !== 'auto') return { success: false, error: 'Updates are not installed from inside this copy.' };
+  if (current === 'portable' && !downloadedPortable) return { success: false, error: 'Download the update first.' };
+  if (current === 'portable' && !stagedPortable) {
+    // Could not be staged: the user extracts it by hand.
+    shell.showItemInFolder(downloadedPortable!);
+    return { success: true, path: downloadedPortable! };
+  }
 
   const blocker = installBlocker();
   if (blocker) return { success: false, busy: true, error: `Wait until ${blocker} finishes, then restart to update.` };
+  if (current === 'portable') return swapPortable(stagedPortable!);
   const updater = await autoUpdater();
   logger.info('Restarting to install the update');
   // Silent: the installer is the assisted (non-one-click) kind, and run

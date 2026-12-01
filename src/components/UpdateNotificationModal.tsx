@@ -5,7 +5,7 @@ import type { UpdateDownloadProgress, UpdateInfo } from '../electron';
 type DownloadState =
   | { phase: 'idle' }
   | { phase: 'downloading'; progress: UpdateDownloadProgress | null }
-  | { phase: 'downloaded'; path?: string }
+  | { phase: 'downloaded'; path?: string; staged?: boolean }
   | { phase: 'error'; message: string };
 
 const formatMB = (bytes: number): string => `${(bytes / 1024 / 1024).toFixed(0)} MB`;
@@ -40,7 +40,7 @@ export const UpdateNotificationModal = memo<UpdateNotificationModalProps>(({
     }
     setDownload({ phase: 'downloading', progress: null });
     const result = await window.electronAPI.downloadUpdate();
-    setDownload(result.success ? { phase: 'downloaded', path: result.path } : { phase: 'error', message: result.error });
+    setDownload(result.success ? { phase: 'downloaded', path: result.path, staged: result.staged } : { phase: 'error', message: result.error });
   };
 
   const handleInstall = async (): Promise<void> => {
@@ -218,6 +218,20 @@ export const UpdateNotificationModal = memo<UpdateNotificationModalProps>(({
               </button>
               <p className="text-xs text-ink-500 text-center">
                 Or keep working: the update installs the next time you quit Vapourkit.
+              </p>
+            </div>
+          ) : download.phase === 'downloaded' && download.staged ? (
+            <div className="space-y-2">
+              <button
+                onClick={handleInstall}
+                className="w-full bg-accent-500 hover:opacity-90 text-white font-semibold rounded-lg px-6 py-3 transition-all duration-300 flex items-center justify-center gap-2"
+              >
+                <RotateCw className="w-5 h-5" />
+                Restart to update
+              </button>
+              <p className="text-xs text-ink-500 text-center">
+                Vapourkit closes, replaces itself and starts again. Your <code>data</code> folder (Python, plugins,
+                models) is kept, and if the new version does not start, this one is put back.
               </p>
             </div>
           ) : download.phase === 'downloaded' ? (
