@@ -81,6 +81,10 @@ interface TimelinePanelProps {
   leading?: ReactNode;
   /** At the end of the top line: the buttons that open and close the panel and the grade. */
   trailing?: ReactNode;
+  /** A track's name was clicked: open its settings beside it. */
+  onTrackClick?: (kind: 'audio' | 'subtitle', index: number, name: string, rect: DOMRect) => void;
+  /** The track whose settings are open, drawn as selected. */
+  openTrack?: { kind: 'audio' | 'subtitle'; index: number } | null;
   onUndo: () => void;
   onRedo: () => void;
 }
@@ -166,6 +170,7 @@ type Gesture =
 export const TimelinePanel = memo<TimelinePanelProps>(({
   timeline, selectedId, playhead, disabled, privacyMode, canUndo, canRedo, loaded = null, isAdding = false,
   onSelect, onChange, onSeek, onPeek, onAddLoaded, onAddFiles, onUndo, onRedo, tracks, leading, trailing,
+  onTrackClick, openTrack = null,
 }: TimelinePanelProps) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ width: 0, left: 0 });
@@ -523,18 +528,39 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
         {/* Track names, level with their tracks */}
         <div className="flex-shrink-0 border-r border-ink-800 bg-ink-900" style={{ width: GUTTER }}>
           <div style={{ height: RULER_H + 3 }} className="border-b border-ink-800" />
-          {rows.list.map(({ label, row, height }) => (
-            <div
-              key={label}
-              style={{ height: height + ROW_GAP }}
-              className={`flex items-center gap-1.5 px-2 min-w-0 text-[10.5px] ${row.enabled ? 'text-ink-400' : 'text-ink-600'}`}
-              title={row.enabled ? row.name : `${row.name} — off, not in the output`}
-            >
-              <span className={`${LABEL} flex-shrink-0`}>{label}</span>
-              <span className="truncate">{row.name}{row.enabled ? '' : ' · off'}</span>
-              {row.isDefault && <span className="ml-auto w-[5px] h-[5px] rounded-full bg-accent-500 flex-shrink-0" title="Default track" />}
-            </div>
-          ))}
+          {rows.list.map(({ kind, label, row, height }) => {
+            const inner = (
+              <>
+                <span className={`${LABEL} flex-shrink-0`}>{label}</span>
+                <span className="truncate">{row.name}{row.enabled ? '' : ' · off'}</span>
+                {row.isDefault && <span className="ml-auto w-[5px] h-[5px] rounded-full bg-accent-500 flex-shrink-0" title="Default track" />}
+              </>
+            );
+            const tone = row.enabled ? 'text-ink-400' : 'text-ink-600';
+            if (kind === 'video' || !onTrackClick) {
+              return (
+                <div key={label} style={{ height: height + ROW_GAP }} className={`flex items-center gap-1.5 px-2 min-w-0 text-[10.5px] ${tone}`} title={row.name}>
+                  {inner}
+                </div>
+              );
+            }
+            const index = Number(label.slice(1)) - 1;
+            const open = openTrack?.kind === kind && openTrack.index === index;
+            return (
+              <button
+                key={label}
+                type="button"
+                onClick={(event) => onTrackClick(kind, index, row.name, event.currentTarget.getBoundingClientRect())}
+                style={{ height: height + ROW_GAP }}
+                className={`w-full flex items-center gap-1.5 px-2 min-w-0 text-[10.5px] text-left rounded-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-500 ${
+                  open ? 'bg-ink-800 text-ink-100 ring-1 ring-inset ring-accent-500/60' : `${tone} hover:bg-ink-850 hover:text-ink-200`
+                }`}
+                title={`${row.name}${row.enabled ? '' : ' — off, not in the output'}. Click for its settings`}
+              >
+                {inner}
+              </button>
+            );
+          })}
         </div>
 
         <div

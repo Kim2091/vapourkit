@@ -17,6 +17,7 @@ import { EngineBuildBanner } from './components/EngineBuildBanner';
 import type { BackendId, ColorimetrySettings, EncodingSettings, EngineBuildStatus, UpdateInfo, SegmentSelection, VsMlrtVersionInfo, Filter, FilterParameterValues, VideoInfo } from './electron';
 import { TimelinePanel } from './components/TimelinePanel';
 import { ClipWorkflowSwitch } from './components/ClipWorkflowSwitch';
+import { TrackPopover, type TrackPopoverTarget } from './components/TrackPopover';
 import { timelineSourceOf, useTimeline } from './hooks/useTimeline';
 import { useTimelineShortcuts, type TimelineKeyAction } from './hooks/useTimelineShortcuts';
 import { useUndoRedoShortcuts } from './hooks/useUndoRedoShortcuts';
@@ -931,15 +932,19 @@ function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timelineActive]);
 
-  // A timeline restored from the last session opens with nothing under the
-  // playhead until something asks for a frame. Ask once there is a video.
+  // A timeline restored from the last session, or the video under it loading,
+  // leaves nothing on screen until something asks for a frame. Ask for the
+  // one under the playhead.
   const stagePath = stageVideo?.path ?? null;
   useEffect(() => {
-    if (!timelineActive || !stagePath || playheadRef.current !== null) return;
-    setPlayheadFrame(0);
-    void handleSeekFrame(0);
+    if (!timelineActive || !stagePath) return;
+    const at = playheadRef.current ?? 0;
+    setPlayheadFrame(at);
+    void handleSeekFrame(at);
+  // Loading the video clears the preview even when it is the one the edit
+  // already cuts, so a load asks again.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timelineActive, stagePath]);
+  }, [timelineActive, stagePath, videoInfo]);
 
   // After an edit the picture under the playhead may be another one. An open
   // preview session was built on the edit as it was, so it is closed rather
@@ -1261,6 +1266,10 @@ function App() {
     if (!selectedClip) return;
     applyTimelineEdit(current => setClipWorkflow(current, selectedClip.id, next));
   }, [selectedClip, applyTimelineEdit]);
+
+  // The track whose settings are open from its name in the track editor.
+  const [trackPopover, setTrackPopover] = useState<TrackPopoverTarget | null>(null);
+  const closeTrackPopover = useCallback(() => setTrackPopover(null), []);
 
   // The video's audio and subtitle tracks as the timeline's rows.
   const timelineTracks = useMemo(() => timelineTrackRows(videoInfo, encoding), [videoInfo, encoding]);
@@ -1642,6 +1651,7 @@ function App() {
                     onBenchmarkModeChange={setBenchmarkMode}
                   />
 
+                  <div id="audio-subtitles-panel">
                   <MediaTracksPanel
                     video={videoInfo}
                     encoding={encoding}
@@ -1650,6 +1660,8 @@ function App() {
                     outputFormat={outputFormat}
                     isBatch={queueStore.showQueue || queue.length > 0}
                   />
+
+                  </div>
 
                   {/* Video Info */}
                   <VideoInfoPanel
@@ -1675,6 +1687,11 @@ function App() {
             canUndo={tl.canUndo}
             canRedo={tl.canRedo}
             tracks={timelineTracks}
+            onTrackClick={(kind, index, name, rect) => setTrackPopover(current =>
+              current?.kind === kind && current.index === index
+                ? null
+                : { kind, index, name, anchor: { left: rect.left, top: rect.top, bottom: rect.bottom } })}
+            openTrack={trackPopover}
             leading={timelineTransport}
             trailing={timelineToggles}
             onSelect={tl.select}
@@ -1683,6 +1700,20 @@ function App() {
             onPeek={handleTimelinePeek}
             onUndo={tl.undo}
             onRedo={tl.redo}
+          />
+        )}
+        {trackPopover && videoInfo && editorOpen && (
+          <TrackPopover
+            target={trackPopover}
+            video={videoInfo}
+            encoding={encoding}
+            disabled={isProcessing}
+            onChange={handleUpdateEncoding}
+            onClose={closeTrackPopover}
+            onMore={() => {
+              setTrackPopover(null);
+              document.getElementById('audio-subtitles-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }}
           />
         )}
 
