@@ -109,18 +109,25 @@ jobs:
           test -n "$appimage"
           test -x "$appimage"
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout --signal=TERM 30s "$appimage" --version
+      # No python3-venv: setup downloads its own Python, and without the
+      # package the host-Python fallback cannot quietly stand in for it.
       - name: Install the self-test prerequisites
-        run: sudo apt-get install -y --no-install-recommends ffmpeg python3-venv
+        run: sudo apt-get install -y --no-install-recommends ffmpeg
       # The core environment the self-test sets up; rebuilt when its definition changes.
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/vk-self-test
-          key: self-test-linux-${{ hashFiles('electron/vapoursynthCore.ts', 'electron/constants.ts', 'electron/dependencyManager.ts', 'electron/venvHealth.ts') }}
+          key: self-test-linux-${{ hashFiles('electron/vapoursynthCore.ts', 'electron/constants.ts', 'electron/dependencyManager.ts', 'electron/venvHealth.ts', 'electron/pythonEnv/managedPython.ts') }}
       - name: Self-test the packaged AppImage (setup, script, vspipe into FFmpeg)
         shell: bash
         run: |
           appimage="$(find release -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout --signal=TERM 15m "$appimage" --no-sandbox --self-test="$RUNNER_TEMP/vk-self-test"
+      - name: Check the venv runs on the managed Python
+        shell: bash
+        run: |
+          cat "$RUNNER_TEMP/vk-self-test/vapoursynth-portable/pyvenv.cfg"
+          grep -Eq '^home = .*/python-runtime/' "$RUNNER_TEMP/vk-self-test/vapoursynth-portable/pyvenv.cfg"
       - name: Show the self-test log
         if: failure()
         shell: bash

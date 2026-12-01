@@ -2,7 +2,8 @@
 //
 // The Python runtime VapourSynth runs in: the embedded Python on Windows, a
 // venv from the host's Python on Linux, made importable for the bundled
-// scripts, with pip and the VapourSynth core installed. Also the launch-time
+// scripts, with pip and the VapourSynth core installed.
+// (The Linux venv's base is the Python uv installs, managedPython.ts.) Also the launch-time
 // pip check and the Linux VSScript config. Split out of dependencyManager.ts.
 
 import * as path from 'path';
@@ -22,6 +23,7 @@ import { runCommand, resolveSupportedPythonCommand } from '../utils';
 import { migrateLegacyPortableLayout } from '../legacyCleanup';
 import type { SetupReporter } from '../setupReporter';
 import { HOST_CAPABILITIES } from '../platform/host';
+import { ensureManagedPython, MANAGED_PYTHON_MINOR } from './managedPython';
 
 /** The embedded-Python files that are missing or empty (Windows only). */
 export async function missingEmbeddedFiles(): Promise<string[]> {
@@ -136,14 +138,14 @@ export async function vapourSynthConfigMentionsVenv(): Promise<boolean> {
 }
 
 export async function setupPythonRuntime(reporter: SetupReporter): Promise<void> {
-  const { hostPython } = HOST_CAPABILITIES;
-  const what = hostPython ? 'a Python virtual environment' : 'embedded Python';
+  const { pythonVenv } = HOST_CAPABILITIES;
+  const what = pythonVenv ? 'a Python virtual environment' : 'embedded Python';
   logger.dependency(`Setting up ${what}`);
   const progress = (value: number, message: string) =>
     reporter.progress({ type: 'python-setup', component: 'Python Embedded', progress: value, message });
 
   progress(0, `Setting up ${what} for VapourSynth...`);
-  if (hostPython) {
+  if (pythonVenv) {
     await ensureVenv(progress);
   } else {
     await ensureEmbeddedPython(reporter, progress);
@@ -175,7 +177,7 @@ export async function setupPythonRuntime(reporter: SetupReporter): Promise<void>
     extraArgs: ['--upgrade'],
   }), 'Installing VapourSynth');
 
-  if (hostPython) {
+  if (pythonVenv) {
     await configureVapourSynthForVenv();
   }
 
@@ -219,8 +221,11 @@ async function ensureEmbeddedPython(reporter: SetupReporter, progress: RuntimePr
 }
 
 /**
- * Linux: a venv from the host's Python (3.12 to 3.14). One left stale by a
- * host Python upgrade is rebuilt rather than installed into (venvHealth.ts).
+ * Linux: a venv from the managed Python uv installs (managedPython.ts), or
+ * from the host's Python (3.12 to 3.14) when that cannot be had. A venv that
+ * already works is kept whichever it was made from: moving it would mean
+ * reinstalling every package. One left stale (venvHealth.ts) is rebuilt, on
+ * the managed Python.
  */
 async function ensureVenv(progress: RuntimeProgress): Promise<void> {
   if (await fs.pathExists(PATHS.VS)) {
@@ -236,22 +241,34 @@ async function ensureVenv(progress: RuntimeProgress): Promise<void> {
     return;
   }
 
-  progress(10, 'Creating a Python 3 virtual environment...');
+  progress(10, `Installing Python ${MANAGED_PYTHON_MINOR}...`);
+  const base = await managedOrHostPython();
+  progress(25, 'Creating a Python 3 virtual environment...');
+  await runCommand(base, ['-m', 'venv', PATHS.VS], PATHS.APP_DATA, undefined, {
+    step: 'Creating the Python virtual environment',
+  });
+  logger.dependency(`Python virtual environment created at: ${PATHS.VS}`);
+}
+
+/** The interpreter to build the venv from: the managed one, else the host's. */
+async function managedOrHostPython(): Promise<string> {
+  try {
+    return await ensureManagedPython(PATHS.APP_DATA);
+  } catch (error) {
+    logger.warn(`Could not install the managed Python; trying the host's Python instead: ${error instanceof Error ? error.message : String(error)}`);
+  }
   const pythonResolution = await resolveSupportedPythonCommand();
   if (!pythonResolution.command) {
     const detected = pythonResolution.candidates
       .map(candidate => `${candidate.command}${candidate.version ? ` (Python ${candidate.version})` : ''}`)
       .join(', ');
     if (detected) {
-      throw new Error(`Python 3.12, 3.13, or 3.14 with venv support is required on Linux, but the detected interpreters are unsupported: ${detected}. Install a supported Python and python3-venv with your distribution package manager, then restart Vapourkit.`);
+      throw new Error(`Python 3.12, 3.13, or 3.14 with venv support is required on Linux when Vapourkit cannot download its own, but the detected interpreters are unsupported: ${detected}. Install a supported Python and python3-venv with your distribution package manager, then restart Vapourkit.`);
     }
-    throw new Error('Python 3.12, 3.13, or 3.14 with venv support is required on Linux, but no python3 or python executable was found in the desktop session PATH. Install Python and python3-venv, ensure the interpreter is visible to the desktop session, then restart Vapourkit.');
+    throw new Error('Python 3.12, 3.13, or 3.14 with venv support is required on Linux when Vapourkit cannot download its own, but no python3 or python executable was found in the desktop session PATH. Install Python and python3-venv, ensure the interpreter is visible to the desktop session, then restart Vapourkit.');
   }
   logger.dependency(`Using host Python ${pythonResolution.command} (${pythonResolution.version})`);
-  await runCommand(pythonResolution.command, ['-m', 'venv', PATHS.VS], PATHS.APP_DATA, undefined, {
-    step: 'Creating the Python virtual environment',
-  });
-  logger.dependency(`Python virtual environment created at: ${PATHS.VS}`);
+  return pythonResolution.command;
 }
 
 /**
@@ -259,7 +276,7 @@ async function ensureVenv(progress: RuntimeProgress): Promise<void> {
  * every setup, not only fresh installs, so existing installs pick up changes.
  */
 async function configureImportPaths(): Promise<void> {
-  if (!HOST_CAPABILITIES.hostPython) {
+  if (!HOST_CAPABILITIES.pythonVenv) {
     // pythonXY._pth holds the embedded runtime's import roots; site-packages
     // must come before vs-scripts so pip-installed packages win over bundled
     // scripts.

@@ -2,7 +2,8 @@
 //
 // Which Python the plugin environment runs, and so which lock pins it. On
 // Windows that is the embedded runtime Vapourkit ships (PYTHON_VERSION); on
-// Linux it is the host Python the venv was made from, read off its
+// Linux it is the Python the venv was made from (the managed one, or the
+// host's for venvs made before it or when it could not be had), read off its
 // site-packages folder.
 
 import { PYTHON_VERSION } from '../constants';

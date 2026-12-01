@@ -12,7 +12,8 @@
 // creates a venv. When the old interpreter is removed outright, bin/python3
 // does not start at all.
 //
-// The only fix is a new venv from a supported host Python; native wheels are
+// The only fix is a new venv, which setup now builds on the managed Python
+// (pythonEnv/managedPython.ts) that host upgrades do not touch; native wheels are
 // built per Python version, so nothing in the old site-packages carries over.
 
 import { promises as fs } from 'fs';

@@ -31,7 +31,7 @@ Linux testing builds are available on the [nightly releases page](https://github
 2. Make the downloaded AppImage executable: `chmod +x Vapourkit-*.AppImage`.
 3. Run it with `./Vapourkit-*.AppImage`, then click **Start Setup** when prompted.
 
-The AppImage contains Vapourkit itself, but relies on your distribution's Python, FFmpeg, and Vulkan driver. If FUSE is unavailable, run it with `APPIMAGE_EXTRACT_AND_RUN=1 ./Vapourkit-*.AppImage`.
+The AppImage contains Vapourkit itself, but relies on your distribution's FFmpeg and Vulkan driver; setup downloads its own Python. If FUSE is unavailable, run it with `APPIMAGE_EXTRACT_AND_RUN=1 ./Vapourkit-*.AppImage`.
 
 First-run setup creates a private virtual environment and installs VapourSynth, plugins, and models under `~/.config/vapourkit-gui/data/`. It does not install Python packages globally or require `sudo`. Replacing the AppImage with a newer build preserves this data, your settings, queue, models, and custom templates. Vapourkit refreshes bundled files when needed.
 
@@ -41,7 +41,7 @@ First-run setup creates a private virtual environment and installs VapourSynth, 
 2. Make the downloaded AppImage executable: `chmod +x Vapourkit-*.AppImage`.
 3. Run it with `./Vapourkit-*.AppImage`, then click **Start Setup** when prompted.
 
-The AppImage contains Vapourkit itself; it deliberately uses your distribution's Python, FFmpeg, and Vulkan driver. If FUSE is unavailable, run it with `APPIMAGE_EXTRACT_AND_RUN=1 ./Vapourkit-*.AppImage`.
+The AppImage contains Vapourkit itself; it deliberately uses your distribution's FFmpeg and Vulkan driver; setup downloads its own Python. If FUSE is unavailable, run it with `APPIMAGE_EXTRACT_AND_RUN=1 ./Vapourkit-*.AppImage`.
 
 First-run setup creates a private virtual environment and installs VapourSynth, plugins, and models under `~/.config/vapourkit-gui/data/`. It never installs Python packages globally or requires `sudo`. Replacing the AppImage with a newer build preserves this data, your settings, queue, models, and custom templates; Vapourkit refreshes bundled files when needed.
 
@@ -89,11 +89,10 @@ See the [Vapourkit documentation](https://www.vapourkit.app/introduction/) for i
 
 Before first launch, install the following through your distribution's package manager:
 
-- Python **3.12 or 3.13**, including its `venv`/`ensurepip` package.
 - `ffmpeg` and `ffprobe` on `PATH`.
 - The Vulkan loader and a working GPU driver/ICD, such as Mesa's Vulkan driver on supported AMD/Intel hardware or NVIDIA's proprietary driver.
 
-Vapourkit checks for Python and FFmpeg before setup. `video-compare` is optional on Linux. Package names vary by distribution, so use the names supplied by your distribution rather than copying commands intended for another release.
+Setup downloads its own Python (with [uv](https://github.com/astral-sh/uv)) into the data folder; it falls back to your distribution's Python 3.12 to 3.14, with its `venv` package, only when that download fails. `video-compare` is optional on Linux. Package names vary by distribution, so use the names supplied by your distribution rather than copying commands intended for another release.
 
 You can also install `video-compare` through Linuxbrew. The AppImage detects the usual Linuxbrew locations even when launched from the desktop.
 

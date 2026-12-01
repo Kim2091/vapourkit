@@ -16,7 +16,7 @@ import { exe, type Platform } from './types';
 
 export interface PathsOptions {
   /**
-   * Linux only: the venv's site-packages, which follows the host Python's
+   * Linux only: the venv's site-packages, which follows its base Python's
    * X.Y. Production asks the interpreter (constants.ts); without it this is
    * lib/python<fallbackPythonXY>/site-packages.
    */

@@ -16,8 +16,8 @@ export interface Capabilities {
   /** The inference backends this build offers, and the one a setting it cannot run falls back to. */
   backends: BackendId[];
   defaultBackend: BackendId;
-  /** Setup builds a virtual environment on the host's Python rather than unpacking one. */
-  hostPython: boolean;
+  /** The runtime is a virtual environment (built on the Python uv installs) rather than an unpacked embedded Python. */
+  pythonVenv: boolean;
   /** FFmpeg is a host prerequisite (the distribution's package) rather than downloaded. */
   hostFfmpeg: boolean;
   /** Setup installs the video-compare tool; elsewhere it is found on PATH. */
@@ -30,7 +30,7 @@ export function capabilitiesFor(platform: Platform): Capabilities {
     pathsCaseSensitive: !windows,
     backends: getBackendsForPlatform(platform).map(backend => backend.id),
     defaultBackend: getDefaultBackendForPlatform(platform),
-    hostPython: !windows,
+    pythonVenv: !windows,
     hostFfmpeg: !windows,
     bundledVideoCompare: windows,
   };

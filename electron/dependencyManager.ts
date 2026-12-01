@@ -94,7 +94,7 @@ export class DependencyManager {
     const bsExists = await fs.pathExists(PATHS.BESTSOURCE_DLL);
     // An embedded runtime counts as a whole: python.exe alone survives an
     // interrupted extraction (see setupEmbeddedPython).
-    const pythonExists = HOST_CAPABILITIES.hostPython
+    const pythonExists = HOST_CAPABILITIES.pythonVenv
       ? await fs.pathExists(PATHS.PYTHON)
       : (await missingEmbeddedFiles()).length === 0;
     // video-compare has an official bundled Windows binary only. On Linux it

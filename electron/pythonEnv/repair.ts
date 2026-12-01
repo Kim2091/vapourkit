@@ -276,7 +276,7 @@ export async function repairEnvironment(reporter: SetupReporter, report: UpdateR
   await ensurePipWorks(reporter);
   // Installs from before the setup step existed have no VSScript config
   // on Linux; writing it is one Python start, so only when it is absent.
-  if (HOST_CAPABILITIES.hostPython && !await vapourSynthConfigMentionsVenv()) {
+  if (HOST_CAPABILITIES.pythonVenv && !await vapourSynthConfigMentionsVenv()) {
     await configureVapourSynthForVenv();
   }
   await enforceVapourSynthPin(reporter);

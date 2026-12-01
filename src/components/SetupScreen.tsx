@@ -32,7 +32,7 @@ export const SetupScreen = memo<SetupScreenProps>(({
   onRetryPlugins,
   onContinueWithoutPlugins,
 }: SetupScreenProps) => {
-  const { bundledVideoCompare, hostPython, hostFfmpeg } = window.electronAPI.capabilities;
+  const { bundledVideoCompare, pythonVenv, hostFfmpeg } = window.electronAPI.capabilities;
 
   // Define the setup steps with their expected component names, in the order the
   // backend emits them. Component names use startsWith matching because the
@@ -42,9 +42,9 @@ export const SetupScreen = memo<SetupScreenProps>(({
       ...(!bundledVideoCompare ? [] : [{ id: 'video-compare', name: 'Video Compare Tool', description: 'Side-by-side comparison viewer', component: 'Video Compare Tool' }]),
       {
         id: 'python',
-        name: hostPython ? 'Python virtual environment' : 'Python & VapourSynth',
-        description: hostPython
-          ? 'VapourSynth installed in a Python virtual environment'
+        name: pythonVenv ? 'Python virtual environment' : 'Python & VapourSynth',
+        description: pythonVenv
+          ? 'A managed Python with VapourSynth, in a virtual environment'
           : 'Managed Python runtime with VapourSynth from PyPI',
         component: 'Python Embedded'
       },
@@ -68,7 +68,7 @@ export const SetupScreen = memo<SetupScreenProps>(({
     ];
 
     return steps;
-  }, [hasCudaSupport, bundledVideoCompare, hostPython, hostFfmpeg]);
+  }, [hasCudaSupport, bundledVideoCompare, pythonVenv, hostFfmpeg]);
 
   // Track which steps are completed, in progress, or pending
   const stepStatuses = useMemo(() => {
@@ -157,11 +157,11 @@ export const SetupScreen = memo<SetupScreenProps>(({
           {/* Main Card */}
           <div className="bg-ink-850 rounded-xl p-6 border border-ink-800">
             <h2 className="text-lg font-semibold mb-2">
-              {hostPython ? 'Set Up Required Components' : 'Download Required Components'}
+              {pythonVenv ? 'Set Up Required Components' : 'Download Required Components'}
             </h2>
             <p className="text-ink-400 text-sm mb-4">
-              {hostPython
-                ? 'Vapourkit will create a Python virtual environment and install the components below. FFmpeg and FFprobe must already be installed by your distribution.'
+              {pythonVenv
+                ? 'Vapourkit will download its own Python and install the components below. FFmpeg and FFprobe must already be installed by your distribution.'
                 : "The following components will be downloaded and installed to the application's data folder:"}
             </p>
 
