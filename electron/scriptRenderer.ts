@@ -368,8 +368,14 @@ export class ScriptRenderer {
     // Where the main chain's segment starts, in its source's frames: what a
     // picture from another timeline is lined up against. Side chains are
     // never trimmed, so for them it is always 0.
-    const segment = config.timeline ? undefined : config.segment;
-    const mainFirst = !config.validationMode && segment?.enabled ? segment.startFrame : 0;
+    //
+    // A timeline takes no segment, with one exception: a preview of one clip
+    // that has its own workflow (the renderer sends that workflow as the
+    // chain and the clip's frames of the edit as the segment). The clip's
+    // steps then start from its stretch, as they do in a render, where they
+    // also count from 0.
+    const segment = config.timeline && !config.generatePreviewOutputs ? undefined : config.segment;
+    const mainFirst = !config.timeline && !config.validationMode && segment?.enabled ? segment.startFrame : 0;
 
     const backendHelper = this.generateBackendHelper(defaultBackend);
     let filterCode = '';

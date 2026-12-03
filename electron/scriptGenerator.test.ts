@@ -1007,4 +1007,37 @@ describe('a clip with its own workflow', () => {
     const script = await generateTimeline([customFilter(0, 'CAS Sharpen')], plan(), false);
     expect(script).not.toContain('vk_splice_over');
   });
+
+  // The preview of one such clip: the renderer sends its workflow as the
+  // chain and its frames of the edit as the segment, so its steps get tabs.
+  it('previews one clip through its own steps, from its stretch of the edit', async () => {
+    const generator = new VapourSynthScriptGenerator('win32');
+    const own = customFilter(0, 'Deinterlace', 'clip = core.std.SeparateFields(clip)');
+    const scriptPath = await generator.generateScript({
+      inputVideo: 'C:\\videos\\input.mkv',
+      filters: [own],
+      generatePreviewOutputs: true,
+      timeline: plan(),
+      segment: { enabled: true, startFrame: 100, endFrame: 160 },
+    });
+    const script = await fs.readFile(scriptPath, 'utf-8');
+    await generator.cleanupScript(scriptPath);
+    const trim = script.indexOf('clip = core.std.Trim(clip, first=100, last=159)');
+    expect(trim).toBeGreaterThan(script.indexOf('clip = vk_timeline('));
+    expect(script.indexOf('_vk_set_output(original_clip, 0, "Source")')).toBeGreaterThan(trim);
+    expect(script).toContain('_vk_set_output(clip, 1, "1. Deinterlace")');
+  });
+
+  it('keeps a render of a timeline whole, whatever segment comes with it', async () => {
+    const generator = new VapourSynthScriptGenerator('win32');
+    const scriptPath = await generator.generateScript({
+      inputVideo: 'C:\\videos\\input.mkv',
+      filters: [],
+      timeline: plan(),
+      segment: { enabled: true, startFrame: 100, endFrame: 160 },
+    });
+    const script = await fs.readFile(scriptPath, 'utf-8');
+    await generator.cleanupScript(scriptPath);
+    expect(script).not.toContain('core.std.Trim(clip, first=100');
+  });
 });

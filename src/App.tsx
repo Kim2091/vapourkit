@@ -21,7 +21,8 @@ import { TrackPopover, type TrackPopoverTarget } from './components/TrackPopover
 import { timelineSourceOf, useTimeline } from './hooks/useTimeline';
 import { useTimelineShortcuts, type TimelineKeyAction } from './hooks/useTimelineShortcuts';
 import { useUndoRedoShortcuts } from './hooks/useUndoRedoShortcuts';
-import { addClip, EMPTY_TIMELINE, setClipWorkflow, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, type Timeline } from './utils/timeline';
+import type { TimelinePlan } from '../electron/ipc/types';
+import { addClip, EMPTY_TIMELINE, placedById, setClipWorkflow, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, type Timeline } from './utils/timeline';
 import { timelineTrackRows } from './utils/timelineTracks';
 import { getBackendDescriptor, normalizeBackendForCurrentPlatform } from './utils/backends';
 import { hasUnbuiltEngineModel } from './utils/modelUtils';
@@ -326,6 +327,42 @@ function App() {
     };
   }, [timelinePlan, timelineFrames, videoInfo]);
   const stageSegment = timelinePlan ? WHOLE_VIDEO : segment;
+
+  // The clip selected in the track editor, and the workflow being edited:
+  // its own when it has one, the whole video's otherwise. The Filters column,
+  // the visual editors and the grade all work on this one.
+  const selectedClipIndex = tl.show && !queueStore.showQueue
+    ? tl.timeline.items.filter(item => item.kind === 'clip').findIndex(item => item.id === tl.selectedId)
+    : -1;
+  const selectedPlaced = selectedClipIndex >= 0 && tl.selectedId ? placedById(tl.timeline, tl.selectedId) : null;
+  const selectedClip = selectedPlaced?.item.kind === 'clip' ? selectedPlaced.item : undefined;
+  const clipWorkflow = selectedClip?.workflow;
+  const selectedClipId = selectedClip?.id ?? null;
+  const handleClipWorkflowChange = useCallback((next: Filter[]) => {
+    if (!selectedClipId) return;
+    applyTimelineEdit(current => setClipWorkflow(current, selectedClipId, next));
+  }, [selectedClipId, applyTimelineEdit]);
+  const workflowFilters = clipWorkflow ?? filters;
+  const setWorkflowFilters = clipWorkflow ? handleClipWorkflowChange : handleSetFilters;
+
+  // While a clip with its own workflow is selected, the preview looks at that
+  // clip through its own steps: its frames of the edit, as a segment, with
+  // its workflow as the chain. The tabs are its steps, so the grade, the crop
+  // editor and a grade's input work on it as they do on the whole video.
+  // The workflows ride in `filters`, not in the plan, so dragging a grade
+  // does not change what the session is keyed on.
+  const focusClip = clipWorkflow && selectedPlaced ? selectedPlaced : null;
+  const focusing = focusClip !== null;
+  const previewPlan = useMemo<TimelinePlan | null>(() => (
+    timelinePlan && focusing
+      ? { ...timelinePlan, items: timelinePlan.items.map(({ workflow: _workflow, ...item }) => item) }
+      : timelinePlan
+  ), [timelinePlan, focusing]);
+  const focusStart = focusClip?.start ?? 0;
+  const focusEnd = focusClip?.end ?? 0;
+  const previewSegment = useMemo<SegmentSelection>(() => (
+    focusEnd > 0 ? { enabled: true, startFrame: focusStart, endFrame: focusEnd } : stageSegment
+  ), [focusStart, focusEnd, stageSegment]);
 
   // Destructure queue store for convenience
   const {
@@ -728,10 +765,10 @@ function App() {
         selectedModel,
         defaultBackend,
         true,
-        filters,
+        workflowFilters,
         numStreams,
-        stageSegment,
-        timelinePlan ?? undefined,
+        previewSegment,
+        previewPlan ?? undefined,
       );
       
       if (result.success) {
@@ -752,7 +789,7 @@ function App() {
     } finally {
       setIsLaunchingPreviewer(false);
     }
-  }, [stageVideo, selectedModel, defaultBackend, filters, numStreams, stageSegment, timelinePlan, addConsoleLog, isLaunchingPreviewer]);
+  }, [stageVideo, selectedModel, defaultBackend, workflowFilters, numStreams, previewSegment, previewPlan, addConsoleLog, isLaunchingPreviewer]);
 
   // Settings column width — pixel-based drag on its left edge, persisted.
   const {
@@ -772,12 +809,12 @@ function App() {
   // which is when the difference starts to matter.
   const chainPreview = useChainPreview({
     videoInfo: stageVideo,
-    filters,
+    filters: workflowFilters,
     selectedModel,
     defaultBackend,
     numStreams,
-    segment: stageSegment,
-    timeline: timelinePlan,
+    segment: previewSegment,
+    timeline: previewPlan,
     previewWidth: 1280,
     liveParameterFilterId: activeFilterEditorId,
     onError: (message, phase) => {
@@ -1049,7 +1086,7 @@ function App() {
   };
 
   const activeFilterEditor = activeFilterEditorId
-    ? filters.find(filter => filter.id === activeFilterEditorId) ?? null
+    ? workflowFilters.find(filter => filter.id === activeFilterEditorId) ?? null
     : null;
   const cropSourceSize = parseFrameSize(stageVideo?.resolution);
   // A visual editor has keys of its own; the editing keys wait until it closes.
@@ -1088,8 +1125,8 @@ function App() {
   }, [playheadFrame, updatePreviewFrame, stageVideo, timelineActive, getTimeline]);
 
   const handleFilterParametersChange = useCallback((filterId: string, parameters: FilterParameterValues) => {
-    handleSetFilters(filters.map(filter => filter.id === filterId ? { ...filter, parameters } : filter));
-  }, [filters, handleSetFilters]);
+    setWorkflowFilters(workflowFilters.map(filter => filter.id === filterId ? { ...filter, parameters } : filter));
+  }, [workflowFilters, setWorkflowFilters]);
 
 
   const {
@@ -1122,7 +1159,7 @@ function App() {
     activeFilterEditorId,
     setActiveFilterEditorId,
     onParametersChange: handleFilterParametersChange,
-    filters,
+    filters: workflowFilters,
     chainPreview,
     cropSourceSize,
     showQueue: queueStore.showQueue,
@@ -1143,13 +1180,13 @@ function App() {
       return;
     }
     const templateOf = (filter: Filter) => filterTemplates.find(t => t.name === filter.preset);
-    const grades = filters
+    const grades = workflowFilters
       .filter(f => f.enabled && isMainChainStep(f) && (f.editor ?? templateOf(f)?.editor)?.type === 'colorGrade')
       .sort((a, b) => b.order - a.order);
     if (grades.length > 0) {
       const prepared = prepareForEditor(grades[0], templateOf(grades[0]));
       if (!prepared) return;
-      handleSetFilters(filters.map(f => (f.id === prepared.id ? prepared : f)));
+      setWorkflowFilters(workflowFilters.map(f => (f.id === prepared.id ? prepared : f)));
       void handleOpenFilterEditor(prepared);
       return;
     }
@@ -1166,18 +1203,18 @@ function App() {
       enabled: true,
       filterType: 'custom',
       preset: template.name,
-      order: filters.reduce((max, f) => Math.max(max, f.order), -1) + 1,
+      order: workflowFilters.reduce((max, f) => Math.max(max, f.order), -1) + 1,
       ...fromTemplate(template),
     };
-    handleSetFilters([...filters, step]);
+    setWorkflowFilters([...workflowFilters, step]);
     void handleOpenFilterEditor(step);
-  }, [colorGrade.editor, setActiveFilterEditorId, videoInfo, filterTemplates, filters, handleSetFilters, handleOpenFilterEditor]);
+  }, [colorGrade.editor, setActiveFilterEditorId, videoInfo, filterTemplates, workflowFilters, setWorkflowFilters, handleOpenFilterEditor]);
 
   const { handlePickLutFile, handleImportLut } = useLutImport({
     filterTemplates,
-    filters,
+    filters: workflowFilters,
     activeFilterEditorId,
-    handleSetFilters,
+    handleSetFilters: setWorkflowFilters,
   });
 
   // The tables the chain's LUT steps ask for. Its own hook because it owns
@@ -1253,20 +1290,6 @@ function App() {
   const handleStart = (model: string, backend: BackendId, steps: Filter[], streams: number, selection: SegmentSelection, benchmark: boolean) =>
     handleUpscale(model, backend, steps, streams, selection, benchmark, timelinePlan);
 
-  // The clip selected in the track editor, and the workflow the Filters
-  // column is editing: its own when it has one, the whole video's otherwise.
-  const selectedClipIndex = tl.show && !queueStore.showQueue
-    ? tl.timeline.items.filter(item => item.kind === 'clip').findIndex(item => item.id === tl.selectedId)
-    : -1;
-  const selectedClip = selectedClipIndex >= 0
-    ? tl.timeline.items.find(item => item.id === tl.selectedId && item.kind === 'clip') as Extract<Timeline['items'][number], { kind: 'clip' }> | undefined
-    : undefined;
-  const clipWorkflow = selectedClip?.workflow;
-  const handleClipWorkflowChange = useCallback((next: Filter[]) => {
-    if (!selectedClip) return;
-    applyTimelineEdit(current => setClipWorkflow(current, selectedClip.id, next));
-  }, [selectedClip, applyTimelineEdit]);
-
   // The track whose settings are open from its name in the track editor.
   const [trackPopover, setTrackPopover] = useState<TrackPopoverTarget | null>(null);
   const closeTrackPopover = useCallback(() => setTrackPopover(null), []);
@@ -1316,7 +1339,7 @@ function App() {
   const timelineToggles = (
     <span className="inline-flex items-center gap-1.5">
       {toggleButton('Tracks', true, () => { void handleToggleTimeline(); }, 'Close the track editor')}
-      {toggleButton('Grade', Boolean(colorGrade.editor), handleToggleGrade, colorGrade.editor ? 'Close the grade' : 'Colour grade this video')}
+      {toggleButton('Grade', Boolean(colorGrade.editor), handleToggleGrade, colorGrade.editor ? 'Close the grade' : clipWorkflow ? `Colour grade Clip ${selectedClipIndex + 1}` : 'Colour grade this video')}
     </span>
   );
   const timelineTransport = (
@@ -1340,6 +1363,15 @@ function App() {
   );
 
   // The grading controls, under the picture or beside it (dockBeside).
+  // Grade for the whole video or the selected clip alone. A clip's own
+  // workflow starts as a copy of the whole video's, ids and all, so the grade
+  // open now carries over to the clip's copy of it, and back.
+  const gradeScope = selectedClip ? {
+    clipNumber: selectedClipIndex + 1,
+    isClip: Boolean(clipWorkflow),
+    onWhole: () => tl.select(null),
+    onClip: () => applyTimelineEdit(current => setClipWorkflow(current, selectedClip.id, structuredClone(filters))),
+  } : null;
   const gradeDock = (orientation: 'row' | 'column') => (
     <ColorGradeDock
       orientation={orientation}
@@ -1355,9 +1387,10 @@ function App() {
       canAutoBalance={scopeSample !== null}
       onImportLut={handleImportLut}
       tools={toolRail}
+      scope={gradeScope}
       match={activeFilterEditor && activeFilterEditor.variables?.match_colours ? {
         filter: activeFilterEditor,
-        filters,
+        filters: workflowFilters,
         onSetParameter: (name, value) => handleFilterParametersChange(
           activeFilterEditor.id, { ...activeFilterEditor.parameters, [name]: value }),
       } : null}
@@ -1611,7 +1644,7 @@ function App() {
                     colorimetrySettings={colorimetrySettings}
                     videoInfo={videoInfo}
                     filterTemplates={filterTemplates}
-                    filters={clipWorkflow ?? filters}
+                    filters={workflowFilters}
                     onImportClick={() => {
                       setModalMode('import');
                       setShowImportModal(true);
@@ -1621,16 +1654,17 @@ function App() {
                       await loadUninitializedModels();
                     }}
                     onColorimetryChange={handleColorimetryChange}
-                    onFiltersChange={clipWorkflow ? handleClipWorkflowChange : handleSetFilters}
+                    onFiltersChange={setWorkflowFilters}
                     onSaveTemplate={saveTemplate}
                     onDeleteTemplate={deleteTemplate}
                     onRestoreTemplates={restoreTemplates}
                     onRefreshTemplates={loadTemplates}
-                    // The visual editors work on the whole video's steps for now.
-                    onOpenFilterEditor={clipWorkflow ? undefined : handleOpenFilterEditor}
+                    onOpenFilterEditor={handleOpenFilterEditor}
                     openEditorId={activeFilterEditorId}
                     lut={lutPanel}
-                    beginStepPatch={beginStepPatch}
+                    // A long job's result lands on the whole video's steps; a
+                    // clip's workflow takes it through the panel's own edit.
+                    beginStepPatch={clipWorkflow ? undefined : beginStepPatch}
                     chainEpoch={chainEpoch}
                   />
 

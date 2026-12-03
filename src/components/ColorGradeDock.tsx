@@ -93,7 +93,50 @@ interface ColorGradeDockProps {
     filters: Filter[];
     onSetParameter: (name: string, value: string | number | boolean) => void;
   } | null;
+  /**
+   * What the grade applies to, while a clip is selected in the track editor:
+   * the whole video, or that clip alone through its own workflow.
+   */
+  scope?: GradeScope | null;
 }
+
+export interface GradeScope {
+  clipNumber: number;
+  /** The clip has its own workflow, so this grade is that clip's. */
+  isClip: boolean;
+  onWhole: () => void;
+  onClip: () => void;
+}
+
+/** "Grade for: Whole video | Clip N", in the dock's title bar. */
+const GradeScopeSwitch = ({ scope, disabled }: { scope: GradeScope; disabled: boolean }) => {
+  const option = (label: string, active: boolean, onClick: () => void, title: string) => (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled || active}
+      aria-pressed={active}
+      title={title}
+      style={{ fontSize: GRADE_TYPE.button }}
+      className={`px-2 h-[20px] whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 ${
+        active ? 'bg-accent-500/15 text-accent-400 cursor-default' : 'text-ink-400 hover:text-ink-100 disabled:opacity-40'
+      }`}
+    >
+      {label}
+    </button>
+  );
+  return (
+    <div role="group" aria-label="Grade for" className="flex items-center gap-1.5 flex-shrink-0 self-center">
+      <span className="text-ink-500 whitespace-nowrap" style={{ fontSize: GRADE_TYPE.label }}>Grade for</span>
+      <span className="inline-flex rounded border border-ink-750 overflow-hidden divide-x divide-ink-750">
+        {option('Whole video', !scope.isClip, scope.onWhole,
+          `Grade every clip together. Clip ${scope.clipNumber} keeps its own workflow; this deselects it.`)}
+        {option(`Clip ${scope.clipNumber}`, scope.isClip, scope.onClip,
+          `Give Clip ${scope.clipNumber} its own workflow, starting as a copy of the whole video's, and grade it alone`)}
+      </span>
+    </div>
+  );
+};
 
 const DOCK_SCOPES: ScopeKind[] = ['parade', 'waveform', 'vectorscope', 'histogram'];
 
@@ -386,6 +429,7 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
   tools,
   match = null,
   orientation = 'row',
+  scope = null,
 }: ColorGradeDockProps) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -533,6 +577,7 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
         </span>
         <span className="text-ink-500 truncate min-w-[3em]" style={{ fontSize: GRADE_TYPE.label }}>{stepLabel}</span>
       </div>
+      {scope && <GradeScopeSwitch scope={scope} disabled={disabled} />}
     </div>
   );
   const sectionTitle = (text: string) => (
@@ -618,6 +663,7 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
           </span>
           <span className="text-ink-500 truncate min-w-[3em]" style={{ fontSize: GRADE_TYPE.label }}>{stepLabel}</span>
         </div>
+        {scope && <GradeScopeSwitch scope={scope} disabled={disabled} />}
 
         {/* Match and balance, first and in that order: the match runs before
             the grade, and balancing is where a grade starts. They are a strip
