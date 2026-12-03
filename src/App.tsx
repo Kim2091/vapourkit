@@ -77,6 +77,12 @@ import { useWorkflowDocument } from './hooks/useWorkflowDocument';
 import { viewOf } from './utils/workflowDocument';
 import { toQueueWorkflow, WHOLE_VIDEO } from './utils/workflowSettings';
 
+/** The editing keys App answers; zoom and snapping are the timeline panel's own. */
+const APP_TIMELINE_KEYS: readonly TimelineKeyAction[] = [
+  'split', 'lift', 'ripple-delete', 'trim-in', 'trim-out',
+  'play', 'pause', 'back', 'previous-cut', 'next-cut', 'deselect',
+];
+
 function parseFrameSize(resolution: string | undefined): { width: number; height: number } | null {
   const match = resolution?.match(/(\d+)\s*[xX]\s*(\d+)/);
   if (!match) return null;
@@ -1076,6 +1082,9 @@ function App() {
       case 'next-cut':
         handleTimelineSeek(Math.min(neighbouringCut(current, at, 1), last));
         return;
+      case 'deselect':
+        tl.select(null);
+        return;
     }
     // The rest change the edit, which a run in progress was started with.
     if (isProcessing) return;
@@ -1105,7 +1114,7 @@ function App() {
     : null;
   const cropSourceSize = parseFrameSize(stageVideo?.resolution);
   // A visual editor has keys of its own; the editing keys wait until it closes.
-  useTimelineShortcuts(timelineActive && !activeFilterEditorId, handleTimelineKey);
+  useTimelineShortcuts(timelineActive && !activeFilterEditorId, handleTimelineKey, APP_TIMELINE_KEYS);
 
   const handleOpenFilterEditor = useCallback(async (filter: Filter) => {
     if (!stageVideo) {

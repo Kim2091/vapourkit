@@ -12,6 +12,7 @@
 //
 // All the decisions live in utils/timeline.ts. This file is the pixels.
 
+import { useTimelineShortcuts, type TimelineKeyAction } from '../hooks/useTimelineShortcuts';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Film, Magnet, Maximize2, Plus, Redo, Scissors, Trash2, Undo, VolumeX, ZoomIn, ZoomOut,
@@ -99,6 +100,8 @@ const ROW_GAP = 6;
 /** Room after the last clip, so there is somewhere to drop one at the end. */
 const TAIL = 120;
 const MAX_PX_PER_FRAME = 24;
+const PANEL_KEYS: readonly TimelineKeyAction[] = ['zoom-fit', 'snap'];
+
 /** How close, in pixels, a drag has to come to something to snap to it. */
 const SNAP_PX = 8;
 /** A press becomes a move only after this much travel, so a click stays a click. */
@@ -256,6 +259,16 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
     }
     setZoom(clamped);
   }, [minZoom, pxPerFrame]);
+
+  // The view's own keys, as Resolve has them: Shift+Z fits the edit, N snaps.
+  const fitAll = useCallback(() => {
+    setZoom(null);
+    if (scrollRef.current) scrollRef.current.scrollLeft = 0;
+  }, []);
+  useTimelineShortcuts(true, action => {
+    if (action === 'zoom-fit') fitAll();
+    else if (action === 'snap') setSnap(value => !value);
+  }, PANEL_KEYS);
 
   // Ctrl+wheel zooms about the pointer; a plain wheel travels along the timeline.
   useEffect(() => {
@@ -448,13 +461,13 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
 
         <span className="w-px h-3.5 bg-ink-750 mx-1" />
 
-        <button type="button" className={TOOL} disabled={!canSplit} onClick={split} title="Split at the playhead — S">
+        <button type="button" className={TOOL} disabled={!canSplit} onClick={split} title="Split at the playhead — Ctrl+B">
           <Scissors className={TOOL_ICON} />
         </button>
-        <button type="button" className={TOOL} disabled={!canSplit} onClick={() => trimTo('in')} title="Trim the start of the clip to the playhead — I">
+        <button type="button" className={TOOL} disabled={!canSplit} onClick={() => trimTo('in')} title="Trim the start of the clip to the playhead — Shift+[">
           <ArrowLeftToLine className={TOOL_ICON} />
         </button>
-        <button type="button" className={TOOL} disabled={!canSplit} onClick={() => trimTo('out')} title="Trim the end of the clip to the playhead — O">
+        <button type="button" className={TOOL} disabled={!canSplit} onClick={() => trimTo('out')} title="Trim the end of the clip to the playhead — Shift+]">
           <ArrowRightToLine className={TOOL_ICON} />
         </button>
 
@@ -465,7 +478,7 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
           className={TOOL}
           disabled={disabled || !selectedPlaced}
           onClick={() => selectedId && onChange(liftDelete(timeline, selectedId))}
-          title="Remove the selected clip and leave a gap — Delete"
+          title="Remove the selected clip and leave a gap — Backspace"
         >
           <Trash2 className={TOOL_ICON} />
         </button>
@@ -474,7 +487,7 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
           className={TOOL}
           disabled={disabled || !selectedPlaced}
           onClick={() => selectedId && onChange(rippleDelete(timeline, selectedId))}
-          title="Remove the selected clip and close the gap — Shift+Delete"
+          title="Remove the selected clip and close the gap — Delete or Shift+Backspace"
         >
           <ListX className={TOOL_ICON} />
         </button>
@@ -507,7 +520,7 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
           className={`${TOOL} ${snap ? '!text-accent-400 bg-accent-500/12' : ''}`}
           aria-pressed={snap}
           onClick={() => setSnap(value => !value)}
-          title={snap ? 'Snapping is on: a moved clip lands on a cut or the playhead' : 'Snapping is off: a moved clip lands where you drop it'}
+          title={snap ? 'Snapping is on: a moved clip lands on a cut or the playhead — N' : 'Snapping is off: a moved clip lands where you drop it — N'}
         >
           <Magnet className={TOOL_ICON} />
         </button>
@@ -517,7 +530,7 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
         <button type="button" className={TOOL} disabled={empty} onClick={() => zoomAbout(pxPerFrame * 1.6)} title="Zoom in — Ctrl+scroll">
           <ZoomIn className={TOOL_ICON} />
         </button>
-        <button type="button" className={TOOL} disabled={empty} onClick={() => { setZoom(null); if (scrollRef.current) scrollRef.current.scrollLeft = 0; }} title="Fit the whole timeline">
+        <button type="button" className={TOOL} disabled={empty} onClick={fitAll} title="Fit the whole timeline — Shift+Z">
           <Maximize2 className={TOOL_ICON} />
         </button>
         {trailing && <span className="w-px h-3.5 bg-ink-750 mx-1" />}

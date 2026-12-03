@@ -12,21 +12,32 @@ export type TimelineKeyAction =
   | 'pause'
   | 'back'
   | 'previous-cut'
-  | 'next-cut';
+  | 'next-cut'
+  | 'deselect'
+  | 'zoom-fit'
+  | 'snap';
 
 /**
  * Which edit a key press asks for, or null. Kept apart from the listener so
- * the bindings can be read, and tested, in one place:
+ * the bindings can be read, and tested, in one place. They are DaVinci
+ * Resolve's defaults (Edit page, Windows and Linux), so hands that know
+ * Resolve already know these:
  *
- *   S, Ctrl+K        split at the playhead
- *   Delete           remove the selected clip, leaving a gap
- *   Shift+Delete     remove it and close the gap (Backspace does the same as Delete)
- *   I, O             trim the clip under the playhead to start, or end, here
- *   J, K, L          back a second, pause, play
- *   Up, Down         the previous and the next cut
+ *   Ctrl+B, Ctrl+\        split at the playhead (Razor, Split Clip)
+ *   Backspace             remove the selected clip, leaving a gap (Delete Selected)
+ *   Delete, Shift+Backspace  remove it and close the gap (Ripple Delete)
+ *   Shift+[, Shift+]      trim the clip under the playhead to start, or end, here
+ *   J, K, L               back a second, stop, play (Resolve's J plays in
+ *                         reverse; the preview only plays forward)
+ *   Up, Down              the previous and the next cut
+ *   Shift+Z               fit the whole edit in view
+ *   N                     snapping on or off
+ *   Ctrl+Shift+A          deselect
  *
- * Space, the arrows, Home and End are the scrubber's, and work the same on a
- * timeline. Undo and redo go through useUndoRedoShortcuts.
+ * Space, the arrows (Shift for a second), Home and End are the scrubber's,
+ * and work the same on a timeline. Undo and redo go through
+ * useUndoRedoShortcuts. I and O are left free: Resolve marks in and out with
+ * them, and an edit here has no in and out to mark.
  */
 export function timelineKeyAction(event: {
   key: string;
@@ -38,17 +49,28 @@ export function timelineKeyAction(event: {
 }): TimelineKeyAction | null {
   if (event.altKey) return null;
   const command = event.ctrlKey || event.metaKey;
-  if (command) return event.code === 'KeyK' && !event.shiftKey ? 'split' : null;
+  const shift = event.shiftKey;
+  if (command) {
+    if (!shift && (event.code === 'KeyB' || event.code === 'Backslash')) return 'split';
+    if (shift && event.code === 'KeyA') return 'deselect';
+    return null;
+  }
 
-  if (event.code === 'Delete' || event.code === 'Backspace') return event.shiftKey ? 'ripple-delete' : 'lift';
-  if (event.shiftKey) return null;
+  if (event.code === 'Backspace') return shift ? 'ripple-delete' : 'lift';
+  if (event.code === 'Delete') return 'ripple-delete';
+  if (shift) {
+    switch (event.code) {
+      case 'BracketLeft': return 'trim-in';
+      case 'BracketRight': return 'trim-out';
+      case 'KeyZ': return 'zoom-fit';
+      default: return null;
+    }
+  }
   switch (event.code) {
-    case 'KeyS': return 'split';
-    case 'KeyI': return 'trim-in';
-    case 'KeyO': return 'trim-out';
     case 'KeyJ': return 'back';
     case 'KeyK': return 'pause';
     case 'KeyL': return 'play';
+    case 'KeyN': return 'snap';
     case 'ArrowUp': return 'previous-cut';
     case 'ArrowDown': return 'next-cut';
     default: return null;
@@ -56,13 +78,20 @@ export function timelineKeyAction(event: {
 }
 
 /**
- * Listens for the editing keys while `active`. Like the scrubber's, the
+ * Listens for the editing keys while `active`, all of them or `only` some. Like the scrubber's, the
  * listener leaves alone a key a control has already taken (defaultPrevented)
  * and anything typed into a field.
  */
-export function useTimelineShortcuts(active: boolean, onAction: (action: TimelineKeyAction) => void): void {
+export function useTimelineShortcuts(
+  active: boolean,
+  onAction: (action: TimelineKeyAction) => void,
+  /** The actions this listener answers; the rest are left to another. */
+  only?: readonly TimelineKeyAction[],
+): void {
   const handler = useRef(onAction);
   handler.current = onAction;
+  const answers = useRef(only);
+  answers.current = only;
 
   useEffect(() => {
     if (!active) return;
@@ -76,7 +105,7 @@ export function useTimelineShortcuts(active: boolean, onAction: (action: Timelin
       if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
 
       const action = timelineKeyAction(event);
-      if (!action) return;
+      if (!action || (answers.current && !answers.current.includes(action))) return;
       event.preventDefault();
       handler.current(action);
     };
