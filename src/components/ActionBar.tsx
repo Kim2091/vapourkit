@@ -47,6 +47,8 @@ interface ActionBarProps {
   selectedModel: string | null;
   defaultBackend: BackendId;
   filters: Filter[];
+  /** A clip in the edit has enabled steps of its own. */
+  clipsHaveSteps?: boolean;
   numStreams: number;
   segment: SegmentSelection;
   benchmarkMode: boolean;
@@ -106,6 +108,7 @@ export const ActionBar = memo(function ActionBar({
   selectedModel,
   defaultBackend,
   filters,
+  clipsHaveSteps = false,
   numStreams,
   segment,
   benchmarkMode,
@@ -122,7 +125,7 @@ export const ActionBar = memo(function ActionBar({
   handleStopQueue,
 }: ActionBarProps) {
   const percent = upscaleProgress?.percentage;
-  const noEnabledFilters = filters.filter(f => f.enabled).length === 0;
+  const noEnabledFilters = !clipsHaveSteps && !filters.some(f => f.enabled);
   const showNoFiltersWarning = noEnabledFilters && !isProcessing && !showQueue;
   const isStuck = !isProcessing && upscaleProgress?.type === 'progress';
 

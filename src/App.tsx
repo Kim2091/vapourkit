@@ -342,6 +342,11 @@ function App() {
     if (!selectedClipId) return;
     applyTimelineEdit(current => setClipWorkflow(current, selectedClipId, next));
   }, [selectedClipId, applyTimelineEdit]);
+  // A clip with enabled steps of its own means the edit is not a plain
+  // re-encode, whatever the whole video's steps are.
+  const clipsHaveSteps = timelineActive && tl.timeline.items.some(item => (
+    item.kind === 'clip' && (item.workflow?.some(step => step.enabled) ?? false)
+  ));
   const workflowFilters = clipWorkflow ?? filters;
   const setWorkflowFilters = clipWorkflow ? handleClipWorkflowChange : handleSetFilters;
 
@@ -803,7 +808,7 @@ function App() {
 
   // The in-app previewer. While its session is open the picture comes from
   // VapourSynth at real resolution, through the same script the render uses,
-  // rather than from ffmpeg's 640px JPEG.
+  // rather than from ffmpeg's decode of the source.
   //
   // A fixed width for now; sizing it to the pane arrives with the zoom work,
   // which is when the difference starts to matter.
@@ -1221,11 +1226,27 @@ function App() {
   // two engines and a job per step, and App is long enough already. The
   // filter panel gets one object, so a memo'd panel is not re-rendered by a
   // fresh closure every time App is.
+  // A clip's own steps get their tables the same way: the result lands on
+  // the step in that clip's workflow when the job ends, or nowhere if the
+  // clip, its workflow or the step is gone by then.
+  const beginClipStepPatch = useCallback((stepId: string) => {
+    const clipId = selectedClipId;
+    return (change: (step: Filter) => Filter): boolean => {
+      if (!clipId) return false;
+      const clip = getTimeline().items.find(item => item.id === clipId);
+      const steps = clip?.kind === 'clip' ? clip.workflow : undefined;
+      if (!steps || !steps.some(step => step.id === stepId)) return false;
+      applyTimelineEdit(current => setClipWorkflow(
+        current, clipId, steps.map(step => step.id === stepId ? change(step) : step),
+      ));
+      return true;
+    };
+  }, [selectedClipId, getTimeline, applyTimelineEdit]);
   const lutSteps = useLutSteps({
-    filters,
-    beginStepPatch,
+    filters: workflowFilters,
+    beginStepPatch: clipWorkflow ? beginClipStepPatch : beginStepPatch,
     videoInfo: stageVideo,
-    segment: stageSegment,
+    segment: previewSegment,
     playheadFrame,
     currentWorkflow,
     samplePair: chainPreview.samplePair,
@@ -1662,9 +1683,7 @@ function App() {
                     onOpenFilterEditor={handleOpenFilterEditor}
                     openEditorId={activeFilterEditorId}
                     lut={lutPanel}
-                    // A long job's result lands on the whole video's steps; a
-                    // clip's workflow takes it through the panel's own edit.
-                    beginStepPatch={clipWorkflow ? undefined : beginStepPatch}
+                    beginStepPatch={clipWorkflow ? beginClipStepPatch : beginStepPatch}
                     chainEpoch={chainEpoch}
                   />
 
@@ -1774,6 +1793,7 @@ function App() {
           selectedModel={selectedModel}
           defaultBackend={defaultBackend}
           filters={filters}
+          clipsHaveSteps={clipsHaveSteps}
           numStreams={numStreams}
           segment={stageSegment}
           benchmarkMode={benchmarkMode}
