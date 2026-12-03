@@ -175,6 +175,8 @@ export interface SubtitleTrackRule {
   title?: string;
   isDefault?: boolean;
   forced?: boolean;
+  /** Drawn into the picture instead of kept as a track. One track at most is. */
+  burnIn?: boolean;
 }
 
 export type ExternalTrackProbed = Pick<
@@ -198,6 +200,8 @@ export interface ExternalTrack {
   title?: string;
   isDefault?: boolean;
   forced?: boolean;
+  /** A subtitle file drawn into the picture (SubtitleTrackRule.burnIn). */
+  burnIn?: boolean;
   probed?: ExternalTrackProbed;
 }
 
@@ -242,6 +246,12 @@ export interface ResolvedSubtitleLane {
   title?: string;
   isDefault: boolean;
   forced: boolean;
+  /**
+   * Drawn into the picture, not muxed. Only the first enabled track asking
+   * for it gets it: two sets of words on the picture at once is not a
+   * setting anyone means, so the rest are kept as tracks.
+   */
+  burnIn: boolean;
 }
 
 const TRACK_LANGUAGE_RE = /^[a-zA-Z0-9_-]{1,16}$/;
@@ -356,6 +366,7 @@ export function normalizeSubtitleTrackRules(value: unknown): SubtitleTrackRule[]
       ...(title !== undefined ? { title } : {}),
       ...(typeof raw.isDefault === 'boolean' ? { isDefault: raw.isDefault } : {}),
       ...(typeof raw.forced === 'boolean' ? { forced: raw.forced } : {}),
+      ...(raw.burnIn === true ? { burnIn: true } : {}),
     });
   }
   return [...byOrdinal.values()].sort((a, b) => a.ordinal - b.ordinal);
@@ -424,6 +435,7 @@ export function normalizeExternalTracks(value: unknown): ExternalTrack[] | undef
         ...(title !== undefined ? { title } : {}),
         ...(typeof raw.isDefault === 'boolean' ? { isDefault: raw.isDefault } : {}),
         ...(typeof raw.forced === 'boolean' ? { forced: raw.forced } : {}),
+        ...(raw.burnIn === true ? { burnIn: true } : {}),
         ...(probed ? { probed } : {}),
       });
     }
@@ -687,18 +699,26 @@ export function resolveSubtitleTrackPlan(params: {
   const extById = new Map<string, ExternalTrack>(extSubs.map(t => [t.id, t]));
 
   const tokens = resolveOrderedTokens(sourceCount, extSubs.map(t => t.id), params.subtitleTrackOrder);
-  return tokens.map(token => {
+  let burnTaken = false;
+  const burn = (enabled: boolean, wanted: boolean | undefined): boolean => {
+    if (!enabled || !wanted || burnTaken) return false;
+    burnTaken = true;
+    return true;
+  };
+  return tokens.map((token): ResolvedSubtitleLane => {
     if (token.startsWith('src:')) {
       const ordinal = Number(token.slice(4));
       const sourceTrack = srcByOrdinal.get(ordinal);
       const rule = ruleByOrdinal.get(ordinal);
       const legacyEnabled = params.subtitleTracks === undefined || params.subtitleTracks.includes(ordinal);
+      const enabled = rule ? rule.enabled : legacyEnabled;
       return {
         token,
         origin: 'source',
         ordinal,
         sourceTrack,
-        enabled: rule ? rule.enabled : legacyEnabled,
+        enabled,
+        burnIn: burn(enabled, rule?.burnIn),
         delayMs: rule?.delayMs ?? 0,
         ...(rule?.language !== undefined ? { language: rule.language } : (sourceTrack?.language ? { language: sourceTrack.language } : {})),
         ...(rule?.title !== undefined ? { title: rule.title } : (sourceTrack?.title ? { title: sourceTrack.title } : {})),
@@ -714,6 +734,7 @@ export function resolveSubtitleTrackPlan(params: {
       origin: 'external',
       external: ext,
       enabled: ext.enabled,
+      burnIn: burn(ext.enabled, ext.burnIn),
       delayMs: ext.delayMs ?? 0,
       ...(ext.language !== undefined ? { language: ext.language } : (ext.probed?.language ? { language: ext.probed.language } : {})),
       ...(ext.title !== undefined ? { title: ext.title } : (ext.probed?.title ? { title: ext.probed.title } : {})),

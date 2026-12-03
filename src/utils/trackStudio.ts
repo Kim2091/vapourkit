@@ -234,6 +234,41 @@ export function toggleExclusiveDefault(
   return next;
 }
 
+/**
+ * Draw one subtitle track into the picture, and no other: two tracks drawn
+ * at once would put two sets of words on the frame. The track is switched on.
+ */
+export function setBurnInTrack(
+  encoding: EncodingSettings,
+  targetToken: string,
+  sourceTracks: ContainerTrack[] | undefined,
+): EncodingSettings {
+  const plan = resolveSubtitleTrackPlan({
+    sourceTracks,
+    subtitleTracks: encoding.subtitleTracks,
+    subtitleTrackRules: encoding.subtitleTrackRules,
+    externalTracks: encoding.externalTracks,
+    subtitleTrackOrder: encoding.subtitleTrackOrder,
+  });
+  let next = encoding;
+  for (const lane of plan) {
+    if (lane.token === targetToken) {
+      next = patchSubtitleLane(next, lane.token, sourceTracks, { enabled: true, burnIn: true });
+    } else if (lane.burnIn || ruleAsksBurnIn(encoding, lane.token)) {
+      next = patchSubtitleLane(next, lane.token, sourceTracks, { burnIn: false });
+    }
+  }
+  return next;
+}
+
+/** The track's own setting, whether or not it is the one drawn. */
+function ruleAsksBurnIn(encoding: EncodingSettings, token: string): boolean {
+  if (token.startsWith('src:')) {
+    return Boolean(encoding.subtitleTrackRules?.find(rule => rule.ordinal === Number(token.slice(4)))?.burnIn);
+  }
+  return Boolean(encoding.externalTracks?.find(ext => ext.id === token.slice(4))?.burnIn);
+}
+
 export function setAllTracksEnabled(
   encoding: EncodingSettings,
   type: 'audio' | 'subtitle',

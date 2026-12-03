@@ -251,3 +251,67 @@ describe('a timeline run', () => {
     expect(args.slice(args.indexOf('C:/out.mp4')).join(' ')).toContain('-map 0:v:0 -vf fps=1,scale=-2:720 -f image2pipe');
   });
 });
+
+describe('subtitles burned into the picture', () => {
+  const sourceTracks = [
+    { type: 'subtitle' as const, index: 2, ordinal: 0, codec: 'subrip', language: 'eng', isDefault: true, forced: false },
+    { type: 'subtitle' as const, index: 3, ordinal: 1, codec: 'hdmv_pgs_subtitle', language: 'jpn', isDefault: false, forced: false },
+  ];
+  const twoSubs = { ...metadata, subtitleStreams: 2 };
+  const withRules = (videoArgs: string[]) => ({
+    videoArgs,
+    subtitleTrackRules: [{ ordinal: 0, enabled: true, burnIn: true }, { ordinal: 1, enabled: true }],
+  });
+  const textBurn = { kind: 'text' as const, file: 'C:/tmp/VSR_1.vpy.burn.srt', delayMs: 0 };
+
+  it('draws a text track by its bare name, runs the encode\'s -vf after it, and maps the drawn picture', () => {
+    const args = build({
+      metadata: twoSubs, sourceTracks, burnIn: textBurn,
+      ffmpegConfig: withRules(['-c:v', 'libx264', '-vf', 'setparams=color_primaries=bt709']),
+    });
+    const main = args.slice(0, args.indexOf('C:/out.mp4'));
+    expect(valueOf(main, '-filter_complex')).toBe('[0:v]subtitles=filename=VSR_1.vpy.burn.srt,setparams=color_primaries=bt709[vkburn]');
+    expect(main).not.toContain('-vf');
+    expect(valueOf(main, '-map')).toBe('[vkburn]');
+    // The drawn track is not kept as a stream too; the other one is.
+    expect(main).toContain('1:s:1?');
+    expect(main).not.toContain('1:s:0?');
+    // The preview still reads the pipe.
+    expect(args.slice(args.indexOf('C:/out.mp4')).join(' ')).toContain('-map 0:v:0');
+  });
+
+  it('moves the picture onto the subtitles\' clock for a segment and a delay', () => {
+    const args = build({
+      metadata: twoSubs, sourceTracks, burnIn: { ...textBurn, delayMs: 500 },
+      audioTrim: { start: 10, duration: 5, exact: true },
+      ffmpegConfig: withRules(['-c:v', 'libx264']),
+    });
+    expect(valueOf(args, '-filter_complex')).toBe(
+      '[0:v]setpts=PTS+9.500000/TB,subtitles=filename=VSR_1.vpy.burn.srt,setpts=PTS-9.500000/TB[vkburn]');
+  });
+
+  it('lays a picture track from the source over the output, scaled to it', () => {
+    const args = build({
+      metadata: twoSubs, sourceTracks,
+      burnIn: { kind: 'picture', path: 'C:/in.mp4', ordinal: 1, delayMs: 0 },
+      ffmpegConfig: { videoArgs: ['-c:v', 'libx264'], subtitleTrackRules: [{ ordinal: 1, enabled: true, burnIn: true }] },
+    });
+    expect(valueOf(args, '-filter_complex')).toBe(
+      '[1:s:1]scale=1920:1080[vkburnsub];[0:v][vkburnsub]overlay=eof_action=pass:format=auto[vkburn]');
+  });
+
+  it('draws nothing in a run with no track settings, and keeps its -vf', () => {
+    const args = build({ burnIn: textBurn, ffmpegConfig: { videoArgs: ['-c:v', 'libx264', '-vf', 'scale=1280:-2'] } });
+    expect(args).not.toContain('-filter_complex');
+    expect(valueOf(args, '-vf')).toBe('scale=1280:-2');
+  });
+
+  it('joins a timeline\'s drawn text to its audio graph', () => {
+    const args = build({
+      burnIn: textBurn,
+      timelineAudio: { inputArgs: ['-i', 'C:/a.mkv'], filterComplex: '[1:a:0]anull[vkaudio0]', maps: ['[vkaudio0]'], codecArgs: ['-c:a:0', 'aac', '-sn'] },
+    });
+    expect(valueOf(args, '-filter_complex')).toBe('[1:a:0]anull[vkaudio0];[0:v]subtitles=filename=VSR_1.vpy.burn.srt[vkburn]');
+    expect(args.join(' ')).toContain('-map [vkburn] -map [vkaudio0]');
+  });
+});

@@ -179,3 +179,26 @@ describe('container tracks', () => {
     ]);
   });
 });
+
+describe('burning in subtitles', () => {
+  const sourceTracks = [0, 1, 2].map(ordinal => ({
+    type: 'subtitle' as const, index: ordinal + 1, ordinal, codec: 'subrip', isDefault: false, forced: false,
+  }));
+
+  it('draws the first enabled track that asks, and keeps the others as tracks', () => {
+    const lanes = resolveSubtitleTrackPlan({
+      sourceTracks,
+      subtitleTrackRules: [
+        { ordinal: 0, enabled: false, burnIn: true },
+        { ordinal: 1, enabled: true, burnIn: true },
+        { ordinal: 2, enabled: true, burnIn: true },
+      ],
+    });
+    expect(lanes.map(lane => lane.burnIn)).toEqual([false, true, false]);
+  });
+
+  it('keeps the setting through normalising, and only when it is on', () => {
+    expect(normalizeSubtitleTrackRules([{ ordinal: 0, burnIn: true }, { ordinal: 1, burnIn: 'yes' }]))
+      .toEqual([{ ordinal: 0, enabled: true, burnIn: true }, { ordinal: 1, enabled: true }]);
+  });
+});

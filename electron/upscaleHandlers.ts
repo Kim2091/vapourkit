@@ -32,7 +32,9 @@ import {
 import { buildScriptConfig, drainingUpscales, infoJob, upscaleJob, type ScriptEvaluator } from './videoJobs';
 import { parseTimelineEdl, timelineAudioEncoding, timelineEdlPathFor, type TimelineAudio } from './timelinePlan';
 import { cutSubtitlePathFor, isTextSubtitle, retimeSubtitles, subtitleExtractFormat, timelineTracksFor, type CutSubtitle } from './timelineTracks';
-import { resolveAudioTrackPlan, resolveSubtitleTrackPlan } from './mediaTracks';
+import { resolveAudioTrackPlan, resolveSubtitleTrackPlan, type ResolvedSubtitleLane } from './mediaTracks';
+import { burnInPathFor, type BurnIn } from './subtitleBurnIn';
+import type { FFmpegConfig } from './ffmpegSettingsManager';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import type { VideoProbe } from './videoUtils';
@@ -51,6 +53,72 @@ async function extractSubtitle(input: string, ordinal: number | null, format: 's
 }
 
 /**
+ * The run's enabled subtitle lanes as the Audio & Subtitles panel resolves
+ * them, or none when the advanced arguments drop subtitles (-sn).
+ */
+function runSubtitleLanes(ffmpegConfig: FFmpegConfig, sourceProbe: VideoProbe): ResolvedSubtitleLane[] {
+  const videoArgs = ffmpegConfig.videoArgs ?? [];
+  if (ffmpegConfig.encodingMode === 'advanced' && videoArgs.includes('-sn')) return [];
+  return resolveSubtitleTrackPlan({
+    sourceTracks: sourceProbe.display.tracks,
+    sourceCount: sourceProbe.streams?.subtitleStreams,
+    subtitleTracks: ffmpegConfig.subtitleTracks,
+    subtitleTrackRules: ffmpegConfig.subtitleTrackRules,
+    externalTracks: ffmpegConfig.externalTracks,
+    subtitleTrackOrder: ffmpegConfig.subtitleTrackOrder,
+  }).filter(lane => lane.enabled);
+}
+
+/** A lane's codec: the source stream's, or an added file's extension. */
+function laneCodec(lane: ResolvedSubtitleLane): string | undefined {
+  const external = lane.origin === 'external' && lane.external ? lane.external.path : null;
+  return external ? external.split('.').pop() : lane.sourceTrack?.codec;
+}
+
+/** Refuses a burn-in this ffmpeg cannot draw, before the run starts. */
+async function checkBurnInFilters(kind: BurnIn['kind']): Promise<void> {
+  const ffmpeg = FFmpegManager.getFFmpegPath();
+  if (!ffmpeg) throw new Error('FFmpeg is not available to draw the subtitles.');
+  const filter = kind === 'text' ? 'subtitles' : 'overlay';
+  const { stdout } = await execFileAsync(ffmpeg, ['-hide_banner', '-filters'], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+  if (!new RegExp(`\\s${filter}\\s`).test(stdout)) {
+    throw new Error(kind === 'text'
+      ? 'This FFmpeg cannot draw text subtitles: it was built without libass. Install an FFmpeg with libass, or set the subtitle track to Keep instead of Burn in.'
+      : `This FFmpeg has no ${filter} filter, so it cannot draw picture subtitles. Set the subtitle track to Keep instead of Burn in.`);
+  }
+}
+
+/**
+ * The track a run draws into the picture, ready to draw: a text track
+ * extracted beside the script, or where a picture track's stream is. Null
+ * when no enabled track asks to be burned in.
+ */
+async function prepareBurnIn(
+  scriptPath: string,
+  ffmpegConfig: FFmpegConfig,
+  sourceProbe: VideoProbe,
+  sourcePath: string,
+  log: (line: string) => void,
+): Promise<BurnIn | null> {
+  const lane = runSubtitleLanes(ffmpegConfig, sourceProbe).find(candidate => candidate.burnIn);
+  if (!lane) return null;
+  const external = lane.origin === 'external' && lane.external ? lane.external.path : null;
+  const codec = laneCodec(lane);
+  const name = lane.title || lane.language || 'subtitles';
+  if (isTextSubtitle(codec)) {
+    await checkBurnInFilters('text');
+    const format = subtitleExtractFormat(codec);
+    const file = burnInPathFor(scriptPath, format);
+    await fs.writeFile(file, await extractSubtitle(external ?? sourcePath, external ? null : (lane.ordinal ?? 0), format), 'utf-8');
+    log(`Burning in subtitles "${name}" (${codec ?? 'text'})`);
+    return { kind: 'text', file, delayMs: lane.delayMs };
+  }
+  await checkBurnInFilters('picture');
+  log(`Burning in subtitles "${name}" (${codec ?? 'picture'}), scaled to the output`);
+  return { kind: 'picture', path: external ?? sourcePath, ordinal: external ? 0 : (lane.ordinal ?? 0), delayMs: lane.delayMs };
+}
+
+/**
  * The tracks of a timeline run: every enabled audio and subtitle track of the
  * video, as the Audio & Subtitles panel resolves them, cut by what the script
  * says it cut (the edl beside the script). Text subtitles are retimed into
@@ -63,7 +131,7 @@ async function planTimelineTracks(
   sourceProbe: VideoProbe,
   sourcePath: string,
   log: (line: string) => void,
-): Promise<TimelineAudio> {
+): Promise<{ tracks: TimelineAudio; burnIn: BurnIn | null }> {
   const edlPath = timelineEdlPathFor(scriptPath);
   const edl = parseTimelineEdl(await fs.readFile(edlPath, 'utf-8').catch(() => ''));
   if (!edl) {
@@ -89,33 +157,34 @@ async function planTimelineTracks(
     defaults: { mode: ffmpegConfig.encodingMode ?? 'simple', ...ffmpegConfig.simpleAudioDefaults },
   }).filter(lane => lane.enabled);
 
-  const subtitleLanes = advanced && videoArgs.includes('-sn') ? [] : resolveSubtitleTrackPlan({
-    sourceTracks,
-    sourceCount: streams?.subtitleStreams,
-    subtitleTracks: ffmpegConfig.subtitleTracks,
-    subtitleTrackRules: ffmpegConfig.subtitleTrackRules,
-    externalTracks: ffmpegConfig.externalTracks,
-    subtitleTrackOrder: ffmpegConfig.subtitleTrackOrder,
-  }).filter(lane => lane.enabled);
-
   const subtitles: CutSubtitle[] = [];
-  for (const lane of subtitleLanes) {
+  let burnIn: BurnIn | null = null;
+  for (const lane of runSubtitleLanes(ffmpegConfig, sourceProbe)) {
     const external = lane.origin === 'external' && lane.external ? lane.external.path : null;
-    const codec = external ? external.split('.').pop() : lane.sourceTrack?.codec;
+    const codec = laneCodec(lane);
     const name = lane.title || lane.language || `subtitle ${subtitles.length + 1}`;
     if (!external && !isTextSubtitle(codec)) {
-      log(`Timeline: subtitles "${name}" are pictures (${codec ?? 'unknown'}), which cannot be cut with the edit yet, so they are left out`);
+      log(`Timeline: subtitles "${name}" are pictures (${codec ?? 'unknown'}), which cannot be cut with the edit yet, so they are left out${lane.burnIn ? ' and not burned in' : ''}`);
       continue;
     }
     const format = subtitleExtractFormat(codec);
     const text = await extractSubtitle(external ?? sourcePath, external ? null : (lane.ordinal ?? 0), format);
     // An added file is timed against the loaded video, so it is cut as that video is.
+    const cut = retimeSubtitles(text, format, edl, sourcePath);
+    if (lane.burnIn) {
+      await checkBurnInFilters('text');
+      const file = burnInPathFor(scriptPath, format);
+      await fs.writeFile(file, cut, 'utf-8');
+      log(`Timeline: burning in subtitles "${name}", cut with the edit`);
+      burnIn = { kind: 'text', file, delayMs: lane.delayMs };
+      continue;
+    }
     const file = cutSubtitlePathFor(scriptPath, subtitles.length, format);
-    await fs.writeFile(file, retimeSubtitles(text, format, edl, sourcePath), 'utf-8');
+    await fs.writeFile(file, cut, 'utf-8');
     subtitles.push({ file, lane });
   }
 
-  return timelineTracksFor({
+  const tracks = timelineTracksFor({
     edl,
     sourceOf: path => {
       const probe = probes.get(path);
@@ -126,6 +195,7 @@ async function planTimelineTracks(
     fallback: videoArgs.includes('-an') ? null : timelineAudioEncoding(outputPath, ffmpegConfig.simpleAudioDefaults),
     outputPath,
   });
+  return { tracks, burnIn };
 }
 
 export function registerUpscaleHandlers(
@@ -345,14 +415,19 @@ export function registerUpscaleHandlers(
         // A timeline's sound is cut by what the script says it cut, which it
         // wrote down when the graph was evaluated just now.
         let timelineAudio: TimelineAudio | null | undefined;
+        let burnIn: BurnIn | null = null;
         if (timeline && !outputInfo.error && !benchmarkMode) {
-          timelineAudio = await planTimelineTracks(scriptPath, outputPath, sourceProbe, videoPath, qlog);
+          ({ tracks: timelineAudio, burnIn } = await planTimelineTracks(scriptPath, outputPath, sourceProbe, videoPath, qlog));
           const audioTracks = timelineAudio.maps.filter(map => map.startsWith('[')).length;
           qlog(`Timeline tracks: ${audioTracks} audio and ${timelineAudio.maps.length - audioTracks} subtitle track(s), cut with the edit`);
         }
 
+        if (!timeline && !outputInfo.error && !benchmarkMode) {
+          burnIn = await prepareBurnIn(scriptPath, await FFmpegSettingsManager.loadFFmpegConfig(configManager), sourceProbe, videoPath, qlog);
+        }
+
         qlog('Starting execution');
-        await executor.execute(scriptPath, outputPath, videoPath, { source: sourceProbe.streams, sourceTracks: sourceProbe.display.tracks, output: outputInfo, timelineAudio }, segment?.enabled && !timeline ? segment : undefined, fps, benchmarkMode);
+        await executor.execute(scriptPath, outputPath, videoPath, { source: sourceProbe.streams, sourceTracks: sourceProbe.display.tracks, output: outputInfo, timelineAudio, burnIn }, segment?.enabled && !timeline ? segment : undefined, fps, benchmarkMode);
 
         qlog('Processing completed successfully');
         return { success: true, outputPath };

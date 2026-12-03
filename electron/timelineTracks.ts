@@ -137,7 +137,7 @@ export function timelineTracksFor(params: {
 
 /** Text subtitle codecs that can be cut by retiming their cues. */
 export function isTextSubtitle(codec: string | undefined): boolean {
-  return ['subrip', 'srt', 'ass', 'ssa', 'webvtt', 'mov_text', 'text'].includes((codec ?? '').toLowerCase());
+  return ['subrip', 'srt', 'ass', 'ssa', 'webvtt', 'vtt', 'mov_text', 'text'].includes((codec ?? '').toLowerCase());
 }
 
 /** What a text subtitle track is extracted as: ASS keeps its styling, everything else becomes SRT. */

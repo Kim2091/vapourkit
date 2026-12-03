@@ -23,6 +23,7 @@ import { configManager } from './configManager';
 import { createEngineBuildTracker, type EngineBuildStatus } from './engineBuildProtocol';
 import { createApi3UseWatcher } from './api3UseWarning';
 import { createWorkloadSpawnOptions, terminateProcessTree } from './processLifecycle';
+import type { BurnIn } from './subtitleBurnIn';
 import { buildPipeFFmpegArgs, movflagsFor, vspipeArgs } from './ffmpegPipeArgs';
 import { audioTrimFor, parseTimecodesV2, timecodesPathFor, type AudioTrim } from './sourceTiming';
 import type { TimelineAudio } from './timelinePlan';
@@ -46,6 +47,8 @@ export interface RunProbes {
    * or null when it has none. The source's own tracks are then not mapped.
    */
   timelineAudio?: TimelineAudio | null;
+  /** A subtitle track drawn into the picture (subtitleBurnIn.ts). */
+  burnIn?: BurnIn | null;
 }
 
 export class UpscaleExecutor {
@@ -202,7 +205,7 @@ export class UpscaleExecutor {
 
     const env = this.setupEnvironment();
 
-    const ffmpegArgs = await this.buildFFmpegArgs(scriptPath, inputPath, outputPath, metadata, probes.sourceTracks, outputInfo, segment, fps, benchmarkMode, probes.timelineAudio);
+    const ffmpegArgs = await this.buildFFmpegArgs(scriptPath, inputPath, outputPath, metadata, probes.sourceTracks, outputInfo, segment, fps, benchmarkMode, probes.timelineAudio, probes.burnIn);
 
     // Nothing is awaited from here until both processes are tracked, so a stop
     // either lands before this check or finds them in this.process and
@@ -214,7 +217,7 @@ export class UpscaleExecutor {
       this.process = vspipe;
       let ffmpeg: ChildProcess;
       try {
-        ffmpeg = this.spawnFFmpeg(ffmpegArgs);
+        ffmpeg = this.spawnFFmpeg(ffmpegArgs, path.dirname(scriptPath));
       } catch (error) {
         this.stoppedByApp.add(vspipe);
         terminateProcessTree(vspipe);
@@ -337,7 +340,7 @@ export class UpscaleExecutor {
     return trim;
   }
 
-  private async buildFFmpegArgs(scriptPath: string, inputPath: string, outputPath: string, metadata: VideoMetadata, sourceTracks: ContainerTrack[] | undefined, outputInfo: OutputInfo, segment?: SegmentSelection, fps?: number, benchmarkMode: boolean = false, timelineAudio?: TimelineAudio | null): Promise<string[]> {
+  private async buildFFmpegArgs(scriptPath: string, inputPath: string, outputPath: string, metadata: VideoMetadata, sourceTracks: ContainerTrack[] | undefined, outputInfo: OutputInfo, segment?: SegmentSelection, fps?: number, benchmarkMode: boolean = false, timelineAudio?: TimelineAudio | null, burnIn?: BurnIn | null): Promise<string[]> {
     if (outputInfo.variableFrameRate) {
       logger.upscale('Output has a variable frame rate; every frame keeps its source timestamp');
     }
@@ -354,7 +357,7 @@ export class UpscaleExecutor {
     if (timelineAudio !== undefined) {
       logger.upscale(timelineAudio ? 'Timeline run: audio is cut and joined from the clips' : 'Timeline run: no audio');
       return buildPipeFFmpegArgs({
-        inputPath, outputPath, metadata, sourceTracks, outputInfo, ffmpegConfig, timelineAudio,
+        inputPath, outputPath, metadata, sourceTracks, outputInfo, ffmpegConfig, timelineAudio, burnIn,
         audioTrim: { start: null, duration: null, exact: false },
         previewEnabled: isPreviewEnabled(), previewHeight: configManager.getPipelineSettings?.().previewHeight, previewFps: configManager.getPipelineSettings?.().previewFps,
       });
@@ -366,10 +369,15 @@ export class UpscaleExecutor {
     if (ffmpegConfig.copyMetadata) logger.upscale('Copying metadata from input');
     const movflags = movflagsFor(outputPath, ffmpegConfig);
     if (movflags.length > 0) logger.upscale(`Adding movflags: ${movflags.join(',')}`);
-    return buildPipeFFmpegArgs({ inputPath, outputPath, metadata, sourceTracks, outputInfo, ffmpegConfig, audioTrim, previewEnabled: isPreviewEnabled(), previewHeight: configManager.getPipelineSettings?.().previewHeight, previewFps: configManager.getPipelineSettings?.().previewFps });
+    if (burnIn) logger.upscale(`Drawing subtitles into the picture (${burnIn.kind})`);
+    return buildPipeFFmpegArgs({ inputPath, outputPath, metadata, sourceTracks, outputInfo, ffmpegConfig, audioTrim, burnIn, previewEnabled: isPreviewEnabled(), previewHeight: configManager.getPipelineSettings?.().previewHeight, previewFps: configManager.getPipelineSettings?.().previewFps });
   }
 
-  private spawnFFmpeg(ffmpegArgs: string[]) {
+  /**
+   * `cwd` is the script's folder, where a burn-in's subtitle file is: the
+   * graph names it bare, so no path has to survive filter escaping.
+   */
+  private spawnFFmpeg(ffmpegArgs: string[], cwd: string) {
     const ffmpegPath = FFmpegManager.getFFmpegPath();
     if (!ffmpegPath) {
       throw new Error('FFmpeg path not found');
@@ -379,7 +387,8 @@ export class UpscaleExecutor {
     // Single FFmpeg process for both encoding and preview
     logger.upscale('Spawning single ffmpeg process for encoding and preview');
     return spawn(ffmpegPath, ffmpegArgs, createWorkloadSpawnOptions({
-      stdio: ['pipe', 'pipe', 'pipe']
+      stdio: ['pipe', 'pipe', 'pipe'],
+      cwd,
     }));
   }
 

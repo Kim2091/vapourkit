@@ -9,7 +9,7 @@
 import { memo, useEffect, useRef } from 'react';
 import type { EncodingSettings, TrackAudioCodec, VideoInfo } from '../electron.d';
 import { LOSSY_TRACK_AUDIO_CODECS, TRACK_AUDIO_CODECS, resolveAudioTrackPlan, resolveSubtitleTrackPlan } from '../../electron/mediaTracks';
-import { buildEncodingDefaults, codecLabel, patchAudioLane, patchSubtitleLane, toggleExclusiveDefault } from '../utils/trackStudio';
+import { buildEncodingDefaults, codecLabel, patchAudioLane, patchSubtitleLane, setBurnInTrack, toggleExclusiveDefault } from '../utils/trackStudio';
 
 export interface TrackPopoverTarget {
   kind: 'audio' | 'subtitle';
@@ -31,6 +31,10 @@ interface TrackPopoverProps {
 }
 
 const BITRATES = [96, 128, 160, 192, 256, 320];
+/** Subtitles stored as text, which libass draws; anything else is pictures. */
+const isTextCodec = (codec: string | undefined) =>
+  ['subrip', 'srt', 'ass', 'ssa', 'webvtt', 'mov_text', 'text'].includes((codec ?? '').toLowerCase());
+
 const SEGMENT = 'flex-1 h-7 text-[11.5px] font-medium transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500';
 const FIELD = 'h-7 w-full rounded border border-ink-750 bg-ink-900 px-1.5 text-[11.5px] text-ink-200 focus:outline-none focus:border-accent-500 disabled:opacity-50';
 
@@ -70,7 +74,8 @@ export const TrackPopover = memo<TrackPopoverProps>(({ target, video, encoding, 
   if (!lane) return null;
 
   const audio = target.kind === 'audio' ? lane as ReturnType<typeof resolveAudioTrackPlan>[number] : null;
-  const mode = !lane.enabled ? 'off' : audio ? audio.effectiveAction : 'copy';
+  const subtitle = audio ? null : lane as ReturnType<typeof resolveSubtitleTrackPlan>[number];
+  const mode = !lane.enabled ? 'off' : audio ? audio.effectiveAction : subtitle?.burnIn ? 'burn' : 'copy';
   const patch = (changes: Record<string, unknown>) => onChange(audio
     ? patchAudioLane(encoding, lane.token, tracks, changes)
     : patchSubtitleLane(encoding, lane.token, tracks, changes));
@@ -113,7 +118,7 @@ export const TrackPopover = memo<TrackPopoverProps>(({ target, video, encoding, 
       </div>
 
       <div className="flex rounded-md border border-ink-750 overflow-hidden bg-ink-950" role="radiogroup" aria-label="What happens to this track">
-        {(audio ? ['off', 'copy', 'encode'] as const : ['off', 'copy'] as const).map(option => (
+        {(audio ? ['off', 'copy', 'encode'] as const : ['off', 'copy', 'burn'] as const).map(option => (
           <button
             key={option}
             type="button"
@@ -121,13 +126,15 @@ export const TrackPopover = memo<TrackPopoverProps>(({ target, video, encoding, 
             aria-checked={mode === option}
             disabled={disabled}
             onClick={() => {
-              if (option === 'off') patch({ enabled: false });
+              if (option === 'burn') onChange(setBurnInTrack(encoding, lane.token, tracks));
+              else if (option === 'off') patch(audio ? { enabled: false } : { enabled: false, burnIn: false });
               else if (audio) patch({ enabled: true, action: option });
-              else patch({ enabled: true });
+              else patch({ enabled: true, burnIn: false });
             }}
+            title={option === 'burn' ? 'Draw these subtitles into the picture, on the finished frame. They can no longer be turned off.' : undefined}
             className={`${SEGMENT} ${mode === option ? 'bg-accent-500/20 text-accent-200' : 'text-ink-400 hover:text-ink-200'}`}
           >
-            {option === 'off' ? 'Off' : option === 'copy' ? (audio ? 'Copy' : 'Keep') : 'Re-encode'}
+            {option === 'off' ? 'Off' : option === 'copy' ? (audio ? 'Copy' : 'Keep') : option === 'burn' ? 'Burn in' : 'Re-encode'}
           </button>
         ))}
       </div>
@@ -167,12 +174,20 @@ export const TrackPopover = memo<TrackPopoverProps>(({ target, video, encoding, 
         </div>
       )}
 
-      {target.kind === 'subtitle' && (
+      {subtitle && mode === 'burn' && (
+        <p className="text-[10.5px] text-warn-300 leading-snug">
+          {subtitle.sourceTrack && !isTextCodec(subtitle.sourceTrack.codec)
+            ? 'Picture subtitles are scaled to the output and laid over it. On an edited timeline they are left out.'
+            : 'Drawn onto the finished picture, after every step, at the output’s size.'}
+        </p>
+      )}
+
+      {subtitle && mode !== 'burn' && (
         <label className="flex items-center gap-2 text-[11.5px] text-ink-300 select-none">
           <input
             type="checkbox"
             className="accent-accent-500"
-            checked={(lane as ReturnType<typeof resolveSubtitleTrackPlan>[number]).forced}
+            checked={subtitle.forced}
             disabled={disabled}
             onChange={event => patch({ forced: event.target.checked })}
           />

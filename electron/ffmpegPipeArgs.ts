@@ -13,6 +13,7 @@ import {
 } from './mediaTracks';
 import { frameRateFixFor, videoTimescaleFor, type AudioTrim } from './sourceTiming';
 import type { TimelineAudio } from './timelinePlan';
+import { pictureBurnInGraph, takeVideoFilter, textBurnInGraph, type BurnIn } from './subtitleBurnIn';
 
 /**
  * The vspipe arguments for the main encode: the script's first output as
@@ -46,6 +47,8 @@ export interface PipeArgsInput {
    * tracks, subtitles, chapters, metadata - is carried into the output.
    */
   timelineAudio?: TimelineAudio | null;
+  /** A subtitle track drawn into the picture (subtitleBurnIn.ts). */
+  burnIn?: BurnIn | null;
   benchmarkMode?: boolean;
   previewEnabled?: boolean;
   previewHeight?: number;
@@ -100,7 +103,17 @@ function pushTrimArgs(args: string[], audioTrim: AudioTrim): void {
  * of them lands on. Benchmark mode decodes the pipe into the null muxer.
  */
 export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
-  const { inputPath, outputPath, metadata, sourceTracks, outputInfo, ffmpegConfig, audioTrim } = input;
+  const { inputPath, outputPath, metadata, sourceTracks, outputInfo, audioTrim } = input;
+  // With a burn-in, the encode's own video filter moves into the graph that
+  // draws the subtitles: a stream fed by a graph cannot also take -vf.
+  // A timeline draws text only (its picture subtitles are not cut), and a
+  // run with no track settings has nothing that could ask for one.
+  const asked = input.benchmarkMode ? null : input.burnIn ?? null;
+  const burn = asked && (input.timelineAudio !== undefined ? asked.kind === 'text' : hasCustomTrackConfig(input.ffmpegConfig))
+    ? asked
+    : null;
+  const taken = burn ? takeVideoFilter(input.ffmpegConfig.videoArgs ?? []) : null;
+  const ffmpegConfig: FFmpegConfig = taken ? { ...input.ffmpegConfig, videoArgs: taken.rest } : input.ffmpegConfig;
   const ffmpegArgs: string[] = ['-hide_banner', '-nostats', '-stats_period', '0.5', '-progress', 'pipe:2', ...pipeInputArgs(outputInfo)];
 
   if (input.benchmarkMode) {
@@ -119,11 +132,15 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
   }
 
   if (timeline) {
+    const graphs: string[] = [];
     if (timelineAudio) {
       ffmpegArgs.push(...timelineAudio.inputArgs);
-      if (timelineAudio.filterComplex) ffmpegArgs.push('-filter_complex', timelineAudio.filterComplex);
+      if (timelineAudio.filterComplex) graphs.push(timelineAudio.filterComplex);
     }
-    ffmpegArgs.push('-map', '0:v:0');
+    // A timeline's subtitles were cut to its own clock; pictures are not drawn.
+    if (burn?.kind === 'text') graphs.push(textBurnInGraph(burn, 0, taken!.filter));
+    if (graphs.length > 0) ffmpegArgs.push('-filter_complex', graphs.join(';'));
+    ffmpegArgs.push('-map', burn?.kind === 'text' ? '[vkburn]' : '0:v:0');
     for (const map of timelineAudio?.maps ?? []) ffmpegArgs.push('-map', map);
     // The tracks are made here, so arguments that choose them for the
     // one-video case (a copy, most of all) are left out.
@@ -176,7 +193,7 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
           subtitleTrackRules: ffmpegConfig.subtitleTrackRules,
           externalTracks: ffmpegConfig.externalTracks,
           subtitleTrackOrder: ffmpegConfig.subtitleTrackOrder,
-        }).filter(lane => lane.enabled);
+        }).filter(lane => lane.enabled && !(burn && lane.burnIn));
 
     let nextInputIdx = 2;
     const delayedSourceInputs = new Map<number, number>();
@@ -221,8 +238,27 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
       }
     }
 
+    // The drawn track: a text file libass reads itself, or a picture stream
+    // from the source (input 1, or its delayed copy) or from its own file.
+    let burnGraph: string | null = null;
+    if (burn?.kind === 'text') {
+      burnGraph = textBurnInGraph(burn, audioTrim.start ?? 0, taken!.filter);
+    } else if (burn?.kind === 'picture') {
+      let burnInput: number;
+      if (burn.path === inputPath) {
+        burnInput = ensureDelayedSourceInput(burn.delayMs);
+      } else {
+        burnInput = nextInputIdx++;
+        pushTrimArgs(ffmpegArgs, audioTrim);
+        if (burn.delayMs !== 0) ffmpegArgs.push('-itsoffset', (burn.delayMs / 1000).toFixed(3));
+        ffmpegArgs.push('-i', burn.path);
+      }
+      burnGraph = pictureBurnInGraph(burnInput, burn.path === inputPath ? burn.ordinal : 0, outputInfo.resolution, taken!.filter);
+    }
+    if (burnGraph) ffmpegArgs.push('-filter_complex', burnGraph);
+
     // Main video + ordered stream mappings
-    ffmpegArgs.push('-map', '0:v:0');
+    ffmpegArgs.push('-map', burnGraph ? '[vkburn]' : '0:v:0');
     for (const lane of resolvedAudio) {
       const inIdx = lane.origin === 'external'
         ? externalInputByToken.get(lane.token)!

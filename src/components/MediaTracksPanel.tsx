@@ -37,6 +37,7 @@ import {
   reorderTrackOrder,
   setAllTracksEnabled,
   toggleAudioSolo,
+  setBurnInTrack,
   toggleExclusiveDefault,
 } from '../utils/trackStudio';
 import { Section, SectionButton } from './Section';
@@ -330,6 +331,9 @@ export const MediaTracksPanel = memo<MediaTracksPanelProps>(({
                   onToggleMute={() => onChange(patchSubtitleLane(encoding, lane.token, sourceTracks, { enabled: !lane.enabled }))}
                   onToggleDefault={() => onChange(toggleExclusiveDefault(encoding, 'subtitle', lane.token, sourceTracks))}
                   onToggleForced={() => onChange(patchSubtitleLane(encoding, lane.token, sourceTracks, { forced: !lane.forced }))}
+                  onToggleBurnIn={() => onChange(lane.burnIn
+                    ? patchSubtitleLane(encoding, lane.token, sourceTracks, { burnIn: false })
+                    : setBurnInTrack(encoding, lane.token, sourceTracks))}
                   onPatchRule={patch => onChange(patchSubtitleLane(encoding, lane.token, sourceTracks, patch))}
                   onMove={delta => {
                     const nextOrder = moveTrackInOrder(subtitleTokens, lane.token, delta);
@@ -784,6 +788,7 @@ const SubtitleLaneCard = memo<{
   onToggleMute: () => void;
   onToggleDefault: () => void;
   onToggleForced: () => void;
+  onToggleBurnIn: () => void;
   onPatchRule: (patch: Record<string, unknown>) => void;
   onMove: (delta: -1 | 1) => void;
   onRemoveExternal?: () => void;
@@ -805,6 +810,7 @@ const SubtitleLaneCard = memo<{
   onToggleMute,
   onToggleDefault,
   onToggleForced,
+  onToggleBurnIn,
   onPatchRule,
   onMove,
   onRemoveExternal,
@@ -871,6 +877,11 @@ const SubtitleLaneCard = memo<{
               <span className="text-bad-400 font-medium">{specText ? '→ Removed' : 'Removed'}</span>
             ) : (
               <>
+                {lane.burnIn && (
+                  <span className="px-1 rounded text-[9.5px] font-medium bg-warn-900/40 border border-warn-600/40 text-warn-300">
+                    Burned in
+                  </span>
+                )}
                 {lane.forced && (
                   <span className="px-1 rounded text-[9.5px] font-medium bg-chain-900/50 border border-chain-600/40 text-chain-300">
                     Forced
@@ -914,6 +925,23 @@ const SubtitleLaneCard = memo<{
             }`}
           >
             F
+          </button>
+          <button
+            type="button"
+            title={lane.burnIn
+              ? 'Burned into the picture. Click to keep it as a track instead'
+              : 'Burn into the picture: drawn on the finished frame, and no longer a track viewers can turn off'}
+            aria-label={`Burn in ${badgeText}`}
+            aria-pressed={lane.burnIn}
+            disabled={disabled}
+            onClick={onToggleBurnIn}
+            className={`w-6 h-5 rounded text-[10px] font-mono font-semibold border transition-colors ${
+              lane.burnIn
+                ? 'bg-warn-500/20 border-warn-500/50 text-warn-300'
+                : 'bg-ink-850 border-ink-750 text-ink-500 hover:text-ink-200'
+            }`}
+          >
+            B
           </button>
           <button
             type="button"
