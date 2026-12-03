@@ -451,49 +451,45 @@ export function registerPreviewHandlers(
       // Calculate timestamp from frame number and fps
       const timestamp = frameNumber / (fps || 24);
       
-      // Create a unique temp file for this frame
-      const crypto = require('crypto');
-      const frameHash = crypto.createHash('md5').update(`${videoPath}-${frameNumber}`).digest('hex');
-      const frameDir = path.join(os.tmpdir(), 'vapourkit_frames');
-      const framePath = path.join(frameDir, `${frameHash}.jpg`);
-
-      // Ensure frame directory exists
-      await fs.ensureDir(frameDir);
-
-      // Extract frame using ffmpeg with fast seeking
+      // Lossless and at the source's own size: this is the picture the stage
+      // shows while the chain preview is closed, and what the visual editors
+      // and the grade sample, so a small JPEG here reads as a bad preview.
+      // PNG at the lowest compression level, piped back, no temp file.
       return new Promise((resolve) => {
         const proc = spawn(ffmpegPath, [
+          '-v', 'error',
           '-ss', timestamp.toFixed(3),  // Seek to timestamp (fast seek before input)
           '-i', videoPath,
-          '-frames:v', '1',             // Only one frame
-          '-vf', 'scale=640:-1',        // Scale to 640px width, maintain aspect ratio
-          '-q:v', '3',                  // Quality (2-31, lower is better)
-          '-y',                         // Overwrite
-          framePath
-        ], { stdio: ['ignore', 'pipe', 'pipe'] });
+          '-map', '0:v:0',
+          '-frames:v', '1',
+          // Full-resolution chroma, so red edges do not come out blocky.
+          '-sws_flags', 'bicubic+accurate_rnd+full_chroma_int',
+          '-f', 'image2pipe',
+          '-c:v', 'png',
+          '-compression_level', '1',
+          '-pix_fmt', 'rgb24',
+          'pipe:1',
+        ], { stdio: ['ignore', 'pipe', 'ignore'] });
 
-        proc.on('close', async (code) => {
-          if (code === 0 && fs.existsSync(framePath)) {
-            try {
-              const frameData = await fs.readFile(framePath);
-              // Clean up temp file
-              await fs.remove(framePath).catch(() => {});
-              resolve(`data:image/jpeg;base64,${frameData.toString('base64')}`);
-            } catch (err) {
-              resolve(null);
-            }
-          } else {
-            resolve(null);
-          }
+        const chunks: Buffer[] = [];
+        let settled = false;
+        const finish = (value: string | null) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(value);
+        };
+        proc.stdout?.on('data', (chunk: Buffer) => chunks.push(chunk));
+        proc.on('close', (code) => {
+          const data = Buffer.concat(chunks);
+          finish(code === 0 && data.length > 0 ? `data:image/png;base64,${data.toString('base64')}` : null);
         });
-
-        proc.on('error', () => resolve(null));
-        
-        // Timeout after 5 seconds
-        setTimeout(() => {
+        proc.on('error', () => finish(null));
+        // A 4K decode from a distant keyframe can take a moment; past this, give up.
+        const timer = setTimeout(() => {
           proc.kill();
-          resolve(null);
-        }, 5000);
+          finish(null);
+        }, 8000);
       });
     } catch (error) {
       logger.warn('Error extracting video frame:', error);

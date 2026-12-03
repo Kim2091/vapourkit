@@ -195,9 +195,9 @@ export const ColorGradeOverlay = memo<ColorGradeOverlayProps>(({
    * from that pixel's noise. Read off the <img>, which is the frame entering
    * this grade, rather than off the canvas, which is already graded.
    *
-   * This path samples the 640px lossy JPEG the scrubber produced, so a black
-   * point picked here carries that scaling and that quantisation with it — it
-   * is close, but a pick taken in Inspect is taken from the real pixels.
+   * This path samples the source frame ffmpeg decoded (full size, lossless),
+   * so it is the real pixels, but converted to RGB by ffmpeg rather than by
+   * VapourSynth: a pick taken in Inspect goes through the chain's own maths.
    */
   const samplePatch = useCallback((clientX: number, clientY: number): [number, number, number] | null => {
     const image = imageRef.current;
