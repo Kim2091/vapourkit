@@ -340,15 +340,25 @@ function App() {
   const selectedClipId = selectedClip?.id ?? null;
   const handleClipWorkflowChange = useCallback((next: Filter[]) => {
     if (!selectedClipId) return;
+    // A write that changes nothing (an editor settling its step as it opens)
+    // must not give a clip that shares the whole video's steps a copy.
+    if (!clipWorkflow && JSON.stringify(next) === JSON.stringify(filters)) return;
     applyTimelineEdit(current => setClipWorkflow(current, selectedClipId, next));
-  }, [selectedClipId, applyTimelineEdit]);
+  }, [selectedClipId, clipWorkflow, filters, applyTimelineEdit]);
   // A clip with enabled steps of its own means the edit is not a plain
   // re-encode, whatever the whole video's steps are.
+  const customClipCount = timelineActive
+    ? tl.timeline.items.filter(item => item.kind === 'clip' && item.workflow).length
+    : 0;
   const clipsHaveSteps = timelineActive && tl.timeline.items.some(item => (
     item.kind === 'clip' && (item.workflow?.some(step => step.enabled) ?? false)
   ));
+  // The selection is the scope: with a clip selected, every edit is that
+  // clip's. Until it has a workflow of its own it shows the whole video's,
+  // and the first change makes that change on its own copy, so the other
+  // clips never see it. With nothing selected, edits are the whole video's.
   const workflowFilters = clipWorkflow ?? filters;
-  const setWorkflowFilters = clipWorkflow ? handleClipWorkflowChange : handleSetFilters;
+  const setWorkflowFilters = selectedClip ? handleClipWorkflowChange : handleSetFilters;
 
   // While a clip with its own workflow is selected, the preview looks at that
   // clip through its own steps: its frames of the edit, as a segment, with
@@ -1360,7 +1370,7 @@ function App() {
   const timelineToggles = (
     <span className="inline-flex items-center gap-1.5">
       {toggleButton('Tracks', true, () => { void handleToggleTimeline(); }, 'Close the track editor')}
-      {toggleButton('Grade', Boolean(colorGrade.editor), handleToggleGrade, colorGrade.editor ? 'Close the grade' : clipWorkflow ? `Colour grade Clip ${selectedClipIndex + 1}` : 'Colour grade this video')}
+      {toggleButton('Grade', Boolean(colorGrade.editor), handleToggleGrade, colorGrade.editor ? 'Close the grade' : selectedClip ? `Colour grade Clip ${selectedClipIndex + 1}` : 'Colour grade this video')}
     </span>
   );
   const timelineTransport = (
@@ -1389,9 +1399,9 @@ function App() {
   // open now carries over to the clip's copy of it, and back.
   const gradeScope = selectedClip ? {
     clipNumber: selectedClipIndex + 1,
-    isClip: Boolean(clipWorkflow),
+    isClip: true,
     onWhole: () => tl.select(null),
-    onClip: () => applyTimelineEdit(current => setClipWorkflow(current, selectedClip.id, structuredClone(filters))),
+    onClip: () => {},
   } : null;
   const gradeDock = (orientation: 'row' | 'column') => (
     <ColorGradeDock
@@ -1645,14 +1655,16 @@ function App() {
                     onDrop={handleDrop}
                   />
                   
-                  {selectedClip && (
+                  {timelineActive && (
                     <ClipWorkflowSwitch
-                      clipNumber={selectedClipIndex + 1}
+                      clipNumber={selectedClip ? selectedClipIndex + 1 : null}
                       custom={Boolean(clipWorkflow)}
+                      customClips={customClipCount}
                       disabled={isProcessing}
-                      onUseWhole={() => applyTimelineEdit(current => setClipWorkflow(current, selectedClip.id, undefined))}
-                      onMakeCustom={() => applyTimelineEdit(current =>
-                        setClipWorkflow(current, selectedClip.id, structuredClone(filters)))}
+                      onEditWhole={() => tl.select(null)}
+                      onReset={() => {
+                        if (selectedClip) applyTimelineEdit(current => setClipWorkflow(current, selectedClip.id, undefined));
+                      }}
                     />
                   )}
                   <ModelSelectionPanel

@@ -130,9 +130,9 @@ const GradeScopeSwitch = ({ scope, disabled }: { scope: GradeScope; disabled: bo
       <span className="text-ink-500 whitespace-nowrap" style={{ fontSize: GRADE_TYPE.label }}>Grade for</span>
       <span className="inline-flex rounded border border-ink-750 overflow-hidden divide-x divide-ink-750">
         {option('Whole video', !scope.isClip, scope.onWhole,
-          `Grade every clip together. Clip ${scope.clipNumber} keeps its own workflow; this deselects it.`)}
+          `Grade every clip that uses the whole video's workflow. This deselects Clip ${scope.clipNumber}.`)}
         {option(`Clip ${scope.clipNumber}`, scope.isClip, scope.onClip,
-          `Give Clip ${scope.clipNumber} its own workflow, starting as a copy of the whole video's, and grade it alone`)}
+          `Grading Clip ${scope.clipNumber} alone. Select another clip on the timeline to grade that one.`)}
       </span>
     </div>
   );
