@@ -64,15 +64,15 @@ export class ErrorMessageHandler {
       return describeNvencDriverError(nvenc);
     }
 
-    const filterHint = filterFailureHint(stderr);
-    if (filterHint) return filterHint;
-
     // The API3 autoload notices are never the error, and with nothing else
     // printed they were all the "last lines" fallback below had to show.
     stderr = stripPluginLoadWarnings(stderr);
     if (!stderr) {
       return 'VapourSynth stopped without printing an error. The log has its full output.';
     }
+
+    const filterHint = filterFailureHint(stderr);
+    if (filterHint) return filterHint;
 
     // FFmpeg prints its version banner first, so a run that stopped before
     // encoding anything has nothing else to show.
@@ -83,6 +83,8 @@ export class ErrorMessageHandler {
 
     // Common error patterns to look for (in order of priority)
     const errorPatterns = [
+      /Python exception:\s*(.+?)(?:\n|$)/i,
+      /RuntimeError:\s*(.+?)(?:\n|$)/i,
       /Error:\s*(.+?)(?:\n|$)/i,
       /Failed to retrieve frame \d+ with error:\s*(.+?)(?:\n|$)/i,
       /Exception:\s*(.+?)(?:\n|$)/i,

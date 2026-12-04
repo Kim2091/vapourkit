@@ -37,4 +37,13 @@ describe('imported filters', () => {
     expect(filterFailureHint('SyntaxError: invalid syntax')).toContain('Edit the filter');
     expect(filterFailureHint('Unrelated warning')).toBeNull();
   });
+
+  it('ignores unrelated plugin autoload warnings before Script evaluation failed', () => {
+    const output = [
+      'Critical: Failed to load /path/libbm3dcpu.so: cannot open shared object file: No such file or directory',
+      'Script evaluation failed:',
+      'Python exception: This TensorRT engine accepts 240x240 to 1920x1088, but this stage sends 3440x1440.',
+    ].join('\n');
+    expect(filterFailureHint(output)).toBeNull();
+  });
 });

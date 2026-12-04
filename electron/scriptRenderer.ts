@@ -356,8 +356,17 @@ export class ScriptRenderer {
     const defaultTransfer = config.colorimetry?.defaultTransfer || '709';
     const outputFormat = config.outputFormat || 'vs.YUV420P8';
 
+    // When every clip on the timeline has its own custom workflow, zero clips
+    // use the Default ("whole video") workflow — skip emitting it so unused
+    // filters or resolution-bound models in Default never run or fail.
+    const customClips = config.timeline ? timelineCustomClips(config.timeline) : [];
+    const totalTimelineClips = config.timeline
+      ? config.timeline.items.filter(item => item.path !== null).length
+      : 0;
+    const skipWholeWorkflow = totalTimelineClips > 0 && customClips.length === totalTimelineClips;
+
     // Process filters sequentially
-    const filters = config.filters || [];
+    const filters = skipWholeWorkflow ? [] : (config.filters || []);
     // The list is linear; what runs is a graph (chainGraph.ts). Side chains
     // that run, each its own short list, then the main chain. Steps of a side
     // chain that does not run, and steps whose side chain is gone, run nowhere.
@@ -565,7 +574,6 @@ export class ScriptRenderer {
     // of the edit, as the timeline cut it, and is put back over its frames of
     // what the whole video's workflow made. They have no tabs of their own:
     // the last tab is pointed at the result, so it shows the edit as rendered.
-    const customClips = config.timeline ? timelineCustomClips(config.timeline) : [];
     if (customClips.length > 0) {
       filterCode += '# Clips with their own workflow, each put back over its frames\n';
       filterCode += 'from vk_runtime import vk_splice_over\n';
@@ -584,6 +592,10 @@ export class ScriptRenderer {
       filterCode += 'clip, original_clip = _vk_whole\n';
       filterCode += 'clip = vk_splice_over(clip, _vk_pieces, _vk_timeline_clip.num_frames)\n';
       if (config.generatePreviewOutputs) {
+        if (previewOutputIndex === 0) {
+          previewOutputIndex = 1;
+          lastOutputLabel = '1. Timeline';
+        }
         filterCode += `_vk_set_output(clip, ${previewOutputIndex}, ${pyString(lastOutputLabel)})\n`;
       }
       filterCode += '\n';
