@@ -1,6 +1,6 @@
-import { useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { GripVertical, X, ChevronDown, ChevronUp, Save, Trash2, Download, Filter as LucideFilter, Sparkles, Copy, Crop, Edit3 } from 'lucide-react';
-import type { BackendId, FilterBackend, Filter, FilterTemplate, ModelFile } from '../electron.d';
+import type { BackendId, FilterBackend, Filter, FilterTemplate, FilterVariable, FilterVariableOption, ModelFile } from '../electron.d';
 import { BACKENDS, getBackendDescriptor } from '../utils/backends';
 import { PythonCodeEditor } from './PythonCodeEditor';
 import { CreateLutCard, LoadLutCard } from './LutStepCards';
@@ -31,6 +31,215 @@ const PICKER_ACTION =
   'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500';
 
 type ParameterValue = NonNullable<Filter['parameters']>[string];
+
+function normalizeOption(option: FilterVariableOption): { value: string | number; label: string } {
+  if (typeof option === 'object') return option;
+  return { value: option, label: String(option) };
+}
+
+interface VariableControlProps {
+  name: string;
+  variable: FilterVariable;
+  value: ParameterValue;
+  disabled: boolean;
+  onChange: (value: ParameterValue) => void;
+}
+
+const VARIABLE_LABEL_CLASS =
+  'mb-0.5 block truncate text-[10px] font-display font-semibold uppercase tracking-[0.07em] text-ink-500';
+const VARIABLE_CONTROL_CLASS =
+  'h-6 w-full rounded border border-ink-700 bg-ink-850 px-1.5 text-[11px] text-ink-200 focus:outline-none focus:border-accent-500 disabled:opacity-50';
+
+function VariableControl({ name, variable, value, disabled, onChange }: VariableControlProps) {
+  const displayLabel = variable.label || name;
+  const hasOptions = Array.isArray(variable.options) && variable.options.length > 0;
+  const hasSlider = !hasOptions && variable.type === 'number'
+    && typeof variable.min === 'number' && Number.isFinite(variable.min)
+    && typeof variable.max === 'number' && Number.isFinite(variable.max);
+  const isNumber = !hasOptions && variable.type === 'number';
+
+  const [draft, setDraft] = useState(() => String(value));
+  const [isEditing, setIsEditing] = useState(false);
+  const cancelledRef = useRef(false);
+
+  useEffect(() => {
+    if (!isEditing) {
+      setDraft(String(value));
+    }
+  }, [value, isEditing]);
+
+  const commitDraft = () => {
+    setIsEditing(false);
+    if (cancelledRef.current) {
+      cancelledRef.current = false;
+      setDraft(String(value));
+      return;
+    }
+    const trimmed = draft.trim();
+    if (trimmed === '') {
+      setDraft(String(value));
+      return;
+    }
+    const parsed = Number(trimmed);
+    if (!Number.isFinite(parsed)) {
+      setDraft(String(value));
+      return;
+    }
+    setDraft(String(parsed));
+    if (parsed !== value) {
+      onChange(parsed);
+    }
+  };
+
+  if (hasOptions) {
+    const normalizedOptions = variable.options!.map(normalizeOption);
+    return (
+      <label className="min-w-0" title={variable.description}>
+        <span className={VARIABLE_LABEL_CLASS}>{displayLabel}</span>
+        <select
+          value={String(value)}
+          onChange={(event) => {
+            const raw = event.target.value;
+            const matched = normalizedOptions.find(opt => String(opt.value) === raw);
+            if (matched) {
+              onChange(matched.value);
+            } else if (variable.type === 'number') {
+              const parsed = Number(raw);
+              if (Number.isFinite(parsed)) onChange(parsed);
+            } else {
+              onChange(raw);
+            }
+          }}
+          disabled={disabled}
+          className={VARIABLE_CONTROL_CLASS}
+        >
+          {normalizedOptions.map(opt => (
+            <option key={String(opt.value)} value={String(opt.value)}>
+              {opt.label}
+            </option>
+          ))}
+        </select>
+      </label>
+    );
+  }
+
+  if (hasSlider) {
+    const fallback = typeof variable.default === 'number' && Number.isFinite(variable.default)
+      ? variable.default
+      : variable.min!;
+    const numericValue = typeof value === 'number' && Number.isFinite(value) ? value : fallback;
+    return (
+      <div className="col-span-2 min-w-0" title={variable.description}>
+        <span className={VARIABLE_LABEL_CLASS}>{displayLabel}</span>
+        <div className="flex items-center gap-2">
+          <input
+            type="range"
+            min={variable.min}
+            max={variable.max}
+            step={variable.step ?? 'any'}
+            value={numericValue}
+            onChange={(event) => {
+              const next = Number(event.target.value);
+              if (Number.isFinite(next)) {
+                setDraft(String(next));
+                onChange(next);
+              }
+            }}
+            disabled={disabled}
+            aria-label={displayLabel}
+            className="flex-1 min-w-0 h-1.5 bg-ink-850 rounded-lg appearance-none cursor-pointer accent-accent-500 disabled:opacity-50 disabled:cursor-not-allowed"
+          />
+          <input
+            type="text"
+            inputMode="decimal"
+            value={draft}
+            onFocus={() => {
+              setIsEditing(true);
+              setDraft(String(value));
+            }}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commitDraft}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                commitDraft();
+                event.currentTarget.blur();
+              } else if (event.key === 'Escape') {
+                cancelledRef.current = true;
+                setIsEditing(false);
+                setDraft(String(value));
+                event.currentTarget.blur();
+              }
+            }}
+            disabled={disabled}
+            aria-label={`${displayLabel} value`}
+            className="h-6 w-14 flex-shrink-0 rounded border border-ink-700 bg-ink-850 px-1.5 text-right text-[11px] tabular-nums text-ink-200 focus:outline-none focus:border-accent-500 disabled:opacity-50"
+          />
+        </div>
+      </div>
+    );
+  }
+
+  if (variable.type === 'boolean') {
+    return (
+      <label className="min-w-0" title={variable.description}>
+        <span className={VARIABLE_LABEL_CLASS}>{displayLabel}</span>
+        <select
+          value={value === true ? 'true' : 'false'}
+          onChange={(event) => onChange(event.target.value === 'true')}
+          disabled={disabled}
+          className={VARIABLE_CONTROL_CLASS}
+        >
+          <option value="true">True</option>
+          <option value="false">False</option>
+        </select>
+      </label>
+    );
+  }
+
+  if (isNumber) {
+    return (
+      <label className="min-w-0" title={variable.description}>
+        <span className={VARIABLE_LABEL_CLASS}>{displayLabel}</span>
+        <input
+          type="text"
+          inputMode="decimal"
+          value={draft}
+          onFocus={() => {
+            setIsEditing(true);
+            setDraft(String(value));
+          }}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commitDraft}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              commitDraft();
+              event.currentTarget.blur();
+            } else if (event.key === 'Escape') {
+              setIsEditing(false);
+              setDraft(String(value));
+              event.currentTarget.blur();
+            }
+          }}
+          disabled={disabled}
+          className={`${VARIABLE_CONTROL_CLASS} tabular-nums`}
+        />
+      </label>
+    );
+  }
+
+  return (
+    <label className="min-w-0" title={variable.description}>
+      <span className={VARIABLE_LABEL_CLASS}>{displayLabel}</span>
+      <input
+        type="text"
+        value={String(value)}
+        onChange={(event) => onChange(event.target.value)}
+        disabled={disabled}
+        className={VARIABLE_CONTROL_CLASS}
+      />
+    </label>
+  );
+}
 
 /** What every step card shares: the panel's settings and what it can do. */
 export interface StepCardContext {
@@ -502,33 +711,14 @@ export function StepCard({
                     {exposedVariables.map(([name, variable]) => {
                       const value = filter.parameters?.[name] ?? variable.default ?? '';
                       return (
-                        <label key={name} className="min-w-0" title={variable.description}>
-                          <span className="mb-0.5 block truncate text-[10px] font-display font-semibold uppercase tracking-[0.07em] text-ink-500">{name}</span>
-                          {variable.type === 'boolean' ? (
-                            <select
-                              value={value === true ? 'true' : 'false'}
-                              onChange={(event) => actions.setParameter(filter.id, name, event.target.value === 'true')}
-                              disabled={isProcessing}
-                              className="h-6 w-full rounded border border-ink-700 bg-ink-850 px-1.5 text-[11px] text-ink-200 focus:outline-none focus:border-accent-500 disabled:opacity-50"
-                            >
-                              <option value="true">True</option>
-                              <option value="false">False</option>
-                            </select>
-                          ) : (
-                            <input
-                              type={variable.type === 'number' ? 'number' : 'text'}
-                              value={String(value)}
-                              onChange={(event) => {
-                                const nextValue = variable.type === 'number' ? Number(event.target.value) : event.target.value;
-                                if (variable.type !== 'number' || Number.isFinite(nextValue)) {
-                                  actions.setParameter(filter.id, name, nextValue);
-                                }
-                              }}
-                              disabled={isProcessing}
-                              className="h-6 w-full rounded border border-ink-700 bg-ink-850 px-1.5 text-[11px] tabular-nums text-ink-200 focus:outline-none focus:border-accent-500 disabled:opacity-50"
-                            />
-                          )}
-                        </label>
+                        <VariableControl
+                          key={name}
+                          name={name}
+                          variable={variable}
+                          value={value}
+                          disabled={isProcessing}
+                          onChange={(nextValue) => actions.setParameter(filter.id, name, nextValue)}
+                        />
                       );
                     })}
                   </div>

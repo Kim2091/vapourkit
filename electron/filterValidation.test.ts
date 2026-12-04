@@ -29,6 +29,26 @@ describe('imported filters', () => {
     expect(variables?.amount.default).toBe(2);
     expect(template.variables.amount.default).toBe(1);
   });
+  it('validates slider and dropdown metadata on variables', () => {
+    expect(() => validateFilterTemplate({
+      ...template,
+      variables: {
+        amount: { type: 'number', default: 1, label: 'Amount', min: 0, max: 5, step: 0.1 },
+        mode: { type: 'string', default: 'fast', label: 'Mode', options: ['fast', { value: 'hq', label: 'High Quality' }] },
+        preset: { type: 'number', default: 2, options: [1, 2, { value: 3, label: 'Ultra' }] },
+      },
+    })).not.toThrow();
+
+    expect(() => validateFilterTemplate({ ...template, variables: { amount: { type: 'number', default: 1, label: 42 } } })).toThrow('label');
+    expect(() => validateFilterTemplate({ ...template, variables: { amount: { type: 'number', default: 1, min: '0' } } })).toThrow('min');
+    expect(() => validateFilterTemplate({ ...template, variables: { amount: { type: 'number', default: 1, max: Number.POSITIVE_INFINITY } } })).toThrow('max');
+    expect(() => validateFilterTemplate({ ...template, variables: { amount: { type: 'number', default: 1, step: 0 } } })).toThrow('step');
+    expect(() => validateFilterTemplate({ ...template, variables: { amount: { type: 'number', default: 1, step: -0.5 } } })).toThrow('step');
+    expect(() => validateFilterTemplate({ ...template, variables: { amount: { type: 'number', default: 1, min: 10, max: 5 } } })).toThrow('min must not exceed max');
+    expect(() => validateFilterTemplate({ ...template, variables: { mode: { type: 'string', default: 'a', options: [] } } })).toThrow('options');
+    expect(() => validateFilterTemplate({ ...template, variables: { mode: { type: 'string', default: 'a', options: ['a', true] } } })).toThrow('options');
+    expect(() => validateFilterTemplate({ ...template, variables: { mode: { type: 'string', default: 'a', options: [{ value: 'a', label: 123 }] } } })).toThrow('options');
+  });
   it('provides distinct repair guidance for missing modules, native plugins and bad Python', () => {
     expect(filterFailureHint("ModuleNotFoundError: No module named 'vs_undistort'")).toContain('Partial reinstall');
     expect(filterFailureHint("ModuleNotFoundError: No module named 'outside_tool'")).toContain('private Python environment');

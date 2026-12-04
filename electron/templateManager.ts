@@ -15,7 +15,12 @@ export interface FilterTemplate {
   variables?: Record<string, {
     type?: 'number' | 'string' | 'boolean';
     default?: string | number | boolean;
+    label?: string;
     description?: string;
+    min?: number;
+    max?: number;
+    step?: number;
+    options?: Array<string | number | { value: string | number; label: string }>;
     /** App-written: substituted into the code, never offered as a control. */
     hidden?: boolean;
   }>;

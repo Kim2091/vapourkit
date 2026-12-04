@@ -228,11 +228,19 @@ export interface DiscordRichPresenceActivity {
 export type FilterParameterValue = string | number | boolean;
 export type FilterParameterValues = Record<string, FilterParameterValue>;
 
+/** A selectable option for a .vkfilter variable dropdown. */
+export type FilterVariableOption = string | number | { value: string | number; label: string };
+
 /** A variable a .vkfilter intentionally exposes to the application UI. */
 export interface FilterVariable {
   type?: 'number' | 'string' | 'boolean';
   default?: FilterParameterValue;
+  label?: string;
   description?: string;
+  min?: number;
+  max?: number;
+  step?: number;
+  options?: FilterVariableOption[];
   /**
    * Declared for the generator, not for a person to type.
    *

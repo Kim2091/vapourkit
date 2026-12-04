@@ -1,6 +1,11 @@
 /** Validate template data without executing imported Python or installing dependencies. */
 const record = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value);
 const scalar = (value: unknown) => ['string', 'number', 'boolean'].includes(typeof value) && (typeof value !== 'number' || Number.isFinite(value));
+const finiteNumber = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value);
+const optionValue = (value: unknown): value is string | number => typeof value === 'string' || finiteNumber(value);
+const variableOption = (value: unknown): boolean => optionValue(value)
+  || (record(value) && optionValue(value.value) && typeof value.label === 'string');
+
 export function validateFilterTemplate(value: unknown): void {
   if (!record(value)) throw new Error('The filter must be a TOML table with name and code fields.');
   if (typeof value.name !== 'string' || !value.name.trim() || value.name.length > 200) throw new Error('Give the filter a non-empty name of at most 200 characters.');
@@ -13,6 +18,14 @@ export function validateFilterTemplate(value: unknown): void {
       if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || !record(variable)) throw new Error(`Invalid variable "${name}". Use a Python identifier and a [variables.${name}] table.`);
       if (variable.type !== undefined && !['number', 'string', 'boolean'].includes(String(variable.type))) throw new Error(`Variable "${name}" has an unsupported type. Use number, string or boolean.`);
       if (variable.default !== undefined && (!scalar(variable.default) || (variable.type !== undefined && typeof variable.default !== variable.type))) throw new Error(`The default of "${name}" must match its declared type and numbers must be finite.`);
+      if (variable.label !== undefined && typeof variable.label !== 'string') throw new Error(`Variable "${name}" label must be text.`);
+      if (variable.min !== undefined && !finiteNumber(variable.min)) throw new Error(`Variable "${name}" min must be a finite number.`);
+      if (variable.max !== undefined && !finiteNumber(variable.max)) throw new Error(`Variable "${name}" max must be a finite number.`);
+      if (variable.step !== undefined && (!finiteNumber(variable.step) || variable.step <= 0)) throw new Error(`Variable "${name}" step must be a positive finite number.`);
+      if (finiteNumber(variable.min) && finiteNumber(variable.max) && variable.min > variable.max) throw new Error(`Variable "${name}" min must not exceed max.`);
+      if (variable.options !== undefined && (!Array.isArray(variable.options) || variable.options.length === 0 || !variable.options.every(variableOption))) {
+        throw new Error(`Variable "${name}" options must be a non-empty list of strings, numbers, or { value, label } tables.`);
+      }
     }
   }
   if (value.parameters !== undefined) {
