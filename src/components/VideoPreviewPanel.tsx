@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Video, Loader2, XCircle, FolderOpen, GitCompare, Crop, X, Palette } from 'lucide-react';
+import { Video, Loader2, XCircle, FolderOpen, GitCompare, Crop, X, Palette, AlertTriangle } from 'lucide-react';
 import { PrivacyVeil } from './PrivacyVeil';
 import { CropEditorOverlay } from './CropEditorOverlay';
 import { ColorGradeOverlay, type CompareMode, type PickMode } from './ColorGradeOverlay';
@@ -104,7 +104,11 @@ interface VideoPreviewPanelProps {
   gradeBasePx?: number;
   /** Set while a preview session is open, so the panel shows the chain. */
   chainPreview?: ChainPreview | null;
-  /** Bake everything up to a step into a table. Right-click a step. */
+  /** Playhead is parked inside a timeline gap — show black & silent state with close action. */
+  gapInfo?: { id: string; duration: string } | null;
+  onCloseGap?: (id: string) => void;
+  /** Playhead is on a different clip than the clip whose workflow is being edited. */
+  scopeMismatch?: { viewingClip: number; editingClip: number; onJump: () => void } | null;
 }
 
 /** The step rail takes these unconditionally; with no session there is
@@ -134,6 +138,9 @@ export const VideoPreviewPanel = memo<VideoPreviewPanelProps>(({
   onScopeColumnReset,
   gradeBasePx = 12,
   chainPreview = null,
+  gapInfo = null,
+  onCloseGap,
+  scopeMismatch = null,
 }: VideoPreviewPanelProps) => {
   const videoPlayerRef = useRef<HTMLVideoElement | null>(null);
   const bindVideoPlayer = useCallback((video: HTMLVideoElement | null) => {
@@ -254,6 +261,19 @@ export const VideoPreviewPanel = memo<VideoPreviewPanelProps>(({
               Grade
             </span>
           )}
+          {scopeMismatch && !isProcessing && (
+            <span className="inline-flex items-center gap-1.5 h-5 px-2 rounded border border-warn-500/45 bg-warn-500/12 text-[11px] text-warn-300 truncate">
+              <AlertTriangle className="w-3 h-3 flex-shrink-0 text-warn-400" />
+              <span className="truncate">Viewing Clip {scopeMismatch.viewingClip} · Editing Clip {scopeMismatch.editingClip}</span>
+              <button
+                type="button"
+                onClick={scopeMismatch.onJump}
+                className="underline text-ink-100 hover:text-accent-300 font-medium flex-shrink-0 ml-0.5 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-500 rounded"
+              >
+                Jump
+              </button>
+            </span>
+          )}
         </div>
         <div className="flex items-center gap-1.5 self-center">
           {/* Compare and Open Folder buttons - Only visible after processing */}
@@ -313,7 +333,7 @@ export const VideoPreviewPanel = memo<VideoPreviewPanelProps>(({
       )}
       <div className="flex-1 flex min-h-0 min-w-0">
       <div className="flex-1 flex flex-col min-h-0 min-w-0">
-      <div className="flex-1 flex items-center justify-center p-3 min-h-0 min-w-0 overflow-auto">
+      <div className="relative flex-1 flex items-center justify-center p-3 min-h-0 min-w-0 overflow-auto">
         {chainFrame ? (
           <PrivacyVeil
             enabled={privacyMode}
@@ -422,17 +442,35 @@ export const VideoPreviewPanel = memo<VideoPreviewPanelProps>(({
               )}
             </div>
           </PrivacyVeil>
+        ) : gapInfo && !isProcessing ? (
+          <div className="w-full h-full max-w-[540px] max-h-[340px] rounded-lg bg-black border border-ink-800 flex flex-col items-center justify-center text-center p-6 gap-2">
+            <span className="px-2.5 py-0.5 rounded bg-ink-900 border border-ink-750 text-ink-300 text-[11px] font-mono tabular-nums uppercase tracking-wider">
+              Gap · {gapInfo.duration}
+            </span>
+            <p className="text-[13px] font-medium text-ink-200">Renders as black &amp; silent</p>
+            <p className="text-[11.5px] text-ink-500 max-w-xs">
+              Move the playhead onto a clip, or close this gap to ripple-join the surrounding clips.
+            </p>
+            {onCloseGap && (
+              <button
+                type="button"
+                onClick={() => onCloseGap(gapInfo.id)}
+                className="mt-1 h-7 px-3 rounded-md bg-ink-850 hover:bg-ink-800 border border-ink-700 text-ink-200 text-[12px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+              >
+                Close gap (Delete)
+              </button>
+            )}
+          </div>
         ) : (
-          <div className="text-center text-ink-600">
-            <Video className="w-10 h-10 mx-auto mb-3 opacity-60" />
-            <p className="text-[12.5px]">Preview will appear here during processing</p>
+          <div className="text-center text-ink-500 px-6 py-5 rounded-xl border border-dashed border-ink-800 bg-ink-900/50">
+            <Video className="w-8 h-8 mx-auto mb-2.5 text-ink-600" />
+            <p className="text-[12.5px] font-medium text-ink-300">Drop a video file to start</p>
+            <p className="text-[11.5px] text-ink-500 mt-1">Or open a source file from the Source panel on the right</p>
           </div>
         )}
+        {/* Floating armed-picker HUD over the bottom of the preview — zero vertical space stolen when idle */}
+        {gradePreview && <GradeToolHint tools={gradePreview.toolRail} />}
       </div>
-
-      {/* Photoshop's options bar: what the armed tool wants from you. Always
-          present, so arming one does not shove the picture up the pane. */}
-      {gradePreview && <GradeToolHint tools={gradePreview.toolRail} />}
       </div>
 
       {/* Scopes, beside the picture rather than under it. A 16:9 picture is

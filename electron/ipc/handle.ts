@@ -18,6 +18,15 @@ function describeIssues(channel: string, error: { issues: { path: PropertyKey[];
   return `Invalid arguments for '${channel}': ${issues}`;
 }
 
+/** High-frequency polling/scrubbing channels that would flood main.log on every tick. */
+const QUIET_CHANNELS = new Set([
+  'read-log-tail',
+  'get-gpu-stats',
+  'get-video-frame-at',
+  'get-audio-waveform',
+  'set-discord-rich-presence-activity',
+]);
+
 export function handleContract<K extends AsyncMethod>(
   method: K,
   impl: (args: ContractParsedArgs<K>, event: IpcMainInvokeEvent) => Promise<ContractResult<K>> | ContractResult<K>,
@@ -26,7 +35,7 @@ export function handleContract<K extends AsyncMethod>(
   ipcMain.handle(channel, async (event, ...raw: unknown[]) => {
     const parsed = args.safeParse(raw);
     if (!parsed.success) throw new Error(describeIssues(channel, parsed.error));
-    logger.info(`IPC Handler: ${channel}`);
+    if (!QUIET_CHANNELS.has(channel)) logger.info(`IPC Handler: ${channel}`);
     try {
       return await impl(parsed.data as ContractParsedArgs<K>, event);
     } catch (error) {

@@ -16,8 +16,10 @@ import { useTimelineShortcuts, type TimelineKeyAction } from '../hooks/useTimeli
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Film, Magnet, Maximize2, Plus, Redo, Scissors, Trash2, Undo, VolumeX, ZoomIn, ZoomOut,
-  ArrowLeftToLine, ArrowRightToLine, ListX, FileVideo,
+  ArrowLeftToLine, ArrowRightToLine, ListX, FileVideo, GitBranch, Lock, Check,
 } from 'lucide-react';
+import type { Filter } from '../electron.d';
+import { getPortableModelName } from '../utils/modelUtils';
 import {
   dropPoints,
   itemLength,
@@ -88,15 +90,25 @@ interface TimelinePanelProps {
   openTrack?: { kind: 'audio' | 'subtitle'; index: number } | null;
   onUndo: () => void;
   onRedo: () => void;
+  /** Default workflow filters, used to display chain summaries on timeline clips. */
+  defaultFilters?: Filter[];
+  /** True when the playhead is on a different clip than the currently selected clip. */
+  playheadWarning?: boolean;
+  /** Live render progress mapped onto V1 clips while processing. */
+  renderProgress?: { currentFrame?: number; percentage?: number; fps?: number } | null;
 }
 
 const GUTTER = 150;
 const RULER_H = 20;
-const VIDEO_H = 46;
-const AUDIO_H = 14;
-const SUBTITLE_H = 12;
+const DEFAULT_VIDEO_H = 54;
+const DEFAULT_AUDIO_H = 26;
+const SUBTITLE_H = 14;
 /** Space between rows. */
 const ROW_GAP = 6;
+/** Min/max draggable height of the track viewport below the toolbar. */
+const MIN_TRACK_AREA_H = 84;
+const MAX_TRACK_AREA_H = 380;
+const TIMELINE_HEIGHT_KEY = 'vk-timeline-height';
 /** Room after the last clip, so there is somewhere to drop one at the end. */
 const TAIL = 120;
 const MAX_PX_PER_FRAME = 24;
@@ -164,16 +176,130 @@ function usePosters(paths: string[], enabled: boolean): Record<string, string> {
   return loaded;
 }
 
+/** One waveform peak array per (file, audio track index), fetched once. */
+const waveforms = new Map<string, Promise<number[] | null>>();
+function waveformFor(path: string, audioIndex: number): Promise<number[] | null> {
+  const key = `${path}::${audioIndex}`;
+  let entry = waveforms.get(key);
+  if (!entry) {
+    entry = window.electronAPI.getAudioWaveform?.(path, audioIndex).catch(() => null) ?? Promise.resolve(null);
+    waveforms.set(key, entry);
+  }
+  return entry;
+}
+
+function useWaveforms(paths: string[], audioCount: number): Record<string, number[]> {
+  const [loaded, setLoaded] = useState<Record<string, number[]>>({});
+  const key = `${paths.join('\n')}::${audioCount}`;
+  useEffect(() => {
+    if (paths.length === 0 || audioCount <= 0) return;
+    let live = true;
+    for (const path of paths) {
+      for (let i = 0; i < audioCount; i++) {
+        const cacheKey = `${path}::${i}`;
+        void waveformFor(path, i).then(peaks => {
+          if (live && peaks && peaks.length > 0) {
+            setLoaded(current => current[cacheKey] === peaks ? current : { ...current, [cacheKey]: peaks });
+          }
+        });
+      }
+    }
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return loaded;
+}
+
+/** Crisp mirrored peak waveform for one trimmed audio clip range. */
+const WaveformCanvas = memo<{
+  peaks: number[];
+  startRatio: number;
+  endRatio: number;
+  width: number;
+  height: number;
+  selected: boolean;
+}>(({ peaks, startRatio, endRatio, width, height, selected }) => {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  useLayoutEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas || width <= 2 || height <= 2 || peaks.length === 0) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const drawW = Math.min(Math.ceil(width), 4096);
+    const drawH = Math.ceil(height);
+    if (canvas.width !== Math.round(drawW * dpr) || canvas.height !== Math.round(drawH * dpr)) {
+      canvas.width = Math.round(drawW * dpr);
+      canvas.height = Math.round(drawH * dpr);
+    }
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, drawW, drawH);
+
+    const s = Math.max(0, Math.min(1, startRatio));
+    const e = Math.max(s + 1e-4, Math.min(1, endRatio));
+    const firstIdx = s * peaks.length;
+    const spanIdx = (e - s) * peaks.length;
+
+    const barStep = 2;
+    const midY = drawH / 2;
+    const maxHalf = Math.max(1, midY - 1.5);
+
+    ctx.fillStyle = selected ? 'rgba(149, 218, 208, 0.78)' : 'rgba(103, 203, 188, 0.56)';
+    for (let x = 0; x < drawW; x += barStep) {
+      const b0 = Math.floor(firstIdx + (x / drawW) * spanIdx);
+      const b1 = Math.max(b0 + 1, Math.ceil(firstIdx + ((x + barStep) / drawW) * spanIdx));
+      let peak = 0;
+      const hi = Math.min(peaks.length, b1);
+      for (let b = Math.max(0, b0); b < hi; b++) {
+        if (peaks[b] > peak) peak = peaks[b];
+      }
+      const h = Math.max(1, peak * maxHalf);
+      ctx.fillRect(x, midY - h, 1.4, h * 2);
+    }
+    // Subtle centreline
+    ctx.fillStyle = selected ? 'rgba(149, 218, 208, 0.25)' : 'rgba(103, 203, 188, 0.16)';
+    ctx.fillRect(0, midY - 0.5, drawW, 1);
+  }, [peaks, startRatio, endRatio, width, height, selected]);
+
+  return (
+    <canvas
+      ref={canvasRef}
+      className="absolute inset-0 w-full h-full pointer-events-none"
+      aria-hidden="true"
+    />
+  );
+});
+WaveformCanvas.displayName = 'WaveformCanvas';
+
 type Gesture =
   | { kind: 'scrub' }
   | { kind: 'press'; id: string; x: number }
   | { kind: 'move'; id: string; point: number }
   | { kind: 'trim'; id: string; edge: 'in' | 'out'; x: number; draft: Timeline; delta: number };
 
+/** Short human-readable name for one filter step. */
+function shortStepName(step: Filter): string {
+  if (step.preset) return step.preset;
+  if (step.modelPath) return getPortableModelName(step.modelPath);
+  return step.filterType === 'aiModel' ? 'AI Model' : step.filterType === 'videoSource' ? 'Load Video' : 'VS Filter';
+}
+
+/** Compact summary of enabled steps for a clip chip ("QTGMC +1", "No filters"). */
+function summarizeWorkflow(steps: Filter[] | undefined, isCustom: boolean): { short: string; count: number; lines: string[] } {
+  const enabled = (steps ?? []).filter(s => s.enabled);
+  const lines = enabled.map((s, i) => `${i + 1}. ${shortStepName(s)}`);
+  if (enabled.length === 0) {
+    return { short: isCustom ? 'Bypassed (0 steps)' : 'No filters', count: 0, lines };
+  }
+  const first = shortStepName(enabled[0]);
+  const short = enabled.length === 1 ? first : `${first} +${enabled.length - 1}`;
+  return { short, count: enabled.length, lines };
+}
+
 export const TimelinePanel = memo<TimelinePanelProps>(({
   timeline, selectedId, playhead, disabled, privacyMode, canUndo, canRedo, loaded = null, isAdding = false,
   onSelect, onChange, onSeek, onPeek, onAddLoaded, onAddFiles, onUndo, onRedo, tracks, leading, trailing,
-  onTrackClick, openTrack = null,
+  onTrackClick, openTrack = null, defaultFilters = [], playheadWarning = false, renderProgress = null,
 }: TimelinePanelProps) => {
   const scrollRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ width: 0, left: 0 });
@@ -182,6 +308,25 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
   const [snap, setSnap] = useState(true);
   const [gesture, setGesture] = useState<Gesture | null>(null);
   const [dropping, setDropping] = useState(false);
+  /** User-resized track area height (null = auto-fit to rows). */
+  const [customTrackAreaH, setCustomTrackAreaH] = useState<number | null>(() => {
+    try {
+      const saved = Number(window.localStorage.getItem(TIMELINE_HEIGHT_KEY));
+      return Number.isFinite(saved) && saved >= MIN_TRACK_AREA_H ? Math.min(MAX_TRACK_AREA_H, saved) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [resizingPane, setResizingPane] = useState(false);
+
+  useEffect(() => {
+    try {
+      if (customTrackAreaH === null) window.localStorage.removeItem(TIMELINE_HEIGHT_KEY);
+      else window.localStorage.setItem(TIMELINE_HEIGHT_KEY, String(Math.round(customTrackAreaH)));
+    } catch {
+      // Ignore storage errors
+    }
+  }, [customTrackAreaH]);
 
   // What is drawn: the edit, or the one a trim in progress would make.
   const shown = gesture?.kind === 'trim' ? gesture.draft : timeline;
@@ -191,22 +336,58 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
   const empty = timeline.items.length === 0;
 
   // The rows under the ruler: the picture, then each sound, then each set of
-  // subtitles, every one cut where the picture is. Without the video's tracks
-  // there is one sound row, the clip's own.
+  // subtitles, every one cut where the picture is. Dragging the top resize bar
+  // taller smoothly scales V1 and A1+ heights so waveforms get generous room.
+  const audioTrackList = useMemo(
+    () => (tracks?.audio.length ? tracks.audio : [{ name: 'Sound', enabled: true }]),
+    [tracks],
+  );
+  const subTrackList = useMemo(() => tracks?.subtitles ?? [], [tracks]);
+  const baseRowsHeight = (DEFAULT_VIDEO_H + ROW_GAP)
+    + audioTrackList.length * (DEFAULT_AUDIO_H + ROW_GAP)
+    + subTrackList.length * (SUBTITLE_H + ROW_GAP)
+    + 6;
+  const extraTrackHeight = customTrackAreaH !== null ? Math.max(0, customTrackAreaH - (RULER_H + baseRowsHeight)) : 0;
+  const videoH = Math.min(92, DEFAULT_VIDEO_H + Math.round(extraTrackHeight * 0.42));
+  const audioH = Math.min(78, DEFAULT_AUDIO_H + Math.round((extraTrackHeight * 0.58) / Math.max(1, audioTrackList.length)));
+
   const rows = useMemo(() => {
-    const audio = tracks?.audio.length ? tracks.audio : [{ name: 'Sound', enabled: true }];
-    const list: { kind: 'video' | 'audio' | 'subtitle'; label: string; row: TrackRow; height: number; top: number }[] = [];
+    const list: { kind: 'video' | 'audio' | 'subtitle'; audioIndex: number; label: string; row: TrackRow; height: number; top: number }[] = [];
     let top = RULER_H + 3;
-    const push = (kind: 'video' | 'audio' | 'subtitle', label: string, row: TrackRow, height: number) => {
-      list.push({ kind, label, row, height, top });
+    const push = (kind: 'video' | 'audio' | 'subtitle', audioIndex: number, label: string, row: TrackRow, height: number) => {
+      list.push({ kind, audioIndex, label, row, height, top });
       top += height + ROW_GAP;
     };
-    push('video', 'V1', { name: 'Video', enabled: true }, VIDEO_H);
-    audio.forEach((row, at) => push('audio', `A${at + 1}`, row, AUDIO_H));
-    (tracks?.subtitles ?? []).forEach((row, at) => push('subtitle', `S${at + 1}`, row, SUBTITLE_H));
+    push('video', -1, 'V1', { name: 'Video', enabled: true }, videoH);
+    audioTrackList.forEach((row, at) => push('audio', at, `A${at + 1}`, row, audioH));
+    subTrackList.forEach((row, at) => push('subtitle', -1, `S${at + 1}`, row, SUBTITLE_H));
     return { list, height: top - RULER_H };
-  }, [tracks]);
+  }, [audioTrackList, subTrackList, videoH, audioH]);
   const tracksHeight = rows.height;
+  const trackAreaHeight = customTrackAreaH ?? (RULER_H + tracksHeight);
+
+  const beginPaneResize = useCallback((event: React.MouseEvent) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    const startY = event.clientY;
+    const startH = trackAreaHeight;
+    setResizingPane(true);
+    const onMove = (move: MouseEvent) => {
+      const next = Math.max(MIN_TRACK_AREA_H, Math.min(MAX_TRACK_AREA_H, startH + (startY - move.clientY)));
+      setCustomTrackAreaH(next);
+    };
+    const onUp = () => {
+      setResizingPane(false);
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+    document.body.style.cursor = 'ns-resize';
+    document.body.style.userSelect = 'none';
+  }, [trackAreaHeight]);
 
   const fitZoom = useCallback((frames: number) => {
     const width = scrollRef.current?.clientWidth ?? 0;
@@ -379,6 +560,11 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
 
   const sourcePaths = useMemo(() => Object.keys(timeline.sources), [timeline.sources]);
   const posterUrls = usePosters(sourcePaths, !privacyMode);
+  const audioSourcePaths = useMemo(
+    () => sourcePaths.filter(path => timeline.sources[path]?.hasAudio),
+    [sourcePaths, timeline.sources],
+  );
+  const waveformMap = useWaveforms(audioSourcePaths, audioTrackList.length);
 
   // Ruler labels for what is in view only: an hour at frame scale is a lot of labels.
   const ticks = useMemo(() => {
@@ -411,7 +597,7 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
     <div
       role="region"
       aria-label="Timeline"
-      className="flex-shrink-0 flex flex-col bg-ink-900 border-t border-ink-800 select-none"
+      className="flex-shrink-0 flex flex-col bg-ink-900 select-none"
       onDragOver={(event) => {
         if (disabled || !onAddFiles || !event.dataTransfer.types.includes('Files')) return;
         event.preventDefault();
@@ -429,8 +615,34 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
         onAddFiles?.(files.map(file => window.electronAPI.getFilePathFromFile(file)));
       }}
     >
+      {/* Top vertical resize handle — drag to resize track pane, double-click to reset */}
+      <div
+        role="separator"
+        aria-orientation="horizontal"
+        aria-label="Resize the track pane"
+        title="Drag to resize the track pane — double-click to reset height"
+        onMouseDown={beginPaneResize}
+        onDoubleClick={() => setCustomTrackAreaH(null)}
+        className={`h-[5px] flex-shrink-0 cursor-ns-resize relative transition-colors ${
+          resizingPane ? 'bg-accent-500/35' : 'hover:bg-accent-500/20'
+        }`}
+      >
+        <span className="pointer-events-none absolute inset-x-0 top-1/2 h-px -translate-y-1/2 bg-ink-800" aria-hidden="true" />
+      </div>
       {/* Tools. Grouped by what they act on: what goes on, the cut at the
           playhead, the selected clip, history, then the view. */}
+      {disabled && renderProgress ? (
+        <div className="h-[32px] flex-shrink-0 flex items-center gap-2 pl-3 pr-3 border-b border-ink-800 bg-ink-900 text-[11px]">
+          <Lock className="w-3.5 h-3.5 text-accent-400 flex-shrink-0" />
+          <span className="font-medium text-accent-300">Timeline locked during render</span>
+          {renderProgress.percentage !== undefined && (
+            <span className="ml-auto font-mono tabular-nums text-ink-300">
+              {renderProgress.percentage}%
+              {renderProgress.fps ? ` · ${renderProgress.fps} fps` : ''}
+            </span>
+          )}
+        </div>
+      ) : (
       <div className="h-[32px] flex-shrink-0 flex items-center gap-1 pl-3 pr-2 border-b border-ink-800">
         {leading ?? <span className={`${LABEL} mr-2`}>Timeline</span>}
 
@@ -461,13 +673,20 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
 
         <span className="w-px h-3.5 bg-ink-750 mx-1" />
 
-        <button type="button" className={TOOL} disabled={!canSplit} onClick={split} title="Split at the playhead — Ctrl+B">
+        <button
+          type="button"
+          className={`${TOOL} px-1.5 !grid-flow-col gap-1 text-[11px]`}
+          disabled={!canSplit}
+          onClick={split}
+          title="Split at the playhead — Ctrl+B"
+        >
           <Scissors className={TOOL_ICON} />
+          <span className="hidden sm:inline">Split</span>
         </button>
-        <button type="button" className={TOOL} disabled={!canSplit} onClick={() => trimTo('in')} title="Trim the start of the clip to the playhead — Shift+[">
+        <button type="button" className={TOOL} disabled={!canSplit} onClick={() => trimTo('in')} title="Trim clip start to playhead — Shift+[">
           <ArrowLeftToLine className={TOOL_ICON} />
         </button>
-        <button type="button" className={TOOL} disabled={!canSplit} onClick={() => trimTo('out')} title="Trim the end of the clip to the playhead — Shift+]">
+        <button type="button" className={TOOL} disabled={!canSplit} onClick={() => trimTo('out')} title="Trim clip end to playhead — Shift+]">
           <ArrowRightToLine className={TOOL_ICON} />
         </button>
 
@@ -475,29 +694,31 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
 
         <button
           type="button"
-          className={TOOL}
+          className={`${TOOL} px-1.5 !grid-flow-col gap-1 text-[11px]`}
           disabled={disabled || !selectedPlaced}
           onClick={() => selectedId && onChange(liftDelete(timeline, selectedId))}
-          title="Remove the selected clip and leave a gap — Backspace"
+          title="Delete selected clip and leave a gap — Backspace"
         >
           <Trash2 className={TOOL_ICON} />
+          <span className="hidden lg:inline">Delete</span>
         </button>
         <button
           type="button"
-          className={TOOL}
+          className={`${TOOL} px-1.5 !grid-flow-col gap-1 text-[11px]`}
           disabled={disabled || !selectedPlaced}
           onClick={() => selectedId && onChange(rippleDelete(timeline, selectedId))}
-          title="Remove the selected clip and close the gap — Delete or Shift+Backspace"
+          title="Ripple delete (remove clip and close the gap) — Delete or Shift+Backspace"
         >
           <ListX className={TOOL_ICON} />
+          <span className="hidden lg:inline">Ripple</span>
         </button>
 
         <span className="w-px h-3.5 bg-ink-750 mx-1" />
 
-        <button type="button" className={TOOL} disabled={disabled || !canUndo} onClick={onUndo} title="Undo the last edit — Ctrl+Z">
+        <button type="button" className={TOOL} disabled={disabled || !canUndo} onClick={onUndo} title="Undo timeline edit — Ctrl+Z">
           <Undo className={TOOL_ICON} />
         </button>
-        <button type="button" className={TOOL} disabled={disabled || !canRedo} onClick={onRedo} title="Redo — Ctrl+Shift+Z">
+        <button type="button" className={TOOL} disabled={disabled || !canRedo} onClick={onRedo} title="Redo timeline edit — Ctrl+Shift+Z">
           <Redo className={TOOL_ICON} />
         </button>
 
@@ -536,10 +757,11 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
         {trailing && <span className="w-px h-3.5 bg-ink-750 mx-1" />}
         {trailing}
       </div>
+      )}
 
-      <div className="flex min-h-0">
+      <div className="flex min-h-0 overflow-y-auto overflow-x-hidden" style={{ height: trackAreaHeight }}>
         {/* Track names, level with their tracks */}
-        <div className="flex-shrink-0 border-r border-ink-800 bg-ink-900" style={{ width: GUTTER }}>
+        <div className="flex-shrink-0 border-r border-ink-800 bg-ink-900" style={{ width: GUTTER, minHeight: RULER_H + tracksHeight }}>
           <div style={{ height: RULER_H + 3 }} className="border-b border-ink-800" />
           {rows.list.map(({ kind, label, row, height }) => {
             const inner = (
@@ -629,18 +851,40 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
             {placed.map(p => {
               const isClip = p.item.kind === 'clip';
               if (isClip) clipNumber += 1;
-              // A clip running its own workflow is told apart at a glance.
+              // A clip running its own custom workflow gets a 2px teal rail (never warning amber).
               const ownWorkflow = p.item.kind === 'clip' && Boolean(p.item.workflow);
+              const workflowSummary = p.item.kind === 'clip'
+                ? summarizeWorkflow(p.item.workflow ?? defaultFilters, ownWorkflow)
+                : null;
               const left = p.start * pxPerFrame;
               const width = Math.max(2, (p.end - p.start) * pxPerFrame);
-              const selected = p.item.id === selectedId;
+              const selected = !disabled && p.item.id === selectedId;
               const isMoving = moving?.id === p.item.id;
               const source = p.item.kind === 'clip' ? shown.sources[p.item.source] : undefined;
               const poster = source ? posterUrls[source.path] : undefined;
               const name = clipName(p, clipNumber);
               const length = itemLength(shown, p.item);
+
+              // Live render map state when processing
+              const renderFrame = disabled && renderProgress
+                ? (renderProgress.currentFrame ?? (renderProgress.percentage !== undefined ? Math.round((renderProgress.percentage / 100) * total) : null))
+                : null;
+              const renderState: 'done' | 'active' | 'queued' | null = renderFrame === null
+                ? null
+                : renderFrame >= p.end
+                  ? 'done'
+                  : renderFrame >= p.start
+                    ? 'active'
+                    : 'queued';
+              const activeRenderPct = renderState === 'active' && renderFrame !== null && length > 0
+                ? Math.min(100, Math.max(0, Math.round(((renderFrame - p.start) / length) * 100)))
+                : 0;
+
+              const stepListText = workflowSummary && workflowSummary.lines.length > 0
+                ? `\n${ownWorkflow ? 'Custom workflow' : 'Default workflow'}:\n${workflowSummary.lines.join('\n')}`
+                : `\n${ownWorkflow ? 'Custom workflow (no enabled steps)' : 'Default workflow (no enabled steps)'}`;
               const title = p.item.kind === 'clip'
-                ? `${name}\nFrames ${p.item.in}–${p.item.out - 1} of the source · ${timelineTimecode(length, fps, true)} on the timeline\nDrag to move, drag an edge to trim`
+                ? `${name} · ${timelineTimecode(length, fps, true)}\nFrames ${p.item.in}–${p.item.out - 1}${stepListText}\nClick to edit scope · Drag to move · Drag edge to trim`
                 : `Gap · ${timelineTimecode(length, fps, true)}\nBlack and silent. Select it and press Delete to close it`;
 
               const edge = (which: 'in' | 'out') => (
@@ -661,6 +905,27 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
                 </span>
               );
 
+              const clipSurface = !isClip
+                ? selected
+                  ? 'border-dashed border-ink-200 bg-ink-800/60'
+                  : 'border-dashed border-ink-700 hover:border-ink-600'
+                : renderState === 'done'
+                  ? 'bg-accent-500/14 border-accent-500/45'
+                  : renderState === 'active'
+                    ? 'bg-ink-850 border-accent-400 ring-1 ring-accent-500/50'
+                    : renderState === 'queued'
+                      ? 'bg-ink-900 border-ink-800 opacity-65'
+                      : ownWorkflow
+                        ? selected
+                          ? 'bg-accent-500/20 border-2 border-ink-100'
+                          : 'bg-accent-500/10 border-accent-500/45 hover:border-accent-500/75'
+                        : selected
+                          ? 'bg-ink-800 border-2 border-ink-100'
+                          : 'bg-ink-850 border-ink-700 hover:border-ink-600';
+
+              const showThumb = isClip && Boolean(poster) && width > 64 && renderState === null;
+              const contentPadLeft = showThumb ? 'pl-[58px]' : 'pl-2';
+
               return (
                 <div key={p.item.id} className={isMoving ? 'opacity-40' : ''}>
                   {/* Picture */}
@@ -669,20 +934,8 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
                     aria-label={name}
                     aria-pressed={selected}
                     title={title}
-                    className={`absolute rounded-[3px] overflow-hidden border ${
-                      isClip
-                        ? ownWorkflow
-                          ? selected
-                            ? 'bg-[#e0a458]/25 border-[#e0a458]'
-                            : 'bg-[#e0a458]/12 border-[#e0a458]/45 hover:border-[#e0a458]/70'
-                          : selected
-                            ? 'bg-accent-500/25 border-accent-400'
-                            : 'bg-accent-500/12 border-accent-500/35 hover:border-accent-500/60'
-                        : selected
-                          ? 'border-dashed border-ink-400 bg-ink-800/60'
-                          : 'border-dashed border-ink-700 hover:border-ink-600'
-                    } ${isClip ? (moving ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'}`}
-                    style={{ left, width, top: RULER_H + 3, height: VIDEO_H }}
+                    className={`absolute rounded-[4px] overflow-hidden border transition-colors ${clipSurface} ${isClip ? (moving ? 'cursor-grabbing' : 'cursor-grab') : 'cursor-pointer'}`}
+                    style={{ left, width, top: RULER_H + 3, height: videoH }}
                     onMouseDown={(event) => {
                       if (event.button !== 0) return;
                       event.stopPropagation();
@@ -690,8 +943,22 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
                       setGesture({ kind: 'press', id: p.item.id, x: event.clientX });
                     }}
                   >
-                    {isClip && poster && width > 54 && (
-                      <img src={poster} alt="" draggable={false} className="absolute left-0 top-0 h-full w-auto opacity-80 pointer-events-none" />
+                    {/* 2.5px solid teal top rail identifies Custom workflow cleanly without amber */}
+                    {isClip && ownWorkflow && (
+                      <span className="absolute top-0 inset-x-0 h-[2.5px] bg-accent-500 z-10 pointer-events-none" aria-hidden="true" />
+                    )}
+                    {/* Active render sweep */}
+                    {renderState === 'active' && (
+                      <span
+                        className="absolute inset-y-0 left-0 pointer-events-none"
+                        style={{
+                          width: `${activeRenderPct}%`,
+                          backgroundImage: 'repeating-linear-gradient(135deg, rgba(var(--accent-rgb), 0.24) 0 2px, rgba(var(--accent-rgb), 0.10) 2px 10px)',
+                        }}
+                      />
+                    )}
+                    {showThumb && poster && (
+                      <img src={poster} alt="" draggable={false} className="absolute left-0 top-0 h-full w-[52px] object-cover opacity-85 border-r border-black/35 pointer-events-none" />
                     )}
                     {!isClip && (
                       <span
@@ -699,49 +966,102 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
                         style={{ backgroundImage: 'repeating-linear-gradient(135deg, rgb(var(--ink-750)) 0 1px, transparent 1px 7px)' }}
                       />
                     )}
-                    {width > 46 && (
-                      <span className={`absolute left-0 right-0 bottom-0 px-1.5 py-[2px] flex items-baseline gap-1.5 text-[10.5px] leading-tight pointer-events-none ${
-                        isClip ? 'bg-ink-950/70 text-ink-200' : 'text-ink-500'
-                      }`}>
-                        <span className="truncate">{name}</span>
-                        {ownWorkflow && width > 110 && (
-                          <span className="flex-shrink-0 text-[9.5px] text-[#e0a458]">own workflow</span>
-                        )}
-                        {width > 150 && (
-                          <span className="ml-auto flex-shrink-0 font-mono tabular-nums text-[9.5px] text-ink-400">
-                            {timelineTimecode(length, fps, true)}
+                    {isClip && width > 46 && (
+                      <div className={`relative h-full ${contentPadLeft} pr-2 py-1 flex flex-col justify-between pointer-events-none`}>
+                        <div className="flex items-baseline justify-between gap-1.5 min-w-0">
+                          <span className={`text-[11px] font-semibold truncate flex items-center gap-1 ${
+                            selected || renderState === 'active' ? 'text-ink-50' : renderState === 'done' ? 'text-accent-300' : 'text-ink-200'
+                          }`}>
+                            {renderState === 'done' && <Check className="w-3 h-3 text-accent-400 flex-shrink-0" />}
+                            <span className="truncate">{name}{renderState === 'active' ? ` (${activeRenderPct}%)` : ''}</span>
                           </span>
+                          {width > 120 && (
+                            <span className="flex-shrink-0 font-mono tabular-nums text-[9.5px] text-ink-400">
+                              {timelineTimecode(length, fps, true)}
+                            </span>
+                          )}
+                        </div>
+                        {workflowSummary && width > 82 && (
+                          <div className="flex items-center min-w-0">
+                            <span className={`inline-flex items-center gap-1 max-w-full px-1.5 py-[1px] rounded text-[9.5px] leading-tight truncate ${
+                              ownWorkflow
+                                ? 'bg-accent-500/20 border border-accent-500/50 text-accent-200 font-semibold'
+                                : selected
+                                  ? 'bg-ink-900 border border-dashed border-accent-500/80 text-accent-300'
+                                  : 'bg-ink-900/85 border border-ink-800 text-ink-400'
+                            }`}>
+                              {ownWorkflow && <GitBranch className="w-2.5 h-2.5 flex-shrink-0" />}
+                              <span className="truncate">
+                                {width >= 145
+                                  ? `${ownWorkflow ? 'Custom' : 'Default'} · ${workflowSummary.short}`
+                                  : ownWorkflow
+                                    ? `Custom${workflowSummary.count > 0 ? ` (${workflowSummary.count})` : ''}`
+                                    : 'Default'}
+                              </span>
+                            </span>
+                          </div>
                         )}
-                      </span>
+                      </div>
                     )}
-                    {edge('in')}
-                    {edge('out')}
+                    {!isClip && width > 56 && (
+                      <div className="relative h-full px-2 flex flex-col items-center justify-center text-center pointer-events-none">
+                        <span className="text-[10.5px] font-medium text-ink-400 truncate max-w-full">
+                          Gap{width > 110 ? ` · ${timelineTimecode(length, fps, true)}` : ''}
+                        </span>
+                        {width > 135 && (
+                          <span className="text-[9px] text-ink-600 truncate max-w-full">Black &amp; silent · Del to close</span>
+                        )}
+                      </div>
+                    )}
+                    {!disabled && edge('in')}
+                    {!disabled && edge('out')}
                   </div>
 
-                  {/* Sound and subtitles: the same piece, the same length, quiet.
-                      They follow the picture's cuts; only the picture carries colour. */}
-                  {rows.list.filter(row => row.kind !== 'video').map(({ kind, label, row, top, height }) => (
-                    <div
-                      key={label}
-                      className={`absolute rounded-[2px] pointer-events-none ${
-                        !isClip
-                          ? 'border border-dashed border-ink-800'
-                          : kind === 'audio' && !source?.hasAudio
+                  {/* Sound and subtitles: the same piece, the same length.
+                      Audio tracks draw real peak waveforms sliced to [clip.in, clip.out). */}
+                  {rows.list.filter(row => row.kind !== 'video').map(({ kind, audioIndex, label, row, top, height }) => {
+                    const clipPeaks = isClip && kind === 'audio' && source?.hasAudio && row.enabled && p.item.kind === 'clip'
+                      ? waveformMap[`${p.item.source}::${Math.max(0, audioIndex)}`]
+                      : undefined;
+                    const startRatio = p.item.kind === 'clip' && source && source.frames > 0 ? p.item.in / source.frames : 0;
+                    const endRatio = p.item.kind === 'clip' && source && source.frames > 0 ? p.item.out / source.frames : 1;
+                    return (
+                      <div
+                        key={label}
+                        className={`absolute rounded-[3px] overflow-hidden pointer-events-none ${
+                          !isClip
                             ? 'border border-dashed border-ink-800'
-                            : !row.enabled
-                              ? 'bg-ink-850'
-                              : selected ? 'bg-ink-700' : kind === 'audio' ? 'bg-[#2a3a37]' : 'bg-ink-800'
-                      }`}
-                      style={{ left, width, top, height }}
-                    >
-                      {isClip && kind === 'audio' && !source?.hasAudio && width > 60 && (
-                        <span className="absolute inset-0 px-1.5 flex items-center gap-1 text-[9px] text-ink-600">
-                          <VolumeX className="w-2.5 h-2.5 flex-shrink-0" />
-                          <span className="truncate">no sound</span>
-                        </span>
-                      )}
-                    </div>
-                  ))}
+                            : kind === 'audio' && !source?.hasAudio
+                              ? 'border border-dashed border-ink-800'
+                              : !row.enabled
+                                ? 'bg-ink-850'
+                                : selected
+                                  ? 'bg-[#243633] border border-accent-500/45'
+                                  : kind === 'audio'
+                                    ? 'bg-[#1b2725] border border-[#2a3f3b]'
+                                    : 'bg-ink-800'
+                        }`}
+                        style={{ left, width, top, height }}
+                      >
+                        {clipPeaks && width > 6 && (
+                          <WaveformCanvas
+                            peaks={clipPeaks}
+                            startRatio={startRatio}
+                            endRatio={endRatio}
+                            width={width}
+                            height={height}
+                            selected={selected}
+                          />
+                        )}
+                        {isClip && kind === 'audio' && !source?.hasAudio && width > 60 && (
+                          <span className="absolute inset-0 px-1.5 flex items-center gap-1 text-[9px] text-ink-600">
+                            <VolumeX className="w-2.5 h-2.5 flex-shrink-0" />
+                            <span className="truncate">no sound</span>
+                          </span>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               );
             })}
@@ -770,15 +1090,23 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
               />
             )}
 
-            {/* Playhead */}
-            {!empty && (
-              <span
-                className="absolute top-0 bottom-0 z-20 w-px bg-ink-100 pointer-events-none"
-                style={{ left: Math.min(playhead, total) * pxPerFrame }}
-              >
-                <span className="absolute -left-[4px] top-0 w-[9px] h-[7px] bg-ink-100 [clip-path:polygon(0_0,100%_0,50%_100%)]" />
-              </span>
-            )}
+            {/* Playhead (teal while rendering, amber when playhead & selected clip mismatch) */}
+            {!empty && (() => {
+              const liveFrame = disabled && renderProgress
+                ? (renderProgress.currentFrame ?? (renderProgress.percentage !== undefined ? Math.round((renderProgress.percentage / 100) * total) : playhead))
+                : playhead;
+              const lineColor = disabled && renderProgress
+                ? 'bg-accent-400'
+                : playheadWarning ? 'bg-warn-400' : 'bg-ink-100';
+              return (
+                <span
+                  className={`absolute top-0 bottom-0 z-20 w-[1.5px] pointer-events-none ${lineColor}`}
+                  style={{ left: Math.min(liveFrame, total) * pxPerFrame }}
+                >
+                  <span className={`absolute -left-[4px] top-0 w-[9px] h-[7px] [clip-path:polygon(0_0,100%_0,50%_100%)] ${lineColor}`} />
+                </span>
+              );
+            })()}
           </div>
         </div>
       </div>

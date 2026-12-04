@@ -17,6 +17,7 @@ import { LoadVideoCard } from './LoadVideoCard';
 import { isSideChainHead, layoutChains, normalizeChainOrder, stepTag } from '../../electron/chainGraph';
 import type { LutJob } from '../hooks/useLutSteps';
 import { defaultsForVariables, fromTemplate, prepareForEditor } from '../utils/stepFromTemplate';
+import { ClipWorkflowSwitch, WorkflowScopePill, type WorkflowScopeInfo } from './ClipWorkflowSwitch';
 
 interface DynamicFilterPanelProps {
   title?: string;
@@ -49,6 +50,8 @@ interface DynamicFilterPanelProps {
   chainEpoch?: number;
   /** The main video, which a side chain is aligned against. */
   mainVideoPath?: string;
+  /** Active timeline workflow scope, rendered directly inside the Filters header & banner. */
+  workflowScope?: WorkflowScopeInfo | null;
 }
 
 /**
@@ -90,6 +93,7 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
   beginStepPatch,
   chainEpoch = 0,
   mainVideoPath,
+  workflowScope = null,
 }: DynamicFilterPanelProps) => {
   const [expandedFilters, setExpandedFilters] = useState<Set<string>>(new Set());
   const [showSaveDialog, setShowSaveDialog] = useState<string | null>(null);
@@ -654,13 +658,28 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
     zoneAfter.set(last?.id ?? chain.id, { chain: chain.id, empty: !last });
   }
 
+  const sectionTitle = workflowScope && workflowScope.clipNumber !== null
+    ? `${title} · Clip ${workflowScope.clipNumber}`
+    : title;
+
+  const sectionScopeTone = !workflowScope
+    ? 'default'
+    : workflowScope.clipNumber !== null
+      ? workflowScope.custom ? 'custom' : 'inherited'
+      : 'neutral';
+
+  const sectionMeta = workflowScope
+    ? <WorkflowScopePill scope={workflowScope} />
+    : pendingFilters.length > 0
+      ? `${pendingFilters.filter(f => f.enabled).length}/${pendingFilters.length} on`
+      : undefined;
+
   return (
     <>
     <Section
-      title={title}
-      meta={pendingFilters.length > 0
-        ? `${pendingFilters.filter(f => f.enabled).length}/${pendingFilters.length} on`
-        : undefined}
+      title={sectionTitle}
+      meta={sectionMeta}
+      scopeTone={sectionScopeTone}
       actions={<>
           <div className="relative group flex items-center">
             <Info className="w-3.5 h-3.5 text-ink-500 hover:text-accent-400 transition-colors cursor-help" />
@@ -674,31 +693,27 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
               </ul>
             </div>
           </div>
-          <div className="flex items-center gap-1.5">
-            {/* Toggle All Filters Button */}
+          <div className="flex items-center gap-1">
+            {/* Compact icon toggles prevent FILTERS header truncation */}
             {pendingFilters.length > 0 && (
               <>
                 <SectionButton
                   onClick={handleToggleAllFilters}
                   disabled={isProcessing}
-                  title={pendingFilters.every(f => f.enabled) ? "Disable all filters" : "Enable all filters"}
+                  title={pendingFilters.every(f => f.enabled) ? 'Disable all filters' : 'Enable all filters'}
                 >
-                  {pendingFilters.every(f => f.enabled) ? (
-                    <><ToggleRight className="w-3 h-3" />Disable all</>
-                  ) : (
-                    <><ToggleLeft className="w-3 h-3" />Enable all</>
-                  )}
+                  {pendingFilters.every(f => f.enabled)
+                    ? <ToggleRight className="w-3.5 h-3.5" />
+                    : <ToggleLeft className="w-3.5 h-3.5" />}
                 </SectionButton>
                 <SectionButton
                   onClick={handleToggleAllExpanded}
                   disabled={isProcessing}
-                  title={pendingFilters.every(f => expandedFilters.has(f.id)) ? "Collapse all filters" : "Expand all filters"}
+                  title={pendingFilters.every(f => expandedFilters.has(f.id)) ? 'Collapse all filters' : 'Expand all filters'}
                 >
-                  {pendingFilters.every(f => expandedFilters.has(f.id)) ? (
-                    <><ChevronsUpDown className="w-3 h-3" />Collapse</>
-                  ) : (
-                    <><ChevronsDownUp className="w-3 h-3" />Expand</>
-                  )}
+                  {pendingFilters.every(f => expandedFilters.has(f.id))
+                    ? <ChevronsUpDown className="w-3.5 h-3.5" />
+                    : <ChevronsDownUp className="w-3.5 h-3.5" />}
                 </SectionButton>
               </>
             )}
@@ -708,10 +723,10 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
                 onClick={() => setShowAddMenu(!showAddMenu)}
                 disabled={isProcessing}
                 active
-                title="Add filter"
+                title="Add filter step"
               >
                 <Plus className="w-3 h-3" />
-                Add filter
+                Add
               </SectionButton>
               {showAddMenu && (
                 <div className="absolute right-0 top-full mt-1 bg-ink-850 border border-ink-750 rounded-lg shadow-xl shadow-black/50 z-50 min-w-[160px] overflow-hidden">
@@ -743,6 +758,7 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
           </div>
         </>}
       >
+        {workflowScope && <ClipWorkflowSwitch {...workflowScope} />}
 
         {/* Empty State with Drop Zone */}
         {pendingFilters.length === 0 && (
@@ -752,8 +768,12 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
             onDragOver={(e) => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
           >
             <LucideFilter className="w-7 h-7 text-ink-600 mx-auto mb-2" />
-            <p className="text-ink-300 text-[12.5px] mb-0.5">No filters added yet</p>
-            <p className="text-ink-500 text-[11px]">Use “Add filter” above to get started</p>
+            <p className="text-ink-300 text-[12.5px] mb-0.5">
+              {workflowScope?.clipNumber !== null && workflowScope?.custom
+                ? `No steps on Clip ${workflowScope.clipNumber}`
+                : 'No filters added yet'}
+            </p>
+            <p className="text-ink-500 text-[11px]">Use “Add” above to get started</p>
           </div>
         )}
 

@@ -18,33 +18,49 @@ interface SectionProps {
   collapsible?: boolean;
   open?: boolean;
   onToggle?: () => void;
+  /** Optional visual tether for scoped sections like per-clip Filters. */
+  scopeTone?: 'default' | 'neutral' | 'inherited' | 'custom';
   children?: React.ReactNode;
 }
 
 export const Section = memo<SectionProps>(({
-  title, meta, actions, collapsible = false, open = true, onToggle, children,
+  title, meta, actions, collapsible = false, open = true, onToggle, scopeTone = 'default', children,
 }: SectionProps) => {
   const headerInner = (
     <>
       <span className="font-display text-[13px] font-semibold uppercase tracking-[0.14em] text-ink-100 whitespace-nowrap">
         {title}
       </span>
-      {meta && <span className="text-[11.5px] text-ink-500 truncate">{meta}</span>}
+      {meta && <span className="text-[11.5px] text-ink-500 truncate flex items-center">{meta}</span>}
     </>
   );
+
+  const containerScope = scopeTone === 'custom'
+    ? 'border-l-[3px] border-l-accent-500 bg-accent-500/[0.04]'
+    : scopeTone === 'inherited'
+      ? 'border-l-[3px] border-l-accent-500/80 [border-left-style:dashed] bg-ink-900/40'
+      : scopeTone === 'neutral'
+        ? 'border-l-[3px] border-l-ink-600'
+        : '';
+
+  const headerScope = scopeTone === 'custom'
+    ? 'bg-accent-500/[0.12] border-accent-500/30'
+    : 'bg-ink-850 border-ink-800';
+
+  const showHeaderEdge = scopeTone === 'default';
 
   // A boundary must never read like a row. Between two sections there is a
   // groove — 8px of bare column background — then an ink-700 rule, then the
   // brighter header band. Rows inside get only an ink-900 hairline.
   return (
-    <section className="flex-shrink-0 mt-2 border-t border-ink-700 first:mt-0 first:border-t-0">
-      <div className="sticky top-0 z-10 h-9 flex items-stretch gap-2.5 pr-3 bg-ink-850 border-b border-ink-800 shadow-[0_2px_4px_-2px_rgba(0,0,0,0.5)]">
-        <span className="w-[3px] bg-accent-500 flex-shrink-0" aria-hidden="true" />
+    <section className={`flex-shrink-0 mt-2 border-t border-ink-700 first:mt-0 first:border-t-0 transition-colors ${containerScope}`}>
+      <div className={`sticky top-0 z-10 h-9 flex items-stretch gap-2 pr-3 border-b shadow-[0_2px_4px_-2px_rgba(0,0,0,0.5)] ${headerScope} ${showHeaderEdge ? '' : 'pl-2.5'}`}>
+        {showHeaderEdge && <span className="w-[3px] bg-accent-500 flex-shrink-0" aria-hidden="true" />}
         {collapsible ? (
           <button
             onClick={onToggle}
             aria-expanded={open}
-            className="flex items-center gap-2.5 min-w-0 flex-1 text-left hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500"
+            className="flex items-center gap-2 min-w-0 flex-1 text-left hover:opacity-80 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500"
           >
             {headerInner}
             <ChevronDown
@@ -52,7 +68,7 @@ export const Section = memo<SectionProps>(({
             />
           </button>
         ) : (
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">{headerInner}</div>
+          <div className="flex items-center gap-2 min-w-0 flex-1">{headerInner}</div>
         )}
         {actions && <div className="flex items-center gap-1.5 flex-shrink-0 self-center">{actions}</div>}
       </div>

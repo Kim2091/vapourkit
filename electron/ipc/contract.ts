@@ -392,6 +392,8 @@ export const ipcContract = {
   /** A JPEG data URL, or null when ffmpeg could not make one. */
   getVideoThumbnail: def('get-video-thumbnail', z.tuple([z.string().min(1)]))<string | null>(),
   getVideoFrameAt: def('get-video-frame-at', z.tuple([z.string().min(1), z.number().nonnegative(), z.number().positive()]))<string | null>(),
+  /** Normalized 0..1 peak amplitudes across a source's audio track for timeline waveforms. */
+  getAudioWaveform: def('get-audio-waveform', z.tuple([z.string().min(1), z.number().int().nonnegative().optional()]))<number[] | null>(),
 
   // Setup, the plugin packages and the GPU (dependencyHandlers.ts); progress
   // arrives as 'setup-progress' and 'plugin-dependency-progress' events.

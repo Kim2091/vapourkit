@@ -496,4 +496,100 @@ export function registerPreviewHandlers(
       return null;
     }
   });
+
+  // Extract normalized 0..1 audio peak amplitudes for timeline waveforms.
+  handleContract('getAudioWaveform', async ([videoPath, audioIndex = 0]): Promise<number[] | null> => {
+    try {
+      const ffmpegPath = FFmpegManager.getFFmpegPath();
+      if (!ffmpegPath || !fs.existsSync(videoPath)) return null;
+
+      const stat = await fs.stat(videoPath);
+      const crypto = require('crypto');
+      const key = `${videoPath}|a:${audioIndex}|${stat.size}|${Math.trunc(stat.mtimeMs)}`;
+      const hash = crypto.createHash('md5').update(key).digest('hex');
+      const cacheDir = path.join(os.tmpdir(), 'vapourkit_waveforms');
+      const cachePath = path.join(cacheDir, `${hash}.json`);
+
+      if (fs.existsSync(cachePath)) {
+        try {
+          const cached = JSON.parse(await fs.readFile(cachePath, 'utf8'));
+          if (Array.isArray(cached) && cached.length > 0) return cached as number[];
+        } catch {
+          // Corrupt cache entry: regenerate below.
+        }
+      }
+
+      const BUCKETS = 960;
+      const peaks = await new Promise<number[] | null>((resolve) => {
+        const proc = spawn(ffmpegPath, [
+          '-v', 'error',
+          '-i', videoPath,
+          '-map', `0:a:${audioIndex}`,
+          '-vn', '-sn', '-dn',
+          '-ac', '1',
+          '-ar', '800',
+          '-f', 'u8',
+          'pipe:1',
+        ], { stdio: ['ignore', 'pipe', 'ignore'] });
+
+        const chunks: Buffer[] = [];
+        let totalBytes = 0;
+        const MAX_BYTES = 16 * 1024 * 1024; // Cap at ~5.5 hours of 800Hz mono PCM
+        let settled = false;
+        const finish = (value: number[] | null) => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(timer);
+          resolve(value);
+        };
+
+        proc.stdout?.on('data', (chunk: Buffer) => {
+          if (totalBytes >= MAX_BYTES) return;
+          chunks.push(chunk);
+          totalBytes += chunk.length;
+        });
+
+        proc.on('close', (code) => {
+          if (code !== 0 || totalBytes === 0) return finish(null);
+          const pcm = Buffer.concat(chunks);
+          const count = Math.min(BUCKETS, pcm.length);
+          const out = new Array<number>(count);
+          let maxPeak = 0;
+          for (let i = 0; i < count; i++) {
+            const start = Math.floor((i * pcm.length) / count);
+            const end = Math.max(start + 1, Math.floor(((i + 1) * pcm.length) / count));
+            let peak = 0;
+            for (let j = start; j < end; j++) {
+              const amp = Math.abs(pcm[j] - 128) / 128;
+              if (amp > peak) peak = amp;
+            }
+            out[i] = peak;
+            if (peak > maxPeak) maxPeak = peak;
+          }
+          // Normalize quiet audio so waveforms remain readable, while leaving true silence flat.
+          const scale = maxPeak > 0.02 ? 1 / maxPeak : 1;
+          for (let i = 0; i < count; i++) {
+            out[i] = Math.round(Math.min(1, out[i] * scale) * 1000) / 1000;
+          }
+          finish(out);
+        });
+
+        proc.on('error', () => finish(null));
+        const timer = setTimeout(() => {
+          proc.kill();
+          finish(null);
+        }, 15000);
+      });
+
+      if (peaks && peaks.length > 0) {
+        fs.ensureDir(cacheDir)
+          .then(() => fs.writeFile(cachePath, JSON.stringify(peaks), 'utf8'))
+          .catch(() => {});
+      }
+      return peaks;
+    } catch (error) {
+      logger.warn('Error extracting audio waveform:', error);
+      return null;
+    }
+  });
 }

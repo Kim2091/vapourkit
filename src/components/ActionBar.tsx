@@ -49,6 +49,8 @@ interface ActionBarProps {
   filters: Filter[];
   /** A clip in the edit has enabled steps of its own. */
   clipsHaveSteps?: boolean;
+  /** Number of timeline clips that currently have zero enabled filters. */
+  unfilteredClipCount?: number;
   numStreams: number;
   segment: SegmentSelection;
   benchmarkMode: boolean;
@@ -109,6 +111,7 @@ export const ActionBar = memo(function ActionBar({
   defaultBackend,
   filters,
   clipsHaveSteps = false,
+  unfilteredClipCount = 0,
   numStreams,
   segment,
   benchmarkMode,
@@ -126,7 +129,8 @@ export const ActionBar = memo(function ActionBar({
 }: ActionBarProps) {
   const percent = upscaleProgress?.percentage;
   const noEnabledFilters = !clipsHaveSteps && !filters.some(f => f.enabled);
-  const showNoFiltersWarning = noEnabledFilters && !isProcessing && !showQueue;
+  const partialUnfiltered = !noEnabledFilters && unfilteredClipCount > 0;
+  const showNoFiltersWarning = (noEnabledFilters || partialUnfiltered) && !isProcessing && !showQueue;
   const isStuck = !isProcessing && upscaleProgress?.type === 'progress';
 
   const state: { label: string; tone: string } = isStopping
@@ -175,10 +179,16 @@ export const ActionBar = memo(function ActionBar({
       {showNoFiltersWarning && (
         <span
           className="inline-flex items-center gap-2 h-[26px] px-2.5 rounded-md border border-warn-500/40 bg-warn-500/12 text-warn-400 text-[12px] flex-shrink-0"
-          title="No filters are enabled — the video will only be re-encoded with your current settings"
+          title={partialUnfiltered
+            ? `${unfilteredClipCount} clip${unfilteredClipCount === 1 ? '' : 's'} on the timeline will be re-encoded without any filters`
+            : 'No filters are enabled — the video will only be re-encoded with your current settings'}
         >
           <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
-          <span className="truncate">No filters — re-encode only</span>
+          <span className="truncate">
+            {partialUnfiltered
+              ? `${unfilteredClipCount} clip${unfilteredClipCount === 1 ? '' : 's'} without filters`
+              : 'No filters — re-encode only'}
+          </span>
         </span>
       )}
 

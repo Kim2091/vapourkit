@@ -15,14 +15,14 @@ import { ConsoleDrawer } from './components/ConsoleDrawer';
 import { Scrubber, frameToTimecode } from './components/Scrubber';
 import { EngineBuildBanner } from './components/EngineBuildBanner';
 import type { BackendId, ColorimetrySettings, EncodingSettings, EngineBuildStatus, UpdateInfo, SegmentSelection, VsMlrtVersionInfo, Filter, FilterParameterValues, VideoInfo } from './electron';
-import { TimelinePanel } from './components/TimelinePanel';
-import { ClipWorkflowSwitch } from './components/ClipWorkflowSwitch';
+import { TimelinePanel, timelineTimecode } from './components/TimelinePanel';
+import type { WorkflowScopeInfo } from './components/ClipWorkflowSwitch';
 import { TrackPopover, type TrackPopoverTarget } from './components/TrackPopover';
 import { timelineSourceOf, useTimeline } from './hooks/useTimeline';
 import { useTimelineShortcuts, type TimelineKeyAction } from './hooks/useTimelineShortcuts';
 import { useUndoRedoShortcuts } from './hooks/useUndoRedoShortcuts';
 import type { TimelinePlan } from '../electron/ipc/types';
-import { addClip, EMPTY_TIMELINE, placedById, setClipWorkflow, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, type Timeline } from './utils/timeline';
+import { addClip, EMPTY_TIMELINE, itemLength, placedAt, placedById, setClipWorkflow, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, type Timeline } from './utils/timeline';
 import { timelineTrackRows } from './utils/timelineTracks';
 import { getBackendDescriptor, normalizeBackendForCurrentPlatform } from './utils/backends';
 import { hasUnbuiltEngineModel } from './utils/modelUtils';
@@ -353,12 +353,31 @@ function App() {
   }, [selectedClipId, clipWorkflow, filters, applyTimelineEdit]);
   // A clip with enabled steps of its own means the edit is not a plain
   // re-encode, whatever the whole video's steps are.
-  const customClipCount = timelineActive
-    ? tl.timeline.items.filter(item => item.kind === 'clip' && item.workflow).length
+  const timelineClips = useMemo(
+    () => (timelineActive ? tl.timeline.items.filter(item => item.kind === 'clip') : []),
+    [timelineActive, tl.timeline.items],
+  );
+  const customClipCount = timelineClips.filter(item => item.workflow).length;
+  const clipsHaveSteps = timelineClips.some(item => item.workflow?.some(step => step.enabled) ?? false);
+  const defaultHasSteps = filters.some(step => step.enabled);
+  const unfilteredClipCount = timelineActive
+    ? timelineClips.filter(item => (item.workflow ? !item.workflow.some(step => step.enabled) : !defaultHasSteps)).length
     : 0;
-  const clipsHaveSteps = timelineActive && tl.timeline.items.some(item => (
-    item.kind === 'clip' && (item.workflow?.some(step => step.enabled) ?? false)
-  ));
+
+  const workflowScope = useMemo<WorkflowScopeInfo | null>(() => {
+    if (!timelineActive) return null;
+    return {
+      clipNumber: selectedClip ? selectedClipIndex + 1 : null,
+      custom: Boolean(clipWorkflow),
+      totalClips: timelineClips.length,
+      customClips: customClipCount,
+      disabled: isProcessing,
+      onEditWhole: () => tl.select(null),
+      onReset: () => {
+        if (selectedClip) applyTimelineEdit(current => setClipWorkflow(current, selectedClip.id, undefined));
+      },
+    };
+  }, [timelineActive, selectedClip, selectedClipIndex, clipWorkflow, timelineClips.length, customClipCount, isProcessing, tl, applyTimelineEdit]);
   // The selection is the scope: with a clip selected, every edit is that
   // clip's. Until it has a workflow of its own it shows the whole video's,
   // and the first change makes that change on its own copy, so the other
@@ -822,6 +841,34 @@ function App() {
   // Which frame the preview is showing — drives the scrubber playhead.
   const [playheadFrame, setPlayheadFrame] = useState<number | null>(null);
 
+  // What is currently under the playhead: a gap (show black & silent + close button)
+  // or a different clip than the selected clip (show amber mismatch warning).
+  const itemUnderPlayhead = useMemo(
+    () => (timelineActive ? placedAt(tl.timeline, playheadFrame ?? 0) : null),
+    [timelineActive, tl.timeline, playheadFrame],
+  );
+  const gapInfo = useMemo(() => {
+    if (!itemUnderPlayhead || itemUnderPlayhead.item.kind !== 'gap') return null;
+    const fps = tl.timeline.format?.fps ?? 24;
+    const len = itemLength(tl.timeline, itemUnderPlayhead.item);
+    return { id: itemUnderPlayhead.item.id, duration: timelineTimecode(len, fps, true) };
+  }, [itemUnderPlayhead, tl.timeline]);
+  const viewingClipNumber = useMemo(() => {
+    if (!itemUnderPlayhead || itemUnderPlayhead.item.kind !== 'clip') return null;
+    const idx = timelineClips.findIndex(item => item.id === itemUnderPlayhead.item.id);
+    return idx >= 0 ? idx + 1 : null;
+  }, [itemUnderPlayhead, timelineClips]);
+  const scopeMismatchInfo = useMemo(() => {
+    if (!timelineActive || !selectedClip || !selectedPlaced || viewingClipNumber === null) return null;
+    const editingClip = selectedClipIndex + 1;
+    if (viewingClipNumber === editingClip) return null;
+    return {
+      viewingClip: viewingClipNumber,
+      editingClip,
+      targetFrame: selectedPlaced.start,
+    };
+  }, [timelineActive, selectedClip, selectedPlaced, viewingClipNumber, selectedClipIndex]);
+
   // The in-app previewer. While its session is open the picture comes from
   // VapourSynth at real resolution, through the same script the render uses,
   // rather than from ffmpeg's decode of the source.
@@ -1188,6 +1235,7 @@ function App() {
     cropSourceSize,
     showQueue: queueStore.showQueue,
     settingsWidth,
+    timelineOpen: tl.show && !queueStore.showQueue,
     addConsoleLog,
   });
 
@@ -1199,7 +1247,7 @@ function App() {
       setActiveFilterEditorId(null);
       return;
     }
-    if (!videoInfo) {
+    if (!stageVideo) {
       notify.warning('Select a video first', 'Grading needs a frame to look at.');
       return;
     }
@@ -1232,7 +1280,7 @@ function App() {
     };
     setWorkflowFilters([...workflowFilters, step]);
     void handleOpenFilterEditor(step);
-  }, [colorGrade.editor, setActiveFilterEditorId, videoInfo, filterTemplates, workflowFilters, setWorkflowFilters, handleOpenFilterEditor]);
+  }, [colorGrade.editor, setActiveFilterEditorId, stageVideo, filterTemplates, workflowFilters, setWorkflowFilters, handleOpenFilterEditor]);
 
   const { handlePickLutFile, handleImportLut } = useLutImport({
     filterTemplates,
@@ -1313,16 +1361,25 @@ function App() {
     if (!videoInfo) return true;
     if (!benchmarkMode && !outputPath) return true;
     
-    // Prevent processing when a filter's effective backend needs a built
+    // Check only the workflows actually used by at least one clip: when every
+    // clip on the timeline has a custom workflow, the Default workflow is skipped.
+    const allClipsCustom = timelineActive && timelineClips.length > 0 && customClipCount === timelineClips.length;
+    const activeChains: Filter[][] = timelineActive
+      ? [
+        ...(allClipsCustom ? [] : [filters]),
+        ...timelineClips.flatMap(item => (item.workflow ? [item.workflow] : [])),
+      ]
+      : [filters];
+
+    // Prevent processing when an active workflow's effective backend needs a built
     // engine but the filter still points at a raw ONNX model
-    if (hasUnbuiltEngineModel(filters, defaultBackend)) return true;
+    if (activeChains.some(chain => hasUnbuiltEngineModel(chain, defaultBackend))) return true;
 
     // Allow processing without AI model as long as there's at least one enabled filter or no filters at all
-    // Allow if there are no filters (pure processing)
-    if (filters.length === 0) return false;
-    
-    // Allow if at least one filter is enabled (AI model or custom)
-    const hasEnabledFilter = filters.some(f => f.enabled);
+    if (activeChains.every(chain => chain.length === 0)) return false;
+
+    // Allow if at least one filter is enabled across active workflows
+    const hasEnabledFilter = activeChains.some(chain => chain.some(f => f.enabled));
     return !hasEnabledFilter;
   })();
 
@@ -1364,7 +1421,7 @@ function App() {
     <button
       type="button"
       onClick={onClick}
-      disabled={!videoInfo || isProcessing}
+      disabled={!stageVideo || isProcessing}
       aria-pressed={open}
       title={title}
       className={`h-[24px] px-2 rounded inline-flex items-center border text-[11.5px] font-medium transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 ${
@@ -1557,6 +1614,13 @@ function App() {
                       setScopeColumnOverride(clampScopeColumnWidth(width, gradePaneWidth))}
                     onScopeColumnReset={() => setScopeColumnOverride(null)}
                     gradeBasePx={gradeBasePx(gradePaneWidth, windowHeight < GRADE_COMPACT_BELOW)}
+                    gapInfo={gapInfo}
+                    onCloseGap={(gapId) => applyTimelineEdit(current => rippleDelete(current, gapId))}
+                    scopeMismatch={scopeMismatchInfo ? {
+                      viewingClip: scopeMismatchInfo.viewingClip,
+                      editingClip: scopeMismatchInfo.editingClip,
+                      onJump: () => handleTimelineSeek(scopeMismatchInfo.targetFrame),
+                    } : null}
                     chainPreview={chainPreview.isOpen ? {
                       steps: chainPreview.steps,
                       selected: chainPreview.selected,
@@ -1664,18 +1728,6 @@ function App() {
                     onDrop={handleDrop}
                   />
                   
-                  {timelineActive && (
-                    <ClipWorkflowSwitch
-                      clipNumber={selectedClip ? selectedClipIndex + 1 : null}
-                      custom={Boolean(clipWorkflow)}
-                      customClips={customClipCount}
-                      disabled={isProcessing}
-                      onEditWhole={() => tl.select(null)}
-                      onReset={() => {
-                        if (selectedClip) applyTimelineEdit(current => setClipWorkflow(current, selectedClip.id, undefined));
-                      }}
-                    />
-                  )}
                   <ModelSelectionPanel
                     key={clipWorkflow ? `clip:${selectedClip?.id}` : 'video'}
                     availableModels={availableModels}
@@ -1687,6 +1739,7 @@ function App() {
                     videoInfo={videoInfo}
                     filterTemplates={filterTemplates}
                     filters={workflowFilters}
+                    workflowScope={workflowScope}
                     onImportClick={() => {
                       setModalMode('import');
                       setShowImportModal(true);
@@ -1774,6 +1827,13 @@ function App() {
             onPeek={handleTimelinePeek}
             onUndo={tl.undo}
             onRedo={tl.redo}
+            defaultFilters={filters}
+            playheadWarning={Boolean(scopeMismatchInfo)}
+            renderProgress={isProcessing && upscaleProgress ? {
+              currentFrame: upscaleProgress.currentFrame,
+              percentage: upscaleProgress.percentage,
+              fps: upscaleProgress.fps,
+            } : null}
           />
         )}
         {trackPopover && videoInfo && editorOpen && (
@@ -1815,6 +1875,7 @@ function App() {
           defaultBackend={defaultBackend}
           filters={filters}
           clipsHaveSteps={clipsHaveSteps}
+          unfilteredClipCount={unfilteredClipCount}
           numStreams={numStreams}
           segment={stageSegment}
           benchmarkMode={benchmarkMode}
