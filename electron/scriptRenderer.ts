@@ -147,6 +147,43 @@ export interface ScriptConfig {
   generatePreviewOutputs?: boolean; // If true, add output nodes after each filter for vs-view
 }
 
+const VALID_OUTPUT_FORMAT = /^vs\.[A-Za-z0-9_]+$/;
+const VALID_COLORIMETRY_TOKEN = /^[A-Za-z0-9._-]+$/;
+
+function assertValidOutputFormat(format: string): string {
+  if (!VALID_OUTPUT_FORMAT.test(format)) {
+    throw new Error(`Invalid processing format: "${format}"`);
+  }
+  return format;
+}
+
+function sanitizeColorimetryToken(value: string | undefined, fallback = '709'): string {
+  const token = (value ?? fallback).trim() || fallback;
+  if (!VALID_COLORIMETRY_TOKEN.test(token)) {
+    throw new Error(`Invalid colorimetry setting: "${token}"`);
+  }
+  return token;
+}
+
+function sanitizePyComment(text: string): string {
+  return text.replace(/[\r\n]+/g, ' ').trim();
+}
+
+function assertFiniteNum(value: unknown, label: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`Invalid numeric value for ${label}`);
+  }
+  return value;
+}
+
+function sanitizeNumStreams(value: unknown): number {
+  if (value === undefined || value === null) return 2;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 64) {
+    throw new Error(`Invalid numStreams value: ${String(value)}`);
+  }
+  return value;
+}
+
 export class ScriptRenderer {
   constructor(private readonly deps: RenderDeps) {}
 
@@ -356,10 +393,10 @@ export class ScriptRenderer {
     // Apply colorimetry settings
     const overwriteMatrix = config.colorimetry?.overwriteMatrix ? 'True' : 'False';
     const matrix709 = config.colorimetry?.matrix709 ? 'True' : 'False';
-    const defaultMatrix = config.colorimetry?.defaultMatrix || '709';
-    const defaultPrimaries = config.colorimetry?.defaultPrimaries || '709';
-    const defaultTransfer = config.colorimetry?.defaultTransfer || '709';
-    const outputFormat = config.outputFormat || 'vs.YUV420P8';
+    const defaultMatrix = sanitizeColorimetryToken(config.colorimetry?.defaultMatrix);
+    const defaultPrimaries = sanitizeColorimetryToken(config.colorimetry?.defaultPrimaries);
+    const defaultTransfer = sanitizeColorimetryToken(config.colorimetry?.defaultTransfer);
+    const outputFormat = assertValidOutputFormat(config.outputFormat || 'vs.YUV420P8');
 
     // When every clip on the timeline has its own custom workflow, zero clips
     // use the Default ("whole video") workflow — skip emitting it so unused
@@ -428,8 +465,8 @@ export class ScriptRenderer {
     }
     // Add segment trimming if enabled (and not in validation mode)
     else if (segment?.enabled) {
-      const startFrame = segment.startFrame;
-      const endFrame = segment.endFrame;
+      const startFrame = Math.trunc(assertFiniteNum(segment.startFrame, 'segment.startFrame'));
+      const endFrame = Math.trunc(assertFiniteNum(segment.endFrame, 'segment.endFrame'));
 
       filterCode += '# Segment Selection (Trim)\n';
       if (endFrame === -1) {
@@ -515,7 +552,7 @@ export class ScriptRenderer {
         stageLabel = this.basename(filter.modelPath).replace(/\.(onnx|engine)$/i, '');
       } else if (filter.filterType === 'custom' && filter.code.trim()) {
         // Insert custom filter code
-        filterCode += '# Custom Filter: ' + (filter.preset || 'Unnamed') + '\n';
+        filterCode += '# Custom Filter: ' + sanitizePyComment(filter.preset || 'Unnamed') + '\n';
         filterCode += this.renderCustomFilterCode(
           filter,
           variable => this.renderStageReference(filter, variable, scope.emitted, scope.chain, first),
@@ -546,16 +583,21 @@ export class ScriptRenderer {
     // Load Video's id, which is the id a step reading the chain stores.
     for (const chain of sideChains) {
       const head = chain.head!;
-      filterCode += `# Side chain ${sideChainLetter(layout.side.indexOf(chain))}: ${sideChainLabel(chain)}\n`;
+      filterCode += `# Side chain ${sideChainLetter(layout.side.indexOf(chain))}: ${sanitizePyComment(sideChainLabel(chain))}\n`;
       filterCode += '_vk_main = (clip, original_clip)\n';
       filterCode += `clip = vk_open_video(${pyString(head.sourcePath!)}, globals())\n`;
       const align = alignmentOf(chain);
       if (align) {
-        const sections = align.sections.map(sec => `(${sec.from}, ${sec.offset})`).join(', ');
-        const framing = (align.framing ?? []).map(f => `(${f.from}, ${f.left}, ${f.top}, ${f.width}, ${f.height})`).join(', ');
+        const speed = assertFiniteNum(align.speed, 'align.speed');
+        const sections = align.sections
+          .map(sec => `(${assertFiniteNum(sec.from, 'align.section.from')}, ${assertFiniteNum(sec.offset, 'align.section.offset')})`)
+          .join(', ');
+        const framing = (align.framing ?? [])
+          .map(f => `(${assertFiniteNum(f.from, 'align.framing.from')}, ${assertFiniteNum(f.left, 'align.framing.left')}, ${assertFiniteNum(f.top, 'align.framing.top')}, ${assertFiniteNum(f.width, 'align.framing.width')}, ${assertFiniteNum(f.height, 'align.framing.height')})`)
+          .join(', ');
         filterCode += framing
-          ? `clip = vk_conform(clip, vk_source, ${align.speed}, [${sections}], [${framing}])\n`
-          : `clip = vk_conform(clip, vk_source, ${align.speed}, [${sections}])\n`;
+          ? `clip = vk_conform(clip, vk_source, ${speed}, [${sections}], [${framing}])\n`
+          : `clip = vk_conform(clip, vk_source, ${speed}, [${sections}])\n`;
       }
       filterCode += 'original_clip = clip\n\n';
       for (const filter of chain.steps.filter(f => f.enabled)) emitStep(filter, 0);
@@ -633,6 +675,9 @@ export class ScriptRenderer {
       .replace(/{{SOURCE_TIMECODES}}/g, literal(timecodesLiteral.slice(1, -1)))
       .replace(/{{OVERWRITE_MATRIX}}/g, literal(overwriteMatrix))
       .replace(/{{MATRIX_709}}/g, literal(matrix709))
+      .replace(/"{{DEFAULT_MATRIX}}"/g, literal(pyString(defaultMatrix)))
+      .replace(/"{{DEFAULT_PRIMARIES}}"/g, literal(pyString(defaultPrimaries)))
+      .replace(/"{{DEFAULT_TRANSFER}}"/g, literal(pyString(defaultTransfer)))
       .replace(/{{DEFAULT_MATRIX}}/g, literal(defaultMatrix))
       .replace(/{{DEFAULT_PRIMARIES}}/g, literal(defaultPrimaries))
       .replace(/{{DEFAULT_TRANSFER}}/g, literal(defaultTransfer))
@@ -676,11 +721,11 @@ export class ScriptRenderer {
     code += `    if ${CLIP}.format.color_family == vs.RGB:\n`;
     code += `        ${CLIP} = core.resize.Point(${CLIP}, format=${rgbFormat})\n`;
     code += '    else:\n';
-    code += `        ${CLIP} = core.resize.Bilinear(${CLIP}, format=${rgbFormat}, matrix_in_s="${defaultMatrix}", primaries_in_s="${defaultPrimaries}", transfer_in_s="${defaultTransfer}")\n`;
+    code += `        ${CLIP} = core.resize.Bilinear(${CLIP}, format=${rgbFormat}, matrix_in_s=${pyString(defaultMatrix)}, primaries_in_s=${pyString(defaultPrimaries)}, transfer_in_s=${pyString(defaultTransfer)})\n`;
     code += `${CLIP} = core.std.Expr(${CLIP}, expr=['x 0 max 1 min'])\n`;
 
     // Determine num_streams value (default to 2 if not specified)
-    const callOptions = { numStreams: numStreams ?? 2, useFp32, platform: this.platform };
+    const callOptions = { numStreams: sanitizeNumStreams(numStreams), useFp32, platform: this.platform };
 
     // Generate model inference code based on model type
     if (modelType === 'vsr') {

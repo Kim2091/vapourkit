@@ -465,14 +465,20 @@ export class ConfigManager {
 
   getProcessingFormat(): string {
     const format = this.config.processingFormat ?? 'vs.YUV420P8';
-    // Never return match_input as it's experimental - fallback to YUV420P8
-    return format === 'match_input' ? 'vs.YUV420P8' : format;
+    // Never return match_input or any invalid Python expression — fallback safely
+    if (format === 'match_input' || !/^vs\.[A-Za-z0-9_]+$/.test(format)) {
+      return 'vs.YUV420P8';
+    }
+    return format;
   }
 
   async setProcessingFormat(format: string): Promise<void> {
-    // Prevent saving match_input as it's experimental and can cause issues
-    // Default to YUV420P8 if match_input is passed
-    this.config.processingFormat = format === 'match_input' ? 'vs.YUV420P8' : format;
+    // Prevent saving match_input or arbitrary non-format expressions
+    const normalized = format === 'match_input' ? 'vs.YUV420P8' : format;
+    if (!/^vs\.[A-Za-z0-9_]+$/.test(normalized)) {
+      throw new Error(`Invalid processing format: "${format}"`);
+    }
+    this.config.processingFormat = normalized;
     await this.save();
   }
 

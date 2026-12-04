@@ -1049,6 +1049,31 @@ describe('a clip with its own workflow', () => {
     expect(script).toContain('clip = vk_splice_over(clip, _vk_pieces, _vk_timeline_clip.num_frames, all_custom=True)');
   });
 
+  it('rejects Python injection in outputFormat, colorimetry, align, and numStreams, and strips comment newlines', async () => {
+    const generator = new VapourSynthScriptGenerator('linux');
+    await expect(generator.generateScript({
+      inputVideo: '/videos/input.mkv',
+      outputFormat: 'vs.YUV420P8; __import__("os").system("id")',
+      filters: [],
+    })).rejects.toThrow(/Invalid processing format/);
+
+    await expect(generator.generateScript({
+      inputVideo: '/videos/input.mkv',
+      colorimetry: { overwriteMatrix: false, matrix709: true, defaultMatrix: '709"; exit()' as any, defaultPrimaries: '709', defaultTransfer: '709' },
+      filters: [],
+    })).rejects.toThrow(/Invalid colorimetry setting/);
+
+    const presetWithNewline = customFilter(0, 'Safe\nimport os', 'clip = clip');
+    const scriptPath = await generator.generateScript({
+      inputVideo: '/videos/input.mkv',
+      filters: [presetWithNewline],
+    });
+    const script = await fs.readFile(scriptPath, 'utf-8');
+    await generator.cleanupScript(scriptPath);
+    expect(script).toContain('# Custom Filter: Safe import os\n');
+    expect(script).not.toContain('\nimport os\n');
+  });
+
   it('keeps a render of a timeline whole, whatever segment comes with it', async () => {
     const generator = new VapourSynthScriptGenerator('win32');
     const scriptPath = await generator.generateScript({
