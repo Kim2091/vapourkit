@@ -4,7 +4,7 @@ import { VAPOURSYNTH_VERSION, compareReleaseVersions } from './vapoursynthCore';
 import type { RepositoryBlocker, RepositoryEntry } from './filterRepositoryTypes';
 import { HOST } from './platform/host';
 
-export const PYPI_USER_AGENT = 'Vapourkit/2.1.0 (+https://github.com/Kim2091/vapourkit)';
+export const PYPI_USER_AGENT = 'Vapourkit/2.2.0-RC1 (+https://github.com/Kim2091/vapourkit)';
 
 export const CURATED_SCRIPT_PACKAGES: readonly string[] = [
   'vs-placebo',
