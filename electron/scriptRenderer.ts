@@ -590,7 +590,9 @@ export class ScriptRenderer {
         filterCode += `_vk_pieces.append((${custom.start}, ${custom.end}, clip, ${pyString(`Clip ${custom.number}`)}))\n\n`;
       }
       filterCode += 'clip, original_clip = _vk_whole\n';
-      filterCode += 'clip = vk_splice_over(clip, _vk_pieces, _vk_timeline_clip.num_frames)\n';
+      filterCode += skipWholeWorkflow
+        ? 'clip = vk_splice_over(clip, _vk_pieces, _vk_timeline_clip.num_frames, all_custom=True)\n'
+        : 'clip = vk_splice_over(clip, _vk_pieces, _vk_timeline_clip.num_frames)\n';
       if (config.generatePreviewOutputs) {
         if (previewOutputIndex === 0) {
           previewOutputIndex = 1;

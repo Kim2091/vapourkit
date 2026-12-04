@@ -976,7 +976,11 @@ describe('a clip with its own workflow', () => {
     ],
   });
 
-  async function generateTimeline(filters: Filter[], timeline: ReturnType<typeof plan>, preview: boolean) {
+  async function generateTimeline(
+    filters: Filter[],
+    timeline: { width: number; height: number; fps: number; items: Array<{ path: string | null; in: number; out: number; length: number; workflow?: Filter[] }> },
+    preview: boolean,
+  ) {
     const generator = new VapourSynthScriptGenerator('win32');
     const scriptPath = await generator.generateScript({
       inputVideo: 'C:\\videos\\input.mkv', filters, generatePreviewOutputs: preview, timeline,
@@ -1026,6 +1030,23 @@ describe('a clip with its own workflow', () => {
     expect(trim).toBeGreaterThan(script.indexOf('clip = vk_timeline('));
     expect(script.indexOf('_vk_set_output(original_clip, 0, "Source")')).toBeGreaterThan(trim);
     expect(script).toContain('_vk_set_output(clip, 1, "1. Deinterlace")');
+  });
+
+  it('skips the default workflow and passes all_custom=True when every timeline clip has its own workflow', async () => {
+    const own = customFilter(0, 'Upscale', 'clip = core.resize.Bicubic(clip, clip.width * 2, clip.height * 2)');
+    const allCustomPlan = {
+      width: 720,
+      height: 480,
+      fps: 23.98,
+      items: [
+        { path: 'C:\\videos\\input.mkv', in: 0, out: 100, length: 100, workflow: [own] },
+        { path: null, in: 0, out: 0, length: 20 },
+        { path: 'C:\\videos\\input.mkv', in: 100, out: 200, length: 100, workflow: [own] },
+      ],
+    };
+    const script = await generateTimeline([customFilter(0, 'Unused Default Filter')], allCustomPlan, false);
+    expect(script).not.toContain('Unused Default Filter');
+    expect(script).toContain('clip = vk_splice_over(clip, _vk_pieces, _vk_timeline_clip.num_frames, all_custom=True)');
   });
 
   it('keeps a render of a timeline whole, whatever segment comes with it', async () => {

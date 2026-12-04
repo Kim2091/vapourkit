@@ -392,7 +392,7 @@ def _timeline_fit(c, like, width, height):
     return c
 
 
-def vk_splice_over(clip, pieces, timeline_frames):
+def vk_splice_over(clip, pieces, timeline_frames, all_custom=False):
     """
     `clip` with each clip that has its own workflow put back over its frames.
 
@@ -402,20 +402,39 @@ def vk_splice_over(clip, pieces, timeline_frames):
     for, so the frames these replace are never made. When the whole video's
     workflow changed the frame count (interpolation, say), each range scales
     with it, and a clip's own workflow has to have changed it the same way.
+
+    When `all_custom` is True, every clip on the timeline has its own workflow
+    and the whole video's workflow was skipped. In that case `clip` is still at
+    the unprocessed timeline geometry/rate, so the first active piece defines
+    the output size, format, and frame-count ratio (so custom upscalers are not
+    downscaled back to source size), and any uncovered stretches (gaps) are
+    filled with black matching that piece.
     """
     core = vs.core
     total = max(1, int(timeline_frames))
-    ratio = clip.num_frames / total
+    active = [
+        (start, min(end, total), piece, label)
+        for start, end, piece, label in sorted(pieces, key=lambda p: p[0])
+        if start < total
+    ]
+    if not active:
+        return clip
+    if all_custom:
+        ref = active[0][2]
+        ref_span = max(1, active[0][1] - active[0][0])
+        ratio = ref.num_frames / ref_span
+        out_total = max(1, int(round(total * ratio)))
+    else:
+        ref = clip
+        ratio = clip.num_frames / total
+        out_total = clip.num_frames
     out, at = [], 0
-    for start, end, piece, label in sorted(pieces, key=lambda p: p[0]):
-        # Validation renders only the first seconds of the edit, so a clip
-        # can start past its end (nothing to put back) or run over it.
-        if start >= total:
-            continue
-        # The script sliced the piece's input at the edit's end already.
-        end = min(end, total)
+    for idx, (start, end, piece, label) in enumerate(active):
         first = int(round(start * ratio))
-        last = max(first + 1, int(round(end * ratio)))
+        if all_custom and idx == 0:
+            last = first + piece.num_frames
+        else:
+            last = max(first + 1, int(round(end * ratio)))
         if piece.num_frames != last - first:
             raise vs.Error(
                 label + "'s own workflow makes " + str(piece.num_frames) + " frames where the edit has "
@@ -423,13 +442,19 @@ def vk_splice_over(clip, pieces, timeline_frames):
                 "whole video's does, so it can be cut back in. Remove the step that changes it, or "
                 "add the same one to the whole video's workflow."
             )
-        piece = core.std.AssumeFPS(_timeline_fit(piece, clip, clip.width, clip.height), clip)
+        piece = core.std.AssumeFPS(_timeline_fit(piece, ref, ref.width, ref.height), ref)
         if first > at:
-            out.append(clip[at:first])
+            if all_custom:
+                out.append(core.std.BlankClip(ref, length=first - at, color=_black(ref.format)))
+            else:
+                out.append(clip[at:first])
         out.append(piece)
         at = last
-    if at < clip.num_frames:
-        out.append(clip[at:])
+    if at < out_total:
+        if all_custom:
+            out.append(core.std.BlankClip(ref, length=out_total - at, color=_black(ref.format)))
+        else:
+            out.append(clip[at:out_total])
     return core.std.Splice(out) if len(out) > 1 else out[0]
 
 
