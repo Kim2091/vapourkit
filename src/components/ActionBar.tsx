@@ -8,7 +8,7 @@
 import { memo } from 'react';
 import {
   Sparkles, XCircle, Loader2, CheckCircle, AlertCircle, Play, Gauge, Layers,
-  AlertTriangle, Terminal,
+  AlertTriangle, Terminal, ExternalLink,
 } from 'lucide-react';
 import type { BackendId, QueueItem, SegmentSelection, Filter, UpscaleProgress } from '../electron.d';
 import type { ValidationStatus } from '../hooks/useOutputResolution';
@@ -289,12 +289,12 @@ export const ActionBar = memo(function ActionBar({
                   ? `${BTN} bg-bad-600 border-bad-600 text-white hover:bg-bad-500`
                   : BTN_SECONDARY
           }
-          title="Preview the VapourSynth script with the current workflow in vs-view"
+          title="Open the script with the current workflow in vs-view, a separate window for checking it frame by frame"
         >
           {isLaunchingPreviewer ? <><Loader2 className="w-4 h-4 animate-spin" />Launching</>
             : previewerStatus === 'success' ? <><CheckCircle className="w-4 h-4" />Launched</>
             : previewerStatus === 'error' ? <><XCircle className="w-4 h-4" />Failed</>
-            : <><Play className="w-4 h-4" />Preview</>}
+            : <><ExternalLink className="w-4 h-4" />Open in vs-view</>}
         </button>
       )}
 
