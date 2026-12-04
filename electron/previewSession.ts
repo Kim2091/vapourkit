@@ -93,6 +93,9 @@ export class FrameReader {
   private payloadFilled = 0;
   private header: Record<string, any> | null = null;
 
+  private static readonly MAX_HEADER_BYTES = 1024 * 1024; // 1 MiB JSON header cap
+  private static readonly MAX_PAYLOAD_BYTES = 256 * 1024 * 1024; // 256 MiB raw frame cap
+
   constructor(private readonly onReply: (reply: Reply) => void) {}
 
   push(chunk: Buffer): void {
@@ -106,7 +109,11 @@ export class FrameReader {
         offset += take;
 
         if (this.lengthFilled === 4) {
-          this.headerBuf = Buffer.allocUnsafe(this.lengthBuf.readUInt32BE(0));
+          const headerLen = this.lengthBuf.readUInt32BE(0);
+          if (headerLen === 0 || headerLen > FrameReader.MAX_HEADER_BYTES) {
+            throw new Error(`Invalid preview protocol header length: ${headerLen}`);
+          }
+          this.headerBuf = Buffer.allocUnsafe(headerLen);
           this.headerFilled = 0;
           this.state = 'header';
         }
@@ -123,6 +130,9 @@ export class FrameReader {
         if (this.headerFilled === target.length) {
           this.header = JSON.parse(target.toString('utf8'));
           const bytes: number = this.header?.bytes ?? 0;
+          if (!Number.isInteger(bytes) || bytes < 0 || bytes > FrameReader.MAX_PAYLOAD_BYTES) {
+            throw new Error(`Invalid preview protocol payload size: ${bytes}`);
+          }
           if (bytes > 0) {
             this.payloadBuf = Buffer.allocUnsafe(bytes);
             this.payloadFilled = 0;
@@ -250,7 +260,22 @@ export class PreviewSession {
     );
     this.exited = new Promise(resolve => { child.once('close', () => resolve()); child.once('error', () => resolve()); });
 
-    child.stdout?.on('data', (chunk: Buffer) => this.reader?.push(chunk));
+    child.stdin?.on?.('error', () => {
+      // Broken pipe when the server exits mid-write; exit handler rejects pending requests.
+    });
+    child.stdout?.on('data', (chunk: Buffer) => {
+      try {
+        this.reader?.push(chunk);
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        logger.warn(`[preview] Protocol framing error: ${message}`);
+        this.endBuildStatus(tracker);
+        this.failAllPending(new Error(`Preview protocol error: ${message}`));
+        this.reader = null;
+        this.onStream = undefined;
+        terminateProcessTree(child);
+      }
+    });
     child.stderr?.on('data', (chunk: Buffer) => {
       const raw = chunk.toString();
       tracker.push(raw);

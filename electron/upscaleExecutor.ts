@@ -640,14 +640,27 @@ export class UpscaleExecutor {
       reportPipeFailure(error);
     });
 
-    vspipe.on('error', (error) => {
+    const cleanupAfterSpawnError = () => {
       buildTracker.reset();
+      this.stopGpuPolling();
+      for (const child of [vspipe, ffmpeg]) {
+        this.stoppedByApp.add(child);
+        terminateProcessTree(child);
+      }
+      this.process = null;
+      this.ffmpegProcess = null;
+    };
+
+    vspipe.on('error', (error) => {
       logger.error('vspipe process error:', error);
+      cleanupAfterSpawnError();
       fail('VapourSynth Process Error', `VapourSynth process failed to start or crashed: ${error.message}`);
     });
 
     ffmpeg.on('error', (error) => {
       logger.error('ffmpeg process error:', error);
+      ffmpegClosed = true;
+      cleanupAfterSpawnError();
       fail('FFmpeg Process Error', `FFmpeg process failed to start or crashed: ${error.message}`);
     });
 

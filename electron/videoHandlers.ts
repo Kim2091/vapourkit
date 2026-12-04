@@ -10,6 +10,7 @@ import type { DependencyManager } from './dependencyManager';
 import { createScriptEvaluator, drainingUpscales, infoJob, upscaleJob } from './videoJobs';
 import { registerVideoInfoHandlers } from './videoInfoHandlers';
 import { registerUpscaleHandlers } from './upscaleHandlers';
+import { cancelFrameCountProcesses } from './videoUtils';
 import { closePreview, registerPreviewHandlers } from './previewHandlers';
 
 export { isRenderActive } from './videoJobs';
@@ -23,6 +24,7 @@ export function cancelAllVideoProcessing(): void {
   for (const executor of drainingUpscales) executor.kill();
   drainingUpscales.clear();
   infoJob.stop();
+  cancelFrameCountProcesses();
   closePreview();
 }
 

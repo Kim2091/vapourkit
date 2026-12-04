@@ -5,6 +5,8 @@ import { PATHS, PYPI_EXTRA_INDEX_ARGS, VSVIEW_MIN_VERSION } from './constants';
 import { logger } from './logger';
 import { setupVSEnvironment } from './utils';
 import { resolveRocmRoot } from './rocmEnvironment';
+import { applyPipCudaLibraryPath } from './pipCudaLibraries';
+import { HOST } from './platform/host';
 import { isUpdateAvailable } from './updateChecker';
 import { pipInstall, pipList, pipUninstall } from './pip';
 
@@ -35,11 +37,13 @@ export class VsViewManager {
       delete guiEnvironment[variable];
     }
     // The AppImage's loader paths go, but the ROCm install chosen in Settings
-    // is the user's own and the MIGraphX plugin needs it (rocmEnvironment.ts)
+    // and pip-installed CUDA libraries (libnvrtc-builtins.so for CUDA/NVRTC
+    // filters) are the user's own and plugins need them.
     const rocmRoot = resolveRocmRoot(undefined, environment);
     if (rocmRoot) {
       guiEnvironment['LD_LIBRARY_PATH'] = path.join(rocmRoot, 'lib');
     }
+    applyPipCudaLibraryPath(guiEnvironment, PATHS.SITE_PACKAGES, HOST);
     return guiEnvironment;
   }
 

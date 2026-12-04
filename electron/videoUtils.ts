@@ -2,8 +2,10 @@ import { parseContainerTracks, tryParseFfprobeTracks, type ContainerTrack } from
 import { logger } from './logger';
 import { FFmpegManager } from './ffmpegManager';
 import { PATHS } from './constants';
-import { execFile, spawn } from 'child_process';
+import { execFile, spawn, type ChildProcess } from 'child_process';
+import { randomUUID } from 'crypto';
 import { promisify } from 'util';
+import { createWorkloadSpawnOptions, terminateProcessTree } from './processLifecycle';
 import { parseVideoMetadata, type VideoMetadata } from './videoMetadataExtractor';
 import { setupVSEnvironment } from './utils';
 import { parseBestSourceProgress } from './bestSourceProgressParser';
@@ -11,6 +13,15 @@ import * as path from 'path';
 import * as fs from 'fs-extra';
 import * as os from 'os';
 import { pyString } from './pythonLiteral';
+
+const activeFrameCountProcesses = new Set<ChildProcess>();
+
+export function cancelFrameCountProcesses(): void {
+  for (const proc of activeFrameCountProcesses) {
+    terminateProcessTree(proc);
+  }
+  activeFrameCountProcesses.clear();
+}
 
 const execFileAsync = promisify(execFile);
 
@@ -270,7 +281,7 @@ export async function getVideoFrameCount(
     const tempDir = path.join(os.tmpdir(), 'vapourkit_framecount');
     await fs.ensureDir(tempDir);
 
-    const scriptPath = path.join(tempDir, `framecount_${Date.now()}.vpy`);
+    const scriptPath = path.join(tempDir, `framecount_${Date.now()}_${randomUUID()}.vpy`);
 
     // cachemode=3 writes a .bsindex next to the source so the upscale step reuses it.
     const script = `import vapoursynth as vs
@@ -286,11 +297,13 @@ clip.set_output()
     return new Promise<number | undefined>((resolve) => {
       const env = setupVSEnvironment(PATHS.PYTHON);
 
-      const vspipe = spawn(PATHS.VSPIPE, ['-i', scriptPath, '-'], {
+      const vspipe = spawn(PATHS.VSPIPE, ['-i', scriptPath, '-'], createWorkloadSpawnOptions({
         stdio: ['ignore', 'pipe', 'pipe'],
         env: env,
-        cwd: PATHS.VS
-      });
+        cwd: PATHS.VS,
+        windowsHide: true,
+      }));
+      activeFrameCountProcesses.add(vspipe);
 
       let output = '';
 
@@ -316,6 +329,7 @@ clip.set_output()
       }
 
       vspipe.on('close', async (code) => {
+        activeFrameCountProcesses.delete(vspipe);
         try {
           await fs.remove(scriptPath);
         } catch (e) {
@@ -341,6 +355,8 @@ clip.set_output()
       });
 
       vspipe.on('error', (error) => {
+        activeFrameCountProcesses.delete(vspipe);
+        fs.remove(scriptPath).catch(() => {});
         logger.error('vspipe error during frame count extraction:', error);
         resolve(undefined);
       });

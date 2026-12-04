@@ -429,16 +429,20 @@ def vk_splice_over(clip, pieces, timeline_frames, all_custom=False):
         ratio = clip.num_frames / total
         out_total = clip.num_frames
     out, at = [], 0
+    prev_end = 0
     for idx, (start, end, piece, label) in enumerate(active):
-        first = int(round(start * ratio))
-        if all_custom and idx == 0:
-            last = first + piece.num_frames
+        if all_custom:
+            expected = piece.num_frames if idx == 0 else max(1, int(round((end - start) * ratio)))
+            first = at if (idx > 0 and start == prev_end) else max(at, int(round(start * ratio)))
+            last = first + expected
         else:
+            first = int(round(start * ratio))
             last = max(first + 1, int(round(end * ratio)))
-        if piece.num_frames != last - first:
+            expected = last - first
+        if piece.num_frames != expected:
             raise vs.Error(
                 label + "'s own workflow makes " + str(piece.num_frames) + " frames where the edit has "
-                + str(last - first) + ". A clip's workflow has to change the frame count the way the "
+                + str(expected) + ". A clip's workflow has to change the frame count the way the "
                 "whole video's does, so it can be cut back in. Remove the step that changes it, or "
                 "add the same one to the whole video's workflow."
             )
@@ -450,6 +454,7 @@ def vk_splice_over(clip, pieces, timeline_frames, all_custom=False):
                 out.append(clip[at:first])
         out.append(piece)
         at = last
+        prev_end = end
     if at < out_total:
         if all_custom:
             out.append(core.std.BlankClip(ref, length=out_total - at, color=_black(ref.format)))

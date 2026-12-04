@@ -126,5 +126,18 @@ class TestVkSpliceOver(unittest.TestCase):
         self.assertEqual((out.width, out.height, out.num_frames, out.fps), (3840, 2160, 240, 48))
 
 
+    def test_all_custom_fractional_ratio_after_leading_gap_avoids_bankers_rounding_mismatch(self):
+        unprocessed = FakeClip(1920, 1080, 5, fps=24)
+        clip1 = FakeClip(1920, 1080, 3, fps=36)
+        clip2 = FakeClip(1920, 1080, 3, fps=36)
+        out = vk_runtime.vk_splice_over(
+            unprocessed,
+            [(1, 3, clip1, "Clip 1"), (3, 5, clip2, "Clip 2")],
+            5,
+            all_custom=True,
+        )
+        self.assertEqual((out.width, out.height, out.num_frames, out.fps), (1920, 1080, 8, 36))
+
+
 if __name__ == "__main__":
     unittest.main()

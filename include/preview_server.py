@@ -54,17 +54,20 @@ import types
 from collections import deque
 from concurrent.futures import TimeoutError as FutureTimeout
 
-# stdout is the binary channel and nothing else. Take the real buffer now, then
-# point sys.stdout at stderr so that a print() anywhere — ours, a plugin's, or
-# the executed script's — cannot land in the middle of a frame.
-_out = sys.stdout.buffer
-sys.stdout = sys.stderr
-
+# stdout is the binary channel and nothing else. Duplicate OS fd 1 onto a
+# private descriptor and redirect fd 1 to fd 2 (stderr) at the OS level so
+# neither Python print() nor native C/C++ libraries (CUDA, TensorRT, ONNX
+# Runtime, VapourSynth plugins, FFmpeg) can inject stray bytes into frames.
+_proto_fd = os.dup(1)
+os.dup2(2, 1)
 if sys.platform == "win32":
     import msvcrt
 
-    msvcrt.setmode(_out.fileno(), os.O_BINARY)
+    msvcrt.setmode(_proto_fd, os.O_BINARY)
     msvcrt.setmode(sys.stdin.fileno(), os.O_BINARY)
+
+_out = os.fdopen(_proto_fd, "wb")
+sys.stdout = sys.stderr
 
 import vapoursynth as vs  # noqa: E402  (after the stdout swap, on purpose)
 

@@ -349,76 +349,66 @@ export function registerPreviewHandlers(
       // Ensure thumbnail directory exists
       await fs.ensureDir(thumbnailDir);
 
-      // Try to extract embedded thumbnail first (faster, uses existing thumbnail in file)
-      const extractEmbedded = (): Promise<boolean> => {
+      // Write to a unique temp file and atomically rename into the cache only on
+      // success, so a mid-write timeout never leaves a corrupt cached JPEG.
+      const runThumb = (args: string[], timeoutMs: number): Promise<boolean> => {
+        const tmpPath = `${thumbnailPath}.${process.pid}.${Date.now()}.${Math.random().toString(36).slice(2, 8)}.tmp.jpg`;
         return new Promise((resolve) => {
-          const proc = spawn(ffmpegPath, [
-            '-i', videoPath,
-            '-map', '0:v:0',      // First video stream (often the thumbnail)
-            '-c:v', 'mjpeg',      // Output as JPEG
-            '-frames:v', '1',     // Only one frame
-            '-an',                // No audio
-            '-y',                 // Overwrite
-            thumbnailPath
-          ], { stdio: ['ignore', 'pipe', 'pipe'] });
-
-          let hasOutput = false;
-          
-          proc.on('close', async (code) => {
-            // Check if file was created and has content
-            if (code === 0 && fs.existsSync(thumbnailPath)) {
-              const stats = await fs.stat(thumbnailPath);
-              hasOutput = stats.size > 0;
-            }
-            resolve(hasOutput);
+          const proc = spawn(ffmpegPath, ['-hide_banner', '-v', 'error', ...args, '-y', tmpPath], {
+            stdio: ['ignore', 'ignore', 'ignore'],
+            windowsHide: true,
           });
-
-          proc.on('error', () => resolve(false));
-          
-          // Timeout after 3 seconds
-          setTimeout(() => {
+          let settled = false;
+          const finish = (ok: boolean) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(ok);
+          };
+          const timer = setTimeout(() => {
             proc.kill();
-            resolve(false);
-          }, 3000);
-        });
-      };
-
-      // Extract a frame from the video at 1 second mark as fallback
-      const extractFrame = (): Promise<boolean> => {
-        return new Promise((resolve) => {
-          const proc = spawn(ffmpegPath, [
-            '-ss', '1',           // Seek to 1 second
-            '-i', videoPath,
-            '-frames:v', '1',     // Only one frame
-            '-vf', 'scale=320:-1', // Scale to 320px width, maintain aspect ratio
-            '-q:v', '5',          // Quality (2-31, lower is better)
-            '-y',                 // Overwrite
-            thumbnailPath
-          ], { stdio: ['ignore', 'pipe', 'pipe'] });
-
+            fs.remove(tmpPath).catch(() => {});
+            finish(false);
+          }, timeoutMs);
           proc.on('close', async (code) => {
-            if (code === 0 && fs.existsSync(thumbnailPath)) {
-              const stats = await fs.stat(thumbnailPath);
-              resolve(stats.size > 0);
-            } else {
-              resolve(false);
+            try {
+              if (code === 0 && await fs.pathExists(tmpPath)) {
+                const stats = await fs.stat(tmpPath);
+                if (stats.size > 0) {
+                  await fs.move(tmpPath, thumbnailPath, { overwrite: true });
+                  finish(true);
+                  return;
+                }
+              }
+            } catch {
+              // Fall through to cleanup
             }
+            fs.remove(tmpPath).catch(() => {});
+            finish(false);
           });
-
-          proc.on('error', () => resolve(false));
-          
-          // Timeout after 5 seconds
-          setTimeout(() => {
-            proc.kill();
-            resolve(false);
-          }, 5000);
+          proc.on('error', () => {
+            fs.remove(tmpPath).catch(() => {});
+            finish(false);
+          });
         });
       };
 
       // Try embedded first, then fallback to extracting a frame
-      let success = await extractEmbedded();
+      let success = await runThumb([
+        '-i', videoPath,
+        '-map', '0:v:0',
+        '-c:v', 'mjpeg',
+        '-frames:v', '1',
+        '-an',
+      ], 3000);
       if (!success) {
-        success = await extractFrame();
+        success = await runThumb([
+          '-ss', '1',
+          '-i', videoPath,
+          '-frames:v', '1',
+          '-vf', 'scale=320:-1',
+          '-q:v', '5',
+        ], 5000);
       }
 
       if (success && fs.existsSync(thumbnailPath)) {
@@ -498,6 +488,7 @@ export function registerPreviewHandlers(
   });
 
   // Extract normalized 0..1 audio peak amplitudes for timeline waveforms.
+  const waveformInFlight = new Map<string, Promise<number[] | null>>();
   handleContract('getAudioWaveform', async ([videoPath, audioIndex = 0]): Promise<number[] | null> => {
     try {
       const ffmpegPath = FFmpegManager.getFFmpegPath();
@@ -506,87 +497,101 @@ export function registerPreviewHandlers(
       const stat = await fs.stat(videoPath);
       const crypto = require('crypto');
       const key = `${videoPath}|a:${audioIndex}|${stat.size}|${Math.trunc(stat.mtimeMs)}`;
-      const hash = crypto.createHash('md5').update(key).digest('hex');
-      const cacheDir = path.join(os.tmpdir(), 'vapourkit_waveforms');
-      const cachePath = path.join(cacheDir, `${hash}.json`);
+      const existing = waveformInFlight.get(key);
+      if (existing) return existing;
 
-      if (fs.existsSync(cachePath)) {
-        try {
-          const cached = JSON.parse(await fs.readFile(cachePath, 'utf8'));
-          if (Array.isArray(cached) && cached.length > 0) return cached as number[];
-        } catch {
-          // Corrupt cache entry: regenerate below.
+      const run = (async (): Promise<number[] | null> => {
+        const hash = crypto.createHash('md5').update(key).digest('hex');
+        const cacheDir = path.join(os.tmpdir(), 'vapourkit_waveforms');
+        const cachePath = path.join(cacheDir, `${hash}.json`);
+
+        if (fs.existsSync(cachePath)) {
+          try {
+            const cached = JSON.parse(await fs.readFile(cachePath, 'utf8'));
+            if (Array.isArray(cached) && cached.length > 0) return cached as number[];
+          } catch {
+            // Corrupt cache entry: regenerate below.
+          }
         }
-      }
 
-      const BUCKETS = 960;
-      const peaks = await new Promise<number[] | null>((resolve) => {
-        const proc = spawn(ffmpegPath, [
-          '-v', 'error',
-          '-i', videoPath,
-          '-map', `0:a:${audioIndex}`,
-          '-vn', '-sn', '-dn',
-          '-ac', '1',
-          '-ar', '800',
-          '-f', 'u8',
-          'pipe:1',
-        ], { stdio: ['ignore', 'pipe', 'ignore'] });
+        const BUCKETS = 960;
+        const peaks = await new Promise<number[] | null>((resolve) => {
+          const proc = spawn(ffmpegPath, [
+            '-v', 'error',
+            '-i', videoPath,
+            '-map', `0:a:${audioIndex}`,
+            '-vn', '-sn', '-dn',
+            '-ac', '1',
+            '-ar', '800',
+            '-f', 'u8',
+            'pipe:1',
+          ], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
 
-        const chunks: Buffer[] = [];
-        let totalBytes = 0;
-        const MAX_BYTES = 16 * 1024 * 1024; // Cap at ~5.5 hours of 800Hz mono PCM
-        let settled = false;
-        const finish = (value: number[] | null) => {
-          if (settled) return;
-          settled = true;
-          clearTimeout(timer);
-          resolve(value);
-        };
+          const chunks: Buffer[] = [];
+          let totalBytes = 0;
+          const MAX_BYTES = 16 * 1024 * 1024; // Cap at ~5.5 hours of 800Hz mono PCM
+          let settled = false;
+          const finish = (value: number[] | null) => {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            resolve(value);
+          };
 
-        proc.stdout?.on('data', (chunk: Buffer) => {
-          if (totalBytes >= MAX_BYTES) return;
-          chunks.push(chunk);
-          totalBytes += chunk.length;
-        });
+          proc.stdout?.on('data', (chunk: Buffer) => {
+            if (totalBytes >= MAX_BYTES) return;
+            chunks.push(chunk);
+            totalBytes += chunk.length;
+          });
 
-        proc.on('close', (code) => {
-          if (code !== 0 || totalBytes === 0) return finish(null);
-          const pcm = Buffer.concat(chunks);
-          const count = Math.min(BUCKETS, pcm.length);
-          const out = new Array<number>(count);
-          let maxPeak = 0;
-          for (let i = 0; i < count; i++) {
-            const start = Math.floor((i * pcm.length) / count);
-            const end = Math.max(start + 1, Math.floor(((i + 1) * pcm.length) / count));
-            let peak = 0;
-            for (let j = start; j < end; j++) {
-              const amp = Math.abs(pcm[j] - 128) / 128;
-              if (amp > peak) peak = amp;
+          proc.on('close', (code) => {
+            if (code !== 0 || totalBytes === 0) return finish(null);
+            const pcm = Buffer.concat(chunks);
+            const count = Math.min(BUCKETS, pcm.length);
+            const out = new Array<number>(count);
+            let maxPeak = 0;
+            for (let i = 0; i < count; i++) {
+              const start = Math.floor((i * pcm.length) / count);
+              const end = Math.max(start + 1, Math.floor(((i + 1) * pcm.length) / count));
+              let peak = 0;
+              for (let j = start; j < end; j++) {
+                const amp = Math.abs(pcm[j] - 128) / 128;
+                if (amp > peak) peak = amp;
+              }
+              out[i] = peak;
+              if (peak > maxPeak) maxPeak = peak;
             }
-            out[i] = peak;
-            if (peak > maxPeak) maxPeak = peak;
-          }
-          // Normalize quiet audio so waveforms remain readable, while leaving true silence flat.
-          const scale = maxPeak > 0.02 ? 1 / maxPeak : 1;
-          for (let i = 0; i < count; i++) {
-            out[i] = Math.round(Math.min(1, out[i] * scale) * 1000) / 1000;
-          }
-          finish(out);
+            // Normalize quiet audio so waveforms remain readable, while leaving true silence flat.
+            const scale = maxPeak > 0.02 ? 1 / maxPeak : 1;
+            for (let i = 0; i < count; i++) {
+              out[i] = Math.round(Math.min(1, out[i] * scale) * 1000) / 1000;
+            }
+            finish(out);
+          });
+
+          proc.on('error', () => finish(null));
+          const timer = setTimeout(() => {
+            proc.kill();
+            finish(null);
+          }, 30000);
         });
 
-        proc.on('error', () => finish(null));
-        const timer = setTimeout(() => {
-          proc.kill();
-          finish(null);
-        }, 15000);
-      });
+        if (peaks && peaks.length > 0) {
+          const tmpCache = `${cachePath}.${process.pid}.${Date.now()}.tmp`;
+          fs.ensureDir(cacheDir)
+            .then(() => fs.writeFile(tmpCache, JSON.stringify(peaks), 'utf8'))
+            .then(() => fs.move(tmpCache, cachePath, { overwrite: true }))
+            .catch(() => { fs.remove(tmpCache).catch(() => {}); });
+        }
+        return peaks;
+      })();
 
-      if (peaks && peaks.length > 0) {
-        fs.ensureDir(cacheDir)
-          .then(() => fs.writeFile(cachePath, JSON.stringify(peaks), 'utf8'))
-          .catch(() => {});
+      waveformInFlight.set(key, run);
+      try {
+        return await run;
+      } finally {
+        waveformInFlight.delete(key);
       }
-      return peaks;
     } catch (error) {
       logger.warn('Error extracting audio waveform:', error);
       return null;
