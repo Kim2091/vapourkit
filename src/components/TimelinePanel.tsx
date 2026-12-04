@@ -99,7 +99,7 @@ interface TimelinePanelProps {
 }
 
 const GUTTER = 150;
-const RULER_H = 20;
+const RULER_H = 24;
 const DEFAULT_VIDEO_H = 54;
 const DEFAULT_AUDIO_H = 26;
 const SUBTITLE_H = 14;
@@ -567,7 +567,7 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
   const waveformMap = useWaveforms(audioSourcePaths, audioTrackList.length);
 
   // Ruler labels for what is in view only: an hour at frame scale is a lot of labels.
-  const ticks = useMemo(() => {
+  const { ticks, minorStepPx } = useMemo(() => {
     const stepSeconds = rulerStep(pxPerFrame, fps);
     const stepFrames = stepSeconds === 0 ? Math.max(1, Math.ceil(76 / pxPerFrame)) : stepSeconds * fps;
     const first = Math.max(0, Math.floor(viewport.left / pxPerFrame / stepFrames) - 1);
@@ -577,7 +577,8 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
       const frame = Math.round(i * stepFrames);
       out.push({ frame, label: timelineTimecode(frame, fps, stepSeconds === 0) });
     }
-    return out;
+    const stepPx = stepFrames * pxPerFrame;
+    return { ticks: out, minorStepPx: stepPx >= 28 ? stepPx / 2 : 0 };
   }, [pxPerFrame, fps, viewport.left, viewport.width]);
 
   const moving = gesture?.kind === 'move' ? gesture : null;
@@ -762,7 +763,13 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
       <div className="flex min-h-0 overflow-y-auto overflow-x-hidden" style={{ height: trackAreaHeight }}>
         {/* Track names, level with their tracks */}
         <div className="flex-shrink-0 border-r border-ink-800 bg-ink-900" style={{ width: GUTTER, minHeight: RULER_H + tracksHeight }}>
-          <div style={{ height: RULER_H + 3 }} className="border-b border-ink-800" />
+          <div
+            style={{ height: RULER_H }}
+            className="mb-[3px] px-2 flex items-center justify-between bg-ink-800 border-b border-ink-700 text-[10px] font-mono tabular-nums"
+          >
+            <span className="font-display text-[9px] font-semibold uppercase tracking-[0.12em] text-ink-400">Time</span>
+            {!empty && <span className="text-ink-200">{timelineTimecode(playhead, fps, true)}</span>}
+          </div>
           {rows.list.map(({ kind, label, row, height }) => {
             const inner = (
               <>
@@ -805,19 +812,32 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
           <div className="relative" style={{ width: contentWidth, height: RULER_H + tracksHeight }}>
             {/* Ruler: press or drag to move the playhead */}
             <div
-              className={`absolute left-0 right-0 top-0 overflow-hidden border-b border-ink-800 ${empty ? '' : 'cursor-pointer'}`}
+              className={`absolute left-0 right-0 top-0 overflow-hidden bg-ink-800 border-b border-ink-700 transition-colors ${
+                empty ? '' : 'cursor-pointer hover:bg-ink-750/90'
+              }`}
               style={{ height: RULER_H }}
               onMouseDown={startScrub}
             >
-              {!empty && ticks.map(tick => (
-                <span
-                  key={tick.frame}
-                  className="absolute top-0 bottom-0 border-l border-ink-750 pl-1 text-[9.5px] leading-[19px] font-mono tabular-nums text-ink-500 pointer-events-none whitespace-nowrap"
-                  style={{ left: tick.frame * pxPerFrame }}
-                >
-                  {tick.label}
-                </span>
-              ))}
+              {!empty && ticks.map(tick => {
+                const x = tick.frame * pxPerFrame;
+                return (
+                  <div key={tick.frame} className="pointer-events-none">
+                    <span
+                      className="absolute top-0 bottom-0 border-l border-ink-600 pl-1.5 text-[10px] leading-[22px] font-mono tabular-nums text-ink-300 whitespace-nowrap"
+                      style={{ left: x }}
+                    >
+                      {tick.label}
+                    </span>
+                    {minorStepPx > 0 && (
+                      <span
+                        className="absolute bottom-0 h-[5px] w-px bg-ink-600/80"
+                        style={{ left: x + minorStepPx }}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             {/* Track ground. Pressing it moves the playhead and lets go of the selection. */}
