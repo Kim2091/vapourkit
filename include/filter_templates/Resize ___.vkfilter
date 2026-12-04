@@ -1,12 +1,28 @@
 name = "Resize (%)"
 category = "Resizing"
+description = "Resizes the clip to new dimensions via a scale factor."
 code = """
 # Use 0.5 for 50%, 2.0 for 200%, etc.
 # Kernerls: point, bilinear, bicubic, lanczos, spline16, spline36, spline64
 
 import basic_resize
-clip = basic_resize.scale(clip, scale=1.0, kernel="bilinear")"""
-description = "Resizes the clip to new dimensions via a scale factor."
+clip = basic_resize.scale(clip, scale={{scale}}, kernel={{kernel}})"""
+
+[variables.scale]
+type = "number"
+default = 1
+label = "Scale"
+min = 0.1
+max = 4
+step = 0.05
+description = "Scale factor (0.5 = 50%, 2.0 = 200%)."
+
+[variables.kernel]
+type = "string"
+default = "bilinear"
+label = "Kernel"
+options = [ "point", "bilinear", "bicubic", "lanczos", "spline16", "spline36", "spline64" ]
+description = "Resampling kernel."
 
 [metadata]
 createdAt = "2025-11-03T20:01:14.821Z"

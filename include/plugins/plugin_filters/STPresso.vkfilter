@@ -1,5 +1,6 @@
 name = "STPresso"
-category = ["Hybrid", "Denoising"]
+category = [ "Hybrid", "Denoising" ]
+description = "Dampens grain slightly while maintaining original look using spatial and temporal filtering"
 code = """
 # Spatiotemporal grain dampening
 # From hybrid_filters/degrain.py
@@ -27,8 +28,70 @@ if 'vsutil' not in sys.modules:
 
 from degrain import STPresso
 
-clip = STPresso(clip, limit=3, bias=24, RGmode=4, tthr=12, tlimit=3, tbias=49, back=1)"""
-description = "Dampens grain slightly while maintaining original look using spatial and temporal filtering"
+clip = STPresso(clip, limit={{limit}}, bias={{bias}}, RGmode={{rg_mode}}, tthr={{tthr}}, tlimit={{tlimit}}, tbias={{tbias}}, back={{back}})"""
+
+[variables.limit]
+type = "number"
+default = 3
+label = "Spatial Limit"
+min = 0
+max = 20
+step = 1
+description = "Maximum spatial change limit."
+
+[variables.bias]
+type = "number"
+default = 24
+label = "Spatial Bias"
+min = 0
+max = 255
+step = 1
+description = "Spatial bias."
+
+[variables.rg_mode]
+type = "number"
+default = 4
+label = "RG Mode"
+min = 0
+max = 24
+step = 1
+description = "RemoveGrain spatial mode."
+
+[variables.tthr]
+type = "number"
+default = 12
+label = "Temporal Threshold"
+min = 0
+max = 100
+step = 1
+description = "Temporal difference threshold."
+
+[variables.tlimit]
+type = "number"
+default = 3
+label = "Temporal Limit"
+min = 0
+max = 20
+step = 1
+description = "Maximum temporal change limit."
+
+[variables.tbias]
+type = "number"
+default = 49
+label = "Temporal Bias"
+min = 0
+max = 255
+step = 1
+description = "Temporal bias."
+
+[variables.back]
+type = "number"
+default = 1
+label = "Back Blend"
+min = 0
+max = 10
+step = 1
+description = "Detail restore weight."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

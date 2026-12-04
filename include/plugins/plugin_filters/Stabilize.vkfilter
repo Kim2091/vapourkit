@@ -1,5 +1,6 @@
 name = "Stabilize"
-category = ["Hybrid", "Stabilization"]
+category = [ "Hybrid", "Stabilization" ]
+description = "Stabilizes shaky video using motion estimation and compensation"
 code = """
 # Video stabilization using motion compensation
 # From hybrid_filters/stabilize.py, reimplemented against MVTools' DePan
@@ -12,9 +13,9 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from stabilize import AverageFrames
 
-dxmax = 4
-dymax = 4
-mirror = 0
+dxmax = {{dxmax}}
+dymax = {{dymax}}
+mirror = {{mirror}}
 
 temp = AverageFrames(clip, weights=[1] * 15, scenechange=25 / 255)
 if hasattr(core, 'zsmooth'):
@@ -24,7 +25,31 @@ else:
 mdata = core.mv.DepanEstimate(inter, trust=0, dxmax=dxmax, dymax=dymax)
 last = core.mv.DepanCompensate(inter, data=mdata, offset=-1, mirror=mirror)
 clip = last[::2]"""
-description = "Stabilizes shaky video using motion estimation and compensation"
+
+[variables.dxmax]
+type = "number"
+default = 4
+label = "Max Shift X"
+min = 0
+max = 64
+step = 1
+description = "Maximum horizontal compensation in pixels."
+
+[variables.dymax]
+type = "number"
+default = 4
+label = "Max Shift Y"
+min = 0
+max = 64
+step = 1
+description = "Maximum vertical compensation in pixels."
+
+[variables.mirror]
+type = "number"
+default = 0
+label = "Mirror Borders"
+options = [ { value = 0, label = "None (0)" }, { value = 1, label = "Top (1)" }, { value = 2, label = "Bottom (2)" }, { value = 4, label = "Left (4)" }, { value = 8, label = "Right (8)" }, { value = 15, label = "All Edges (15)" } ]
+description = "Border mirroring bitmask when compensating motion."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

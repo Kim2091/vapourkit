@@ -1,13 +1,22 @@
 name = "Loop Clip"
 category = "Utility"
+description = "Loops the clip a specified number of times"
 code = """
 # Loop a clip N times
 # Full Docs: https://www.vapoursynth.com/doc/functions/video/loop.html
 
-times = 2  # Number of times to loop
+times = {{times}}  # Number of times to loop
 
 clip = core.std.Loop(clip, times=times)"""
-description = "Loops the clip a specified number of times"
+
+[variables.times]
+type = "number"
+default = 2
+label = "Times"
+min = 1
+max = 100
+step = 1
+description = "Number of times to loop the clip."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

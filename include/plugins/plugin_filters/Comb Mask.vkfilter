@@ -1,11 +1,42 @@
 name = "Comb Mask"
 category = "Masking"
+description = "Masks leftover combing from deinterlacing or inverse telecining."
 code = """
 # Full Docs: https://github.com/dnjulek/vapoursynth-zip/wiki/CombMask
 
 gray = core.resize.Point(clip, format=vs.GRAY8)
-clip = core.vszip.CombMask(gray, cthresh = 6, mthresh = 9, expand = True, metric = 0)"""
-description = "Masks leftover combing from deinterlacing or inverse telecining."
+clip = core.vszip.CombMask(gray, cthresh={{cthresh}}, mthresh={{mthresh}}, expand={{expand}}, metric={{metric}})"""
+
+[variables.cthresh]
+type = "number"
+default = 6
+label = "Combing Threshold"
+min = 0
+max = 255
+step = 1
+description = "Spatial combing threshold."
+
+[variables.mthresh]
+type = "number"
+default = 9
+label = "Motion Threshold"
+min = 0
+max = 255
+step = 1
+description = "Motion detection threshold."
+
+[variables.expand]
+type = "boolean"
+default = true
+label = "Expand Mask"
+description = "Expand detected combing mask."
+
+[variables.metric]
+type = "number"
+default = 0
+label = "Metric"
+options = [ { value = 0, label = "Metric 0" }, { value = 1, label = "Metric 1" } ]
+description = "Combing detection metric."
 
 [metadata]
 createdAt = "2025-11-03T18:24:41.070Z"

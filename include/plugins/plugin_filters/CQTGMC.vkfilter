@@ -1,5 +1,6 @@
 name = "CQTGMC"
-category = ["Hybrid", "Deinterlacing"]
+category = [ "Hybrid", "Deinterlacing" ]
+description = "Fast deinterlacing combining spatial and temporal methods"
 code = """
 # Fast deinterlacing with QTGMC-like quality
 # From hybrid_filters/cqtgmc.py
@@ -7,8 +8,46 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from cqtgmc import CQTGMC
 
-clip = CQTGMC(clip, Sharpness=0.25, thSAD1=192, thSAD2=320, tff=True, openCL=False)"""
-description = "Fast deinterlacing combining spatial and temporal methods"
+clip = CQTGMC(clip, Sharpness={{sharpness}}, thSAD1={{th_sad1}}, thSAD2={{th_sad2}}, tff={{tff}}, openCL={{opencl}})"""
+
+[variables.sharpness]
+type = "number"
+default = 0.25
+label = "Sharpness"
+min = 0
+max = 2
+step = 0.05
+description = "Deinterlace sharpening strength."
+
+[variables.th_sad1]
+type = "number"
+default = 192
+label = "thSAD1"
+min = 0
+max = 1000
+step = 16
+description = "Primary motion compensation SAD threshold."
+
+[variables.th_sad2]
+type = "number"
+default = 320
+label = "thSAD2"
+min = 0
+max = 1000
+step = 16
+description = "Secondary motion compensation SAD threshold."
+
+[variables.tff]
+type = "boolean"
+default = true
+label = "Top Field First"
+description = "Field order: True for top field first, False for bottom field first."
+
+[variables.opencl]
+type = "boolean"
+default = false
+label = "OpenCL"
+description = "Enable OpenCL acceleration where supported."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

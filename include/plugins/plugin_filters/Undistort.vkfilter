@@ -1,13 +1,15 @@
 name = "Undistort"
+category = [ "Restoration", "Stabilization" ]
+description = "Removes distortions, turbulance, heat haze, or similar. TensorRT is faster, but has less controls."
 code = """
 # Full Docs: https://github.com/pifroggi/vs_undistort?tab=readme-ov-file#usage
 
-temp_window    = 10  # Larger means better temporal averaging, but higher VRAM usage.
-window_overlap = 0   # Overlap between temporal windows. Smooths the seam between them, at a cost in speed.
-interpolation  = "bicubic"  # "bicubic" is sharper, "bilinear" is softer.
+temp_window    = {{temp_window}}  # Larger means better temporal averaging, but higher VRAM usage.
+window_overlap = {{window_overlap}}   # Overlap between temporal windows. Smooths the seam between them, at a cost in speed.
+interpolation  = {{interpolation}}  # "bicubic" is sharper, "bilinear" is softer.
 backend        = "auto"  # "cpu", "cuda", "tensorrt", or "auto" to use Vapourkit's global setting.
-tiles          = 1   # More tiles reduces VRAM usage, but worsens spatial averaging.
-overlap        = 8   # Tile overlap. Increase if seams between tiles are noticable.
+tiles          = {{tiles}}   # More tiles reduces VRAM usage, but worsens spatial averaging.
+overlap        = {{overlap}}   # Tile overlap. Increase if seams between tiles are noticable.
 
 
 from vs_undistort import vs_undistort
@@ -16,8 +18,49 @@ backend = ("tensorrt" if VK_BACKEND == "tensorrt" else "cpu") if backend == "aut
 clip = core.resize.Bilinear(clip, format=vs.RGBH, matrix_in_s="709")
 clip = vs_undistort(clip, temp_window=temp_window, window_overlap=window_overlap, tiles=tiles, overlap=overlap, interpolation=interpolation, backend=backend)
 clip = core.resize.Point(clip, format=vs.YUV444P16, matrix_s="709")"""
-category = [ "Restoration", "Stabilization" ]
-description = "Removes distortions, turbulance, heat haze, or similar. TensorRT is faster, but has less controls."
+
+[variables.temp_window]
+type = "number"
+default = 10
+label = "Temp Window"
+min = 1
+max = 30
+step = 1
+description = "Larger means better temporal averaging, but higher VRAM usage."
+
+[variables.window_overlap]
+type = "number"
+default = 0
+label = "Window Overlap"
+min = 0
+max = 10
+step = 1
+description = "Overlap between temporal windows."
+
+[variables.interpolation]
+type = "string"
+default = "bicubic"
+label = "Interpolation"
+options = [ "bicubic", "bilinear" ]
+description = "Flow warping interpolation mode."
+
+[variables.tiles]
+type = "number"
+default = 1
+label = "Tiles"
+min = 1
+max = 16
+step = 1
+description = "More tiles reduces VRAM usage, but worsens spatial averaging."
+
+[variables.overlap]
+type = "number"
+default = 8
+label = "Tile Overlap"
+min = 0
+max = 64
+step = 2
+description = "Overlap between tiles in pixels."
 
 [metadata]
 createdAt = "2026-08-15T02:44:43.911Z"

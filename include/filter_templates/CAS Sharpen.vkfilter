@@ -1,10 +1,25 @@
 name = "CAS Sharpen"
 category = "Sharpening"
+description = "Contrast Adaptive Sharpening Filter."
 code = """
 # Full Docs: https://github.com/HomeOfVapourSynthEvolution/VapourSynth-CAS
 
-clip = core.cas.CAS(clip, sharpness=0.5, planes=0)"""
-description = "Contrast Adaptive Sharpening Filter."
+clip = core.cas.CAS(clip, sharpness={{sharpness}}, planes=([0, 1, 2] if {{all_planes}} else 0))"""
+
+[variables.sharpness]
+type = "number"
+default = 0.5
+label = "Sharpness"
+min = 0
+max = 1
+step = 0.05
+description = "Contrast adaptive sharpening strength (0.0 to 1.0)."
+
+[variables.all_planes]
+type = "boolean"
+default = false
+label = "All Planes"
+description = "Sharpen chroma planes in addition to luma."
 
 [metadata]
 createdAt = "2025-11-03T20:38:35.528Z"

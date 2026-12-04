@@ -1,24 +1,97 @@
 name = "Resize (Custom)"
 category = "Resizing"
+description = "Resize example for advanced users."
 code = """
 # The resizers have many additional resize parameters for advanced users.
 # Full Docs: https://www.vapoursynth.com/doc/functions/video/resize.html
 
 clip = core.resize.Bicubic(
     clip=clip,
-    width=720,
-    height=480,
-    filter_param_a=0.0,
-    filter_param_b=0.5,
-    resample_filter_uv="bilinear",
-    filter_param_a_uv=0.0,
-    filter_param_b_uv=0.5,
-    src_left=0.0,
-    src_top=0.0,
+    width={{width}},
+    height={{height}},
+    filter_param_a={{filter_param_a}},
+    filter_param_b={{filter_param_b}},
+    resample_filter_uv={{resample_filter_uv}},
+    filter_param_a_uv={{filter_param_a_uv}},
+    filter_param_b_uv={{filter_param_b_uv}},
+    src_left={{src_left}},
+    src_top={{src_top}},
     src_width=clip.width,
     src_height=clip.height,
 )"""
-description = "Resize example for advanced users."
+
+[variables.width]
+type = "number"
+default = 720
+label = "Width"
+description = "Target output width in pixels."
+
+[variables.height]
+type = "number"
+default = 480
+label = "Height"
+description = "Target output height in pixels."
+
+[variables.filter_param_a]
+type = "number"
+default = 0
+label = "Param A (b)"
+min = -1
+max = 1
+step = 0.05
+description = "First bicubic filter parameter (b) for luma."
+
+[variables.filter_param_b]
+type = "number"
+default = 0.5
+label = "Param B (c)"
+min = 0
+max = 1
+step = 0.05
+description = "Second bicubic filter parameter (c) for luma."
+
+[variables.resample_filter_uv]
+type = "string"
+default = "bilinear"
+label = "UV Filter"
+options = [ "point", "bilinear", "bicubic", "lanczos", "spline16", "spline36", "spline64" ]
+description = "Resampling kernel used for chroma planes."
+
+[variables.filter_param_a_uv]
+type = "number"
+default = 0
+label = "UV Param A"
+min = -1
+max = 1
+step = 0.05
+description = "First filter parameter for chroma."
+
+[variables.filter_param_b_uv]
+type = "number"
+default = 0.5
+label = "UV Param B"
+min = 0
+max = 1
+step = 0.05
+description = "Second filter parameter for chroma."
+
+[variables.src_left]
+type = "number"
+default = 0
+label = "Source Left"
+min = -100
+max = 100
+step = 0.5
+description = "Horizontal source subpixel offset."
+
+[variables.src_top]
+type = "number"
+default = 0
+label = "Source Top"
+min = -100
+max = 100
+step = 0.5
+description = "Vertical source subpixel offset."
 
 [metadata]
 createdAt = "2025-11-03T22:42:46.672Z"

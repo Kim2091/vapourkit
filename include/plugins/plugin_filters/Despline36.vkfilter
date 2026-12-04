@@ -1,5 +1,6 @@
 name = "Despline36"
-category = ["Hybrid", "Unresize"]
+category = [ "Hybrid", "Unresize" ]
+description = "Reverses Spline36 upscaling to restore original resolution"
 code = """
 # Reverse Spline36 upscaling
 # The bundled descale.py wrapper calls a dispatcher (core.descale.Descale)
@@ -9,9 +10,20 @@ from vskernels import Spline36
 from vstools import depth
 
 src_depth = clip.format.bits_per_sample
-clip = Spline36().descale(depth(clip, 32), width=1280, height=720)
+clip = Spline36().descale(depth(clip, 32), width={{width}}, height={{height}})
 clip = depth(clip, src_depth)"""
-description = "Reverses Spline36 upscaling to restore original resolution"
+
+[variables.width]
+type = "number"
+default = 1280
+label = "Width"
+description = "Original pre-upscale width."
+
+[variables.height]
+type = "number"
+default = 720
+label = "Height"
+description = "Original pre-upscale height."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

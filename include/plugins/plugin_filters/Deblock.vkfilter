@@ -1,17 +1,44 @@
 name = "Deblock"
 category = "Cleaning"
+description = "Removes blocking artifacts caused by video compression"
 code = """
 # Remove blocking artifacts from compression
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsdenoise/deblock/
 
 from vsdenoise import deblock_qed
 
-quant = 25  # Quantizer strength (higher = stronger deblocking)
-alpha = 1  # Alpha parameter for deblocking
-beta = 2  # Beta parameter for deblocking
+quant = {{quant}}  # Quantizer strength (higher = stronger deblocking)
+alpha = {{alpha}}  # Alpha parameter for deblocking
+beta = {{beta}}  # Beta parameter for deblocking
 
 clip = deblock_qed(clip, quant=(quant, quant), alpha=(alpha, alpha), beta=(beta, beta))"""
-description = "Removes blocking artifacts caused by video compression"
+
+[variables.quant]
+type = "number"
+default = 25
+label = "Quant"
+min = 0
+max = 60
+step = 1
+description = "Quantizer strength (higher = stronger deblocking)."
+
+[variables.alpha]
+type = "number"
+default = 1
+label = "Alpha"
+min = -12
+max = 12
+step = 1
+description = "Alpha parameter for deblocking."
+
+[variables.beta]
+type = "number"
+default = 2
+label = "Beta"
+min = -12
+max = 12
+step = 1
+description = "Beta parameter for deblocking."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

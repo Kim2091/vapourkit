@@ -1,11 +1,47 @@
 name = "Motion Mask"
 category = "Masking"
+description = "Creates a mask of moving pixels. Every output pixel will be set to the absolute difference between the current frame and the previous frame."
 code = """
 # Full Docs: https://github.com/dubhater/vapoursynth-motionmask
 
 gray = core.std.ShufflePlanes(clip, planes=0, colorfamily=vs.GRAY)
-clip = core.motionmask.MotionMask(gray, th1=[10, 10, 10], th2=[10, 10, 10], tht=10, sc_value=0)"""
-description = "Creates a mask of moving pixels. Every output pixel will be set to the absolute difference between the current frame and the previous frame."
+clip = core.motionmask.MotionMask(gray, th1=[{{th1}}, {{th1}}, {{th1}}], th2=[{{th2}}, {{th2}}, {{th2}}], tht={{tht}}, sc_value={{sc_value}})"""
+
+[variables.th1]
+type = "number"
+default = 10
+label = "Low Threshold"
+min = 0
+max = 255
+step = 1
+description = "Lower motion threshold."
+
+[variables.th2]
+type = "number"
+default = 10
+label = "High Threshold"
+min = 0
+max = 255
+step = 1
+description = "Upper motion threshold."
+
+[variables.tht]
+type = "number"
+default = 10
+label = "Scene Threshold"
+min = 0
+max = 255
+step = 1
+description = "Scene change motion threshold."
+
+[variables.sc_value]
+type = "number"
+default = 0
+label = "Scene Value"
+min = 0
+max = 255
+step = 1
+description = "Mask pixel value emitted on scene changes."
 
 [metadata]
 createdAt = "2025-11-03T19:08:31.861Z"

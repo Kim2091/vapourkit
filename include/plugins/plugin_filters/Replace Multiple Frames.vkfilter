@@ -1,5 +1,6 @@
 name = "Replace Multiple Frames"
-category = ["Hybrid", "Frame Recovery"]
+category = [ "Hybrid", "Frame Recovery" ]
+description = "Replaces specified frame intervals with interpolated frames"
 code = """
 # Replace specified frame intervals with interpolation
 # From hybrid_filters/ReplaceMultipleFrames.py
@@ -15,9 +16,21 @@ from ReplaceMultipleFrames import ReplaceMultipleFrames
 # input while this pipeline runs 16-bit - it would still fail per-interval
 # even with a valid interval. method='MV' uses mvtools (already a dependency
 # here) instead and has no such restriction.
-rmf = ReplaceMultipleFrames(clip, intervals=[[100, 105], [200, 209]], method='MV', debug=False)
+import ast
+rmf = ReplaceMultipleFrames(clip, intervals=ast.literal_eval({{intervals}}), method='MV', debug={{debug}})
 clip = rmf.out"""
-description = "Replaces specified frame intervals with interpolated frames"
+
+[variables.intervals]
+type = "string"
+default = "[[100, 105], [200, 209]]"
+label = "Intervals"
+description = "Python list of [start, end] frame intervals (each at most 10 frames long)."
+
+[variables.debug]
+type = "boolean"
+default = false
+label = "Debug Overlay"
+description = "Show interval debug information."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

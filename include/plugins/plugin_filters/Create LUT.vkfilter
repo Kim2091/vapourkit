@@ -17,11 +17,17 @@ pass"""
 [variables.size]
 type = "number"
 default = 33
+label = "LUT Size"
+options = [ 17, 33, 65 ]
 description = "Entries per axis when the colour work above this step is saved as a file. 17, 33 or 65."
 
 [variables.frames]
 type = "number"
 default = 5
+label = "Sample Frames"
+min = 1
+max = 50
+step = 1
 description = "How many frames to measure from when saving, if a step above this one cannot be evaluated and the table has to be fitted to real pixels."
 
 [editor]

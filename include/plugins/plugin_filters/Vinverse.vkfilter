@@ -1,5 +1,6 @@
 name = "Vinverse"
-category = ["Hybrid", "Cleaning"]
+category = [ "Hybrid", "Cleaning" ]
+description = "Small but effective function against residual combing by Didée"
 code = """
 # Remove residual combing artifacts
 # From hybrid_filters/residual.py
@@ -7,8 +8,40 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from residual import Vinverse
 
-clip = Vinverse(clip, sstr=2.7, amnt=255, chroma=True, scl=0.25)"""
-description = "Small but effective function against residual combing by Didée"
+clip = Vinverse(clip, sstr={{sstr}}, amnt={{amnt}}, chroma={{chroma}}, scl={{scl}})"""
+
+[variables.sstr]
+type = "number"
+default = 2.7
+label = "Strength"
+min = 0
+max = 10
+step = 0.1
+description = "Vertical blur sharpening strength."
+
+[variables.amnt]
+type = "number"
+default = 255
+label = "Max Change"
+min = 1
+max = 255
+step = 1
+description = "Maximum allowed pixel change."
+
+[variables.chroma]
+type = "boolean"
+default = true
+label = "Process Chroma"
+description = "Apply residual combing removal to chroma."
+
+[variables.scl]
+type = "number"
+default = 0.25
+label = "Scale"
+min = 0
+max = 1
+step = 0.05
+description = "Scale factor for difference limiting."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

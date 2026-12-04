@@ -1,5 +1,6 @@
 name = "DeHalo Alpha (Old)"
-category = ["Hybrid", "Dehalo"]
+category = [ "Hybrid", "Dehalo" ]
+description = "Reduces halo artifacts with separate controls for dark and bright halos"
 code = """
 # Reduce halo artifacts from sharpening
 # From hybrid_filters/dehalo.py
@@ -27,8 +28,70 @@ if 'vsutil' not in sys.modules:
 
 from dehalo import DeHalo_alpha
 
-clip = DeHalo_alpha(clip, rx=2.0, ry=2.0, darkstr=1.0, brightstr=1.0, lowsens=50.0, highsens=50.0, ss=1.5)"""
-description = "Reduces halo artifacts with separate controls for dark and bright halos"
+clip = DeHalo_alpha(clip, rx={{rx}}, ry={{ry}}, darkstr={{darkstr}}, brightstr={{brightstr}}, lowsens={{lowsens}}, highsens={{highsens}}, ss={{ss}})"""
+
+[variables.rx]
+type = "number"
+default = 2
+label = "Radius X"
+min = 1
+max = 5
+step = 0.1
+description = "Horizontal halo radius."
+
+[variables.ry]
+type = "number"
+default = 2
+label = "Radius Y"
+min = 1
+max = 5
+step = 0.1
+description = "Vertical halo radius."
+
+[variables.darkstr]
+type = "number"
+default = 1
+label = "Dark Strength"
+min = 0
+max = 2
+step = 0.05
+description = "Strength for suppressing dark halos."
+
+[variables.brightstr]
+type = "number"
+default = 1
+label = "Bright Strength"
+min = 0
+max = 2
+step = 0.05
+description = "Strength for suppressing bright halos."
+
+[variables.lowsens]
+type = "number"
+default = 50
+label = "Low Sensitivity"
+min = 0
+max = 100
+step = 1
+description = "Lower sensitivity threshold."
+
+[variables.highsens]
+type = "number"
+default = 50
+label = "High Sensitivity"
+min = 0
+max = 100
+step = 1
+description = "Upper sensitivity threshold."
+
+[variables.ss]
+type = "number"
+default = 1.5
+label = "Supersampling"
+min = 1
+max = 3
+step = 0.1
+description = "Supersampling factor to reduce aliasing."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

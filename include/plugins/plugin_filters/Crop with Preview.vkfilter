@@ -1,5 +1,6 @@
 name = "Crop with Preview"
-category = ["Hybrid", "Padding/Cropping"]
+category = [ "Hybrid", "Padding/Cropping" ]
+description = "Previews crop regions with visual overlay guides"
 code = """
 # Preview crop regions with visual guides
 # From hybrid_filters/CPreview.py
@@ -7,8 +8,64 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from CPreview import CPreview
 
-clip = CPreview(clip, CL=10, CR=10, CT=10, CB=10, Frame=False, Time=False, Type=1)"""
-description = "Previews crop regions with visual overlay guides"
+clip = CPreview(clip, CL={{cl}}, CR={{cr}}, CT={{ct}}, CB={{cb}}, Frame={{frame}}, Time={{time}}, Type={{preview_type}})"""
+
+[variables.cl]
+type = "number"
+default = 10
+label = "Left"
+min = 0
+max = 1000
+step = 1
+description = "Left crop preview margin in pixels."
+
+[variables.cr]
+type = "number"
+default = 10
+label = "Right"
+min = 0
+max = 1000
+step = 1
+description = "Right crop preview margin in pixels."
+
+[variables.ct]
+type = "number"
+default = 10
+label = "Top"
+min = 0
+max = 1000
+step = 1
+description = "Top crop preview margin in pixels."
+
+[variables.cb]
+type = "number"
+default = 10
+label = "Bottom"
+min = 0
+max = 1000
+step = 1
+description = "Bottom crop preview margin in pixels."
+
+[variables.frame]
+type = "boolean"
+default = false
+label = "Show Frame"
+description = "Overlay frame numbers on the preview."
+
+[variables.time]
+type = "boolean"
+default = false
+label = "Show Time"
+description = "Overlay timestamps on the preview."
+
+[variables.preview_type]
+type = "number"
+default = 1
+label = "Guide Style"
+min = 0
+max = 3
+step = 1
+description = "Visual crop guide style."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

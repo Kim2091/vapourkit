@@ -1,5 +1,6 @@
 name = "Temporal Median"
 category = "Temporal Smoothing"
+description = "Applies temporal median filtering to remove outlier frames/pixels"
 code = """
 # Temporal median filter (removes outliers)
 # The standalone tmedian plugin is gone; vsrgtools.median_blur() reaches the
@@ -8,10 +9,18 @@ code = """
 from vsrgtools import median_blur
 from vstools import ConvMode
 
-radius = 1  # Temporal radius (frames before/after)
+radius = {{radius}}  # Temporal radius (frames before/after)
 
 clip = median_blur(clip, radius=radius, mode=ConvMode.TEMPORAL)"""
-description = "Applies temporal median filtering to remove outlier frames/pixels"
+
+[variables.radius]
+type = "number"
+default = 1
+label = "Temporal Radius"
+min = 1
+max = 10
+step = 1
+description = "Number of frames before/after to include."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

@@ -1,5 +1,6 @@
 name = "Warp Sharp"
 category = "Sharpening"
+description = "Aggressive edge-based sharpening using warp algorithm"
 code = """
 # Warp-based sharpening (strong effect)
 # Full Docs: https://github.com/HomeOfVapourSynthEvolution/VapourSynth-AWarpSharp2
@@ -8,11 +9,28 @@ code = """
 
 from vsrgtools import awarpsharp
 
-blur = 2  # Pre-blur amount (0-3)
-warp_depth = 16  # Warp depth (strength)
+blur = {{blur}}  # Pre-blur amount (0-3)
+warp_depth = {{warp_depth}}  # Warp depth (strength)
 
 clip = awarpsharp(clip, blur=blur, depth_h=warp_depth, depth_v=warp_depth)"""
-description = "Aggressive edge-based sharpening using warp algorithm"
+
+[variables.blur]
+type = "number"
+default = 2
+label = "Pre-Blur"
+min = 0
+max = 3
+step = 1
+description = "Pre-blur amount (0-3)."
+
+[variables.warp_depth]
+type = "number"
+default = 16
+label = "Warp Depth"
+min = 0
+max = 64
+step = 1
+description = "Warp sharpening strength."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

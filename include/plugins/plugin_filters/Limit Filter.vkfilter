@@ -1,5 +1,6 @@
 name = "Limit Filter"
 category = "Limiting"
+description = "Limits the difference between a filtered clip and its original to prevent over-filtering"
 code = """
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsrgtools/limit/
 
@@ -10,12 +11,29 @@ from vstools import vs, core
 original = clip
 # filtered = your_filter(clip)
 # Limit how much the filter can change from original
-thr = 1.0  # Threshold for limiting (applied to both dark and bright diffs)
-elast = 2.0  # Elasticity
+thr = {{thr}}  # Threshold for limiting (applied to both dark and bright diffs)
+elast = {{elast}}  # Elasticity
 # clip = core.vszip.LimitFilter(filtered, original, dark_thr=thr, bright_thr=thr, elast=elast)
 
 clip = core.vszip.LimitFilter(clip, clip, dark_thr=thr, bright_thr=thr, elast=elast)"""
-description = "Limits the difference between a filtered clip and its original to prevent over-filtering"
+
+[variables.thr]
+type = "number"
+default = 1
+label = "Threshold"
+min = 0
+max = 20
+step = 0.1
+description = "Maximum allowed change from reference."
+
+[variables.elast]
+type = "number"
+default = 2
+label = "Elasticity"
+min = 1
+max = 10
+step = 0.1
+description = "Transition elasticity around threshold."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

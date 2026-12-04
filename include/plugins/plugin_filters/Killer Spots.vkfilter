@@ -1,5 +1,6 @@
 name = "Killer Spots"
-category = ["Hybrid", "Cleaning"]
+category = [ "Hybrid", "Cleaning" ]
+description = "Removes spots from primitive videos using motion compensation"
 code = """
 # Aggressive spot removal for primitive videos
 # From hybrid_filters/killerspots.py
@@ -7,8 +8,22 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from killerspots import KillerSpots
 
-clip = KillerSpots(clip, limit=10, advanced=False)"""
-description = "Removes spots from primitive videos using motion compensation"
+clip = KillerSpots(clip, limit={{limit}}, advanced={{advanced}})"""
+
+[variables.limit]
+type = "number"
+default = 10
+label = "Limit"
+min = 1
+max = 100
+step = 1
+description = "Maximum spot removal change limit."
+
+[variables.advanced]
+type = "boolean"
+default = false
+label = "Advanced Mode"
+description = "Use advanced spot detection."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

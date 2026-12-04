@@ -1,12 +1,31 @@
 name = "Resize (px)"
 category = "Resizing"
+description = "Resizes the clip to new dimensions by providing them directly."
 code = """
 # Enter a new width and height. Either both or just one.
 # Kernels: point, bilinear, bicubic, lanczos, spline16, spline36, spline64
 
 import basic_resize
-clip = basic_resize.pixel(clip, width=720, height=480, kernel="bilinear")"""
-description = "Resizes the clip to new dimensions by providing them directly."
+clip = basic_resize.pixel(clip, width={{width}}, height={{height}}, kernel={{kernel}})"""
+
+[variables.width]
+type = "number"
+default = 720
+label = "Width"
+description = "Target width in pixels."
+
+[variables.height]
+type = "number"
+default = 480
+label = "Height"
+description = "Target height in pixels."
+
+[variables.kernel]
+type = "string"
+default = "bilinear"
+label = "Kernel"
+options = [ "point", "bilinear", "bicubic", "lanczos", "spline16", "spline36", "spline64" ]
+description = "Resampling kernel."
 
 [metadata]
 createdAt = "2025-11-03T20:00:32.768Z"

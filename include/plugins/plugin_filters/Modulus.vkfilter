@@ -1,14 +1,30 @@
 name = "Modulus"
+category = [ "Padding/Cropping" ]
+description = "Pads or crops a clip so width and height are multiples of the given modulus. Useful for AI models that have such input limitations."
 code = """
 # Full Docs: https://github.com/pifroggi/vs_tiletools?tab=readme-ov-file#mod
 
-modulus = 64       # Makes the resolution a multiple of this.
-mode    = "mirror" # Modes to pad to the next upper multiple via can be mirror, wrap, repeat, fillmargins, fixborders, telea, ns, fsr, black, a custom color in 8-bit scale [128, 128, 128]. Or discard to crop to the next lower multiple.
+modulus = {{modulus}}       # Makes the resolution a multiple of this.
+mode    = {{mode}} # Modes to pad to the next upper multiple via can be mirror, wrap, repeat, fillmargins, fixborders, telea, ns, fsr, black, a custom color in 8-bit scale [128, 128, 128]. Or discard to crop to the next lower multiple.
 
 import vs_tiletools
 clip = vs_tiletools.mod(clip, modulus=modulus, mode=mode)"""
-category = [ "Padding/Cropping" ]
-description = "Pads or crops a clip so width and height are multiples of the given modulus. Useful for AI models that have such input limitations."
+
+[variables.modulus]
+type = "number"
+default = 64
+label = "Modulus"
+min = 2
+max = 256
+step = 2
+description = "Makes resolution a multiple of this value."
+
+[variables.mode]
+type = "string"
+default = "mirror"
+label = "Padding Mode"
+options = [ "mirror", "wrap", "repeat", "fillmargins", "fixborders", "telea", "ns", "fsr", "black", "discard" ]
+description = "Padding or discard mode."
 
 [metadata]
 createdAt = "2026-08-15T02:35:48.592Z"

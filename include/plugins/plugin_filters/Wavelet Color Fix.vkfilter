@@ -1,11 +1,13 @@
 name = "Wavelet Color Fix"
+category = [ "Color Modification" ]
+description = "Correct for color shift by matching the average color of the clip to that of the original input clip. Better results than Average Color Fix, but much slower."
 code = """
 # Full Docs: https://github.com/pifroggi/vs_colorfix?tab=readme-ov-file#wavelet-color-fix
 
-wavelets     = 4       # Higher is a more global color fix, lower is more local.
+wavelets     = {{wavelets}}       # Higher is a more global color fix, lower is more local.
 backend      = "auto"  # "cpu", "tensorrt", "directml", "ncnn", or "auto" to use Vapourkit's global setting.
-num_streams  = 2       # Number of parallel GPU streams.
-gpu_id       = 0       # The GPU to use.
+num_streams  = {{num_streams}}       # Number of parallel GPU streams.
+gpu_id       = {{gpu_id}}       # The GPU to use.
 
 
 import vs_colorfix
@@ -16,8 +18,30 @@ orig_clip_float = core.resize.Bilinear(original_clip, format=float_format)
 clip_float = core.resize.Point(clip, format=float_format)
 clip_float = vs_colorfix.wavelet(clip_float, orig_clip_float, wavelets=wavelets, backend=backend, num_streams=num_streams, gpu_id=gpu_id)
 clip = core.resize.Point(clip_float, format=clip.format.id)"""
-category = [ "Color Modification" ]
-description = "Correct for color shift by matching the average color of the clip to that of the original input clip. Better results than Average Color Fix, but much slower."
+
+[variables.wavelets]
+type = "number"
+default = 4
+label = "Wavelets"
+min = 1
+max = 10
+step = 1
+description = "Higher is a more global color fix, lower is more local."
+
+[variables.num_streams]
+type = "number"
+default = 2
+label = "Streams"
+min = 1
+max = 8
+step = 1
+description = "Number of parallel GPU streams."
+
+[variables.gpu_id]
+type = "number"
+default = 0
+label = "GPU ID"
+description = "GPU device index to use."
 
 [metadata]
 createdAt = "2026-08-15T02:56:57.410Z"

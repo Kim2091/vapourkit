@@ -1,5 +1,6 @@
 name = "Fill Duplicate Frames"
-category = ["Hybrid", "Frame Recovery"]
+category = [ "Hybrid", "Frame Recovery" ]
+description = "Detects and replaces duplicate frames with interpolated frames"
 code = """
 # Replace duplicate frames with interpolations
 # From hybrid_filters/FillDuplicateFrames.py
@@ -7,9 +8,23 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from FillDuplicateFrames import FillDuplicateFrames
 
-fdf = FillDuplicateFrames(clip, mode='FillDuplicate', thresh=0.001, method='SVP', debug=False)
+fdf = FillDuplicateFrames(clip, mode='FillDuplicate', thresh={{thresh}}, method='SVP', debug={{debug}})
 clip = fdf.out"""
-description = "Detects and replaces duplicate frames with interpolated frames"
+
+[variables.thresh]
+type = "number"
+default = 0.001
+label = "Threshold"
+min = 0
+max = 0.1
+step = 0.001
+description = "Difference threshold for detecting duplicate frames."
+
+[variables.debug]
+type = "boolean"
+default = false
+label = "Debug Overlay"
+description = "Overlay duplicate detection debug info."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

@@ -1,5 +1,6 @@
 name = "Hysteria"
-category = ["Hybrid", "Lines"]
+category = [ "Hybrid", "Lines" ]
+description = "Darkens lines using edge detection and masking"
 code = """
 # Line darkening with edge masking
 # From hybrid_filters/hysteria.py
@@ -7,8 +8,49 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from hysteria import Hysteria
 
-clip = Hysteria(clip, strength=1.0, usemask=True, lowthresh=6, highthresh=20, luma_cap=191)"""
-description = "Darkens lines using edge detection and masking"
+clip = Hysteria(clip, strength={{strength}}, usemask={{usemask}}, lowthresh={{lowthresh}}, highthresh={{highthresh}}, luma_cap={{luma_cap}})"""
+
+[variables.strength]
+type = "number"
+default = 1
+label = "Strength"
+min = 0
+max = 3
+step = 0.1
+description = "Line darkening strength."
+
+[variables.usemask]
+type = "boolean"
+default = true
+label = "Use Mask"
+description = "Restrict darkening to detected lines."
+
+[variables.lowthresh]
+type = "number"
+default = 6
+label = "Low Threshold"
+min = 0
+max = 255
+step = 1
+description = "Lower line detection threshold."
+
+[variables.highthresh]
+type = "number"
+default = 20
+label = "High Threshold"
+min = 0
+max = 255
+step = 1
+description = "Upper line detection threshold."
+
+[variables.luma_cap]
+type = "number"
+default = 191
+label = "Luma Cap"
+min = 0
+max = 255
+step = 1
+description = "Maximum luma level darkened."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

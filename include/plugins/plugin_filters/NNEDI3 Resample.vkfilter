@@ -1,5 +1,6 @@
 name = "NNEDI3 Resample"
-category = ["Hybrid", "Resizing"]
+category = [ "Hybrid", "Resizing" ]
+description = "High-quality resampling using NNEDI3 edge-directed interpolation"
 code = """
 # High-quality resampling using NNEDI3
 # From hybrid_filters/nnedi3_resample.py
@@ -7,8 +8,19 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from nnedi3_resample import nnedi3_resample
 
-clip = nnedi3_resample(clip, target_width=1920, target_height=1080)"""
-description = "High-quality resampling using NNEDI3 edge-directed interpolation"
+clip = nnedi3_resample(clip, target_width={{target_width}}, target_height={{target_height}})"""
+
+[variables.target_width]
+type = "number"
+default = 1920
+label = "Target Width"
+description = "Output width in pixels."
+
+[variables.target_height]
+type = "number"
+default = 1080
+label = "Target Height"
+description = "Output height in pixels."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

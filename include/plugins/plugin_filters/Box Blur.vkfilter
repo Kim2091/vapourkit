@@ -1,15 +1,33 @@
 name = "Box Blur"
 category = "Blurring"
+description = "Applies a box blur to the clip"
 code = """
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsrgtools/blur/#vsrgtools.blur.box_blur
 
 from vsrgtools import box_blur
 
-radius = 15
-passes = 3
+radius = {{radius}}
+passes = {{passes}}
 
 clip = box_blur(clip, radius=radius, passes=passes)"""
-description = "Applies a box blur to the clip"
+
+[variables.radius]
+type = "number"
+default = 15
+label = "Radius"
+min = 1
+max = 100
+step = 1
+description = "Blur kernel radius."
+
+[variables.passes]
+type = "number"
+default = 3
+label = "Passes"
+min = 1
+max = 10
+step = 1
+description = "Number of box blur passes."
 
 [metadata]
 createdAt = "2025-11-02T20:01:13.777Z"

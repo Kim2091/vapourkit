@@ -1,5 +1,6 @@
 name = "LUTDeCrawl"
-category = ["Hybrid", "Cleaning"]
+category = [ "Hybrid", "Cleaning" ]
+description = "Removes dot crawl artifacts from video"
 code = """
 # Remove dot crawl artifacts
 # From hybrid_filters/decrawl.py
@@ -13,9 +14,50 @@ from vstools import depth
 # picture, not just the dot crawl being removed, so it is worth taking the
 # most the filter will accept.
 src_depth = clip.format.bits_per_sample
-clip = LUTDeCrawl(depth(clip, 10), ythresh=10, cthresh=10, maxdiff=50, scnchg=25, usemaxdiff=True)
+clip = LUTDeCrawl(depth(clip, 10), ythresh={{ythresh}}, cthresh={{cthresh}}, maxdiff={{maxdiff}}, scnchg={{scnchg}}, usemaxdiff={{usemaxdiff}})
 clip = depth(clip, src_depth)"""
-description = "Removes dot crawl artifacts from video"
+
+[variables.ythresh]
+type = "number"
+default = 10
+label = "Luma Threshold"
+min = 0
+max = 50
+step = 1
+description = "Temporal luma difference threshold."
+
+[variables.cthresh]
+type = "number"
+default = 10
+label = "Chroma Threshold"
+min = 0
+max = 50
+step = 1
+description = "Temporal chroma difference threshold."
+
+[variables.maxdiff]
+type = "number"
+default = 50
+label = "Max Diff"
+min = 0
+max = 255
+step = 1
+description = "Maximum temporal luma difference allowed."
+
+[variables.scnchg]
+type = "number"
+default = 25
+label = "Scene Change"
+min = 0
+max = 255
+step = 1
+description = "Scene change threshold."
+
+[variables.usemaxdiff]
+type = "boolean"
+default = true
+label = "Use Max Diff"
+description = "Enforce maxdiff threshold."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

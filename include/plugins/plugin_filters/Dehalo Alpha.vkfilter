@@ -1,19 +1,64 @@
 name = "Dehalo Alpha"
 category = "Dehalo"
+description = "Reduces halo artifacts by aggressively processing edges and surroundings"
 code = """
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsdehalo/alpha/
 
 from vsdehalo import dehalo_alpha
 
 # Reduce halo artifacts from edge processing
-lowsens = 50.0  # Lower sensitivity threshold (0-100)
-highsens = 50.0  # Upper sensitivity threshold (0-100)
-ss = 1.5  # Supersampling factor to reduce aliasing
-darkstr = 0.0  # Strength for suppressing dark halos (0.0-1.0)
-brightstr = 1.0  # Strength for suppressing bright halos (0.0-1.0)
+lowsens = {{lowsens}}  # Lower sensitivity threshold (0-100)
+highsens = {{highsens}}  # Upper sensitivity threshold (0-100)
+ss = {{ss}}  # Supersampling factor to reduce aliasing
+darkstr = {{darkstr}}  # Strength for suppressing dark halos (0.0-1.0)
+brightstr = {{brightstr}}  # Strength for suppressing bright halos (0.0-1.0)
 
 clip = dehalo_alpha(clip, lowsens=lowsens, highsens=highsens, ss=ss, darkstr=darkstr, brightstr=brightstr)"""
-description = "Reduces halo artifacts by aggressively processing edges and surroundings"
+
+[variables.lowsens]
+type = "number"
+default = 50
+label = "Low Sensitivity"
+min = 0
+max = 100
+step = 1
+description = "Lower sensitivity threshold (0-100)."
+
+[variables.highsens]
+type = "number"
+default = 50
+label = "High Sensitivity"
+min = 0
+max = 100
+step = 1
+description = "Upper sensitivity threshold (0-100)."
+
+[variables.ss]
+type = "number"
+default = 1.5
+label = "Supersampling"
+min = 1
+max = 3
+step = 0.1
+description = "Supersampling factor to reduce aliasing."
+
+[variables.darkstr]
+type = "number"
+default = 0
+label = "Dark Strength"
+min = 0
+max = 1
+step = 0.05
+description = "Strength for suppressing dark halos (0.0-1.0)."
+
+[variables.brightstr]
+type = "number"
+default = 1
+label = "Bright Strength"
+min = 0
+max = 1
+step = 0.05
+description = "Strength for suppressing bright halos (0.0-1.0)."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

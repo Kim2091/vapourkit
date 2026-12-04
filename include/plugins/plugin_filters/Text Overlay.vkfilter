@@ -1,14 +1,27 @@
 name = "Text Overlay"
 category = "Overlays"
+description = "Adds text overlay to the clip for annotations or debugging"
 code = """
 # Add text overlay to clip
 # Full Docs: https://www.vapoursynth.com/doc/functions/video/text.html
 
-text = "Sample Text"
-alignment = 7  # 1-9 (numpad layout: 7=top-left, 5=center, 3=bottom-right)
+text = {{text}}
+alignment = {{alignment}}  # 1-9 (numpad layout: 7=top-left, 5=center, 3=bottom-right)
 
 clip = core.text.Text(clip, text=text, alignment=alignment)"""
-description = "Adds text overlay to the clip for annotations or debugging"
+
+[variables.text]
+type = "string"
+default = "Sample Text"
+label = "Text"
+description = "Text to render onto the video."
+
+[variables.alignment]
+type = "number"
+default = 7
+label = "Alignment"
+options = [ { value = 7, label = "Top-Left (7)" }, { value = 8, label = "Top-Center (8)" }, { value = 9, label = "Top-Right (9)" }, { value = 4, label = "Middle-Left (4)" }, { value = 5, label = "Center (5)" }, { value = 6, label = "Middle-Right (6)" }, { value = 1, label = "Bottom-Left (1)" }, { value = 2, label = "Bottom-Center (2)" }, { value = 3, label = "Bottom-Right (3)" } ]
+description = "Numpad-style text alignment on frame."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

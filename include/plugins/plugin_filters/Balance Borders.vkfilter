@@ -1,5 +1,6 @@
 name = "Balance Borders"
-category = ["Hybrid", "Padding/Cropping"]
+category = [ "Hybrid", "Padding/Cropping" ]
+description = "Balances brightness at clip borders to fix edge artifacts"
 code = """
 # Balance border brightness (bbmod)
 # From hybrid_filters/edge.py
@@ -7,8 +8,61 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from edge import bbmod
 
-clip = bbmod(clip, cTop=0, cBottom=0, cLeft=0, cRight=0, thresh=128, blur=999)"""
-description = "Balances brightness at clip borders to fix edge artifacts"
+clip = bbmod(clip, cTop={{c_top}}, cBottom={{c_bottom}}, cLeft={{c_left}}, cRight={{c_right}}, thresh={{thresh}}, blur={{blur}})"""
+
+[variables.c_top]
+type = "number"
+default = 0
+label = "Top"
+min = 0
+max = 100
+step = 1
+description = "Rows to balance from the top border."
+
+[variables.c_bottom]
+type = "number"
+default = 0
+label = "Bottom"
+min = 0
+max = 100
+step = 1
+description = "Rows to balance from the bottom border."
+
+[variables.c_left]
+type = "number"
+default = 0
+label = "Left"
+min = 0
+max = 100
+step = 1
+description = "Columns to balance from the left border."
+
+[variables.c_right]
+type = "number"
+default = 0
+label = "Right"
+min = 0
+max = 100
+step = 1
+description = "Columns to balance from the right border."
+
+[variables.thresh]
+type = "number"
+default = 128
+label = "Threshold"
+min = 0
+max = 255
+step = 1
+description = "Maximum brightness difference allowed."
+
+[variables.blur]
+type = "number"
+default = 999
+label = "Blur"
+min = 1
+max = 999
+step = 1
+description = "Smoothing strength across border pixels."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

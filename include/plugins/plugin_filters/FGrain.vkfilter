@@ -1,19 +1,91 @@
 name = "FGrain"
+category = [ "Grain" ]
+description = "Very high quality and realistic grain generator that animates the grain, adds opacity options, and support for YUV. Grain is only applied to luma. Requires an Nvidia GPU."
 code = """
 # Full Docs: https://github.com/pifroggi/vs_grain
 
-iterations  = 800  # Higher is more realistic, but slower.
-size        = 0.3  # Average size of grain particles.
-deviation   = 0.0  # size variation of grain particles. High values cause bad outputs, use with caution.
-blur        = 0.8  # Generates smoother grain.
-opacity     = [0.1, 0.1, 0.1]  # Grain opacity for [shadows, midtones, highlights].
-num_streams = 1  # Number of parallel GPU streams.
+iterations  = {{iterations}}  # Higher is more realistic, but slower.
+size        = {{size}}  # Average size of grain particles.
+deviation   = {{deviation}}  # size variation of grain particles. High values cause bad outputs, use with caution.
+blur        = {{blur}}  # Generates smoother grain.
+opacity     = [{{opacity_shadows}}, {{opacity_midtones}}, {{opacity_highlights}}]  # Grain opacity for [shadows, midtones, highlights].
+num_streams = {{num_streams}}  # Number of parallel GPU streams.
 
 
 import vs_grain
 clip = vs_grain.fgrain(clip, iterations=iterations, size=size, deviation=deviation, blur=blur, opacity=opacity, num_streams=num_streams)"""
-category = [ "Grain" ]
-description = "Very high quality and realistic grain generator that animates the grain, adds opacity options, and support for YUV. Grain is only applied to luma. Requires an Nvidia GPU."
+
+[variables.iterations]
+type = "number"
+default = 800
+label = "Iterations"
+min = 50
+max = 3000
+step = 50
+description = "Higher is more realistic, but slower."
+
+[variables.size]
+type = "number"
+default = 0.3
+label = "Grain Size"
+min = 0.05
+max = 2
+step = 0.05
+description = "Average size of grain particles."
+
+[variables.deviation]
+type = "number"
+default = 0
+label = "Size Deviation"
+min = 0
+max = 1
+step = 0.05
+description = "Size variation of grain particles."
+
+[variables.blur]
+type = "number"
+default = 0.8
+label = "Blur"
+min = 0
+max = 3
+step = 0.05
+description = "Generates smoother grain."
+
+[variables.opacity_shadows]
+type = "number"
+default = 0.1
+label = "Shadows Opacity"
+min = 0
+max = 1
+step = 0.05
+description = "Grain opacity in shadows."
+
+[variables.opacity_midtones]
+type = "number"
+default = 0.1
+label = "Midtones Opacity"
+min = 0
+max = 1
+step = 0.05
+description = "Grain opacity in midtones."
+
+[variables.opacity_highlights]
+type = "number"
+default = 0.1
+label = "Highlights Opacity"
+min = 0
+max = 1
+step = 0.05
+description = "Grain opacity in highlights."
+
+[variables.num_streams]
+type = "number"
+default = 1
+label = "Streams"
+min = 1
+max = 8
+step = 1
+description = "Number of parallel GPU streams."
 
 [metadata]
 createdAt = "2026-08-15T01:29:30.732Z"

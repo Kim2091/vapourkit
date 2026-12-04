@@ -1,5 +1,6 @@
 name = "Minimum"
 category = "Masking"
+description = "Inpands (erodes) a mask by shrinking bright regions"
 code = """
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsmasktools/morpho/
 
@@ -7,9 +8,17 @@ from vsmasktools import Morpho
 
 # Inpand (erode) a mask. inpand() moved onto Morpho and now takes explicit
 # horizontal/vertical iteration counts instead of a single "iterations".
-iterations = 2
+iterations = {{iterations}}
 clip = Morpho.inpand(clip, sw=iterations, sh=iterations)"""
-description = "Inpands (erodes) a mask by shrinking bright regions"
+
+[variables.iterations]
+type = "number"
+default = 2
+label = "Iterations"
+min = 1
+max = 20
+step = 1
+description = "Number of erosion iterations."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

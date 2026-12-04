@@ -1,5 +1,6 @@
 name = "QTGMC (New)"
 category = "Deinterlacing"
+description = "Quasi Temporal Gaussian Motion Compensated is an advanced deinterlacer with a wide range of features, including noise processing, support for repair of progressive material, precision source matching, shutter speed simulation, and more."
 code = """
 # All default parameters for each stage exposed to see what is adjustable. These default are for best quality, not highest speed.
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsdeinterlace/qtgmc/?h=sharpe#vsdeinterlace.qtgmc
@@ -36,7 +37,7 @@ clip = (
     )
     .denoise(
         tr=2,
-        func=partial(DFTTest().denoise, sigma=8),
+        func=partial(DFTTest().denoise, sigma={{denoise_sigma}}),
         mode=QTempGaussMC.NoiseProcessMode.IDENTIFY,
         deint=QTempGaussMC.NoiseDeintMode.GENERATE,
         mc_denoise=True,
@@ -46,9 +47,9 @@ clip = (
     )
     .basic(
         tr=2,
-        thsad=640,
+        thsad={{basic_thsad}},
         bobber=NNEDI3(nsize=1),
-        noise_restore=0.0,
+        noise_restore={{noise_restore}},
         degrain_args=None,
         mask_args=None,
         mask_shimmer_args={"erosion_distance": 0},
@@ -66,7 +67,7 @@ clip = (
     )
     .sharpen(
         mode=None,
-        strength=1.0,
+        strength={{sharpen_strength}},
         clamp=1,
         thin=0.0,
     )
@@ -82,22 +83,79 @@ clip = (
     )
     .final(
         tr=3,
-        thsad=256,
+        thsad={{final_thsad}},
         noise_restore=0.0,
         degrain_args=None,
         mask_shimmer_args={"erosion_distance": 0},  # ← was None
     )
     .motion_blur(
         shutter_angle=(180, 180),
-        fps_divisor=1,
+        fps_divisor={{fps_divisor}},
         blur_args=None,
         mask_args={"ml": 4},
     )
-    .deinterlace(clip, tff=True)
+    .deinterlace(clip, tff={{tff}})
 )
 
 original_clip = clip"""
-description = "Quasi Temporal Gaussian Motion Compensated is an advanced deinterlacer with a wide range of features, including noise processing, support for repair of progressive material, precision source matching, shutter speed simulation, and more."
+
+[variables.tff]
+type = "boolean"
+default = true
+label = "Top Field First"
+description = "Field order: True for top field first, False for bottom field first."
+
+[variables.fps_divisor]
+type = "number"
+default = 1
+label = "FPS Divisor"
+options = [ { value = 1, label = "Double Rate (1)" }, { value = 2, label = "Original Rate (2)" } ]
+description = "Frame rate divisor (1 = double rate bob, 2 = original rate)."
+
+[variables.denoise_sigma]
+type = "number"
+default = 8
+label = "Denoise Sigma"
+min = 0
+max = 32
+step = 0.5
+description = "DFTTest sigma for noise estimation stage."
+
+[variables.basic_thsad]
+type = "number"
+default = 640
+label = "Basic thSAD"
+min = 100
+max = 1500
+step = 20
+description = "Basic stage motion compensation SAD threshold."
+
+[variables.final_thsad]
+type = "number"
+default = 256
+label = "Final thSAD"
+min = 50
+max = 1000
+step = 16
+description = "Final stage motion compensation SAD threshold."
+
+[variables.sharpen_strength]
+type = "number"
+default = 1
+label = "Sharpen Strength"
+min = 0
+max = 2
+step = 0.1
+description = "Sharpening stage strength."
+
+[variables.noise_restore]
+type = "number"
+default = 0
+label = "Noise Restore"
+min = 0
+max = 1
+step = 0.05
+description = "Proportion of denoised grain restored."
 
 [metadata]
 createdAt = "2025-11-13T15:29:24.720Z"

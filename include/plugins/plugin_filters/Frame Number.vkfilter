@@ -1,10 +1,17 @@
 name = "Frame Number"
 category = "Overlays"
+description = "Displays the current frame number on each frame"
 code = """
 # Display frame number on clip
 
-clip = core.text.FrameNum(clip, alignment=9)"""
-description = "Displays the current frame number on each frame"
+clip = core.text.FrameNum(clip, alignment={{alignment}})"""
+
+[variables.alignment]
+type = "number"
+default = 9
+label = "Alignment"
+options = [ { value = 7, label = "Top-Left (7)" }, { value = 8, label = "Top-Center (8)" }, { value = 9, label = "Top-Right (9)" }, { value = 4, label = "Middle-Left (4)" }, { value = 5, label = "Center (5)" }, { value = 6, label = "Middle-Right (6)" }, { value = 1, label = "Bottom-Left (1)" }, { value = 2, label = "Bottom-Center (2)" }, { value = 3, label = "Bottom-Right (3)" } ]
+description = "Numpad-style text alignment on frame."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

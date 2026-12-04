@@ -1,16 +1,17 @@
 name = "RIFE"
 category = "Frame Interpolation"
+description = "AI frame interpolation to increase frame rate."
 code = """
 from vsmlrt import RIFE, RIFEModel
 from vstools import sc_detect
 import vs_tiletools
 
 # Configuration
-model = RIFEModel.v4_10  # See available models at bottom
-multi = 2                # Frame multiplier (2=double FPS, 3=triple, etc.)
-fp16  = True             # FP16 precision
-use_sc_detect = True     # Enable scene change detection for better quality
-sc_threshold = 0.1       # Scene change detection threshold (higher = less sensitive)
+model = getattr(RIFEModel, {{model}})  # See available models at bottom
+multi = {{multi}}                # Frame multiplier (2=double FPS, 3=triple, etc.)
+fp16  = {{fp16}}             # FP16 precision
+use_sc_detect = {{use_sc_detect}}     # Enable scene change detection for better quality
+sc_threshold = {{sc_threshold}}       # Scene change detection threshold (higher = less sensitive)
 backend = "auto"         # "tensorrt", "directml", "ncnn", or "auto" to use Vapourkit's global setting.
 
 backend = vk_backend(backend, fp16=fp16)
@@ -34,7 +35,43 @@ clip = vs_tiletools.crop(clip)
 
 # Available models:
 # v4_0, v4_2, v4_3, v4_4, v4_5, v4_6, v4_7, v4_8, v4_9, v4_10"""
-description = "AI frame interpolation to increase frame rate."
+
+[variables.model]
+type = "string"
+default = "v4_10"
+label = "RIFE Model"
+options = [ "v4_0", "v4_2", "v4_3", "v4_4", "v4_5", "v4_6", "v4_7", "v4_8", "v4_9", "v4_10" ]
+description = "RIFE model version."
+
+[variables.multi]
+type = "number"
+default = 2
+label = "Multiplier"
+min = 2
+max = 8
+step = 1
+description = "Frame rate multiplier (2 = double FPS)."
+
+[variables.fp16]
+type = "boolean"
+default = true
+label = "FP16 Precision"
+description = "Use half-precision floating point inference."
+
+[variables.use_sc_detect]
+type = "boolean"
+default = true
+label = "Scene Detection"
+description = "Prevent interpolation across scene cuts."
+
+[variables.sc_threshold]
+type = "number"
+default = 0.1
+label = "Scene Threshold"
+min = 0.01
+max = 0.5
+step = 0.01
+description = "Scene change sensitivity (higher = less sensitive)."
 
 [metadata]
 createdAt = "2025-12-15T18:25:21.039Z"

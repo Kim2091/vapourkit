@@ -1,5 +1,6 @@
 name = "AA SangNom"
 category = "Anti-Aliasing"
+description = "Single field anti-aliasing using SangNom edge-directed interpolation"
 code = """
 # Anti-aliasing using SangNom (via vs-jetpack)
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsaa/deinterlacers/#vsaa.deinterlacers.SangNom
@@ -7,11 +8,19 @@ code = """
 from vsaa import SangNom
 
 # Anti-aliasing strength (0-128 for 8-bit)
-aa_strength = 48
+aa_strength = {{aa_strength}}
 
 # Apply anti-aliasing in both directions using SangNom
 clip = SangNom(aa=aa_strength).antialias(clip)"""
-description = "Single field anti-aliasing using SangNom edge-directed interpolation"
+
+[variables.aa_strength]
+type = "number"
+default = 48
+label = "AA Strength"
+min = 0
+max = 128
+step = 1
+description = "Anti-aliasing strength (0-128 for 8-bit)."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

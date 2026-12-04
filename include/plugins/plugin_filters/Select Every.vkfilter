@@ -1,14 +1,32 @@
 name = "Select Every"
 category = "Frame Rate"
+description = "Selects every Nth frame from the clip to reduce frame rate"
 code = """
 # Select every Nth frame
 # Full Docs: https://www.vapoursynth.com/doc/functions/video/selectevery.html
 
-cycle = 5  # Take 1 frame every N frames
-offsets = 0  # Which frame in the cycle to take
+cycle = {{cycle}}  # Take 1 frame every N frames
+offsets = {{offsets}}  # Which frame in the cycle to take
 
 clip = core.std.SelectEvery(clip, cycle=cycle, offsets=[offsets])"""
-description = "Selects every Nth frame from the clip to reduce frame rate"
+
+[variables.cycle]
+type = "number"
+default = 5
+label = "Cycle"
+min = 1
+max = 100
+step = 1
+description = "Take 1 frame every N frames."
+
+[variables.offsets]
+type = "number"
+default = 0
+label = "Offset"
+min = 0
+max = 99
+step = 1
+description = "Which frame in the cycle to keep."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

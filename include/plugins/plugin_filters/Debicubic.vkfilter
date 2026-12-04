@@ -1,5 +1,6 @@
 name = "Debicubic"
-category = ["Hybrid", "Unresize"]
+category = [ "Hybrid", "Unresize" ]
+description = "Reverses bicubic upscaling to restore original resolution"
 code = """
 # Reverse bicubic upscaling
 # The bundled descale.py wrapper calls a dispatcher (core.descale.Descale)
@@ -10,9 +11,38 @@ from vskernels import Bicubic
 from vstools import depth
 
 src_depth = clip.format.bits_per_sample
-clip = Bicubic(b=0.0, c=0.5).descale(depth(clip, 32), width=1280, height=720)
+clip = Bicubic(b={{b}}, c={{c}}).descale(depth(clip, 32), width={{width}}, height={{height}})
 clip = depth(clip, src_depth)"""
-description = "Reverses bicubic upscaling to restore original resolution"
+
+[variables.width]
+type = "number"
+default = 1280
+label = "Width"
+description = "Original pre-upscale width."
+
+[variables.height]
+type = "number"
+default = 720
+label = "Height"
+description = "Original pre-upscale height."
+
+[variables.b]
+type = "number"
+default = 0
+label = "Param B"
+min = 0
+max = 1
+step = 0.05
+description = "Bicubic B parameter."
+
+[variables.c]
+type = "number"
+default = 0.5
+label = "Param C"
+min = 0
+max = 1
+step = 0.05
+description = "Bicubic C parameter."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

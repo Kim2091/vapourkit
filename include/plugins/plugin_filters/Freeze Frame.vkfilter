@@ -1,15 +1,33 @@
 name = "Freeze Frame"
 category = "Frame Manipulation"
+description = "Freezes frames in specified ranges using a replacement frame"
 code = """
 # Freeze on a specific frame
 # Full Docs: https://www.vapoursynth.com/doc/functions/video/freezeframes.html
 
-first = 0  # First frame to freeze
-last = 10  # Last frame to freeze
-replacement = 0  # Frame to use as replacement
+first = {{first}}  # First frame to freeze
+last = {{last}}  # Last frame to freeze
+replacement = {{replacement}}  # Frame to use as replacement
 
 clip = core.std.FreezeFrames(clip, first=[first], last=[last], replacement=[replacement])"""
-description = "Freezes frames in specified ranges using a replacement frame"
+
+[variables.first]
+type = "number"
+default = 0
+label = "First Frame"
+description = "First frame to freeze."
+
+[variables.last]
+type = "number"
+default = 10
+label = "Last Frame"
+description = "Last frame to freeze."
+
+[variables.replacement]
+type = "number"
+default = 0
+label = "Replacement Frame"
+description = "Frame index to repeat across the range."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

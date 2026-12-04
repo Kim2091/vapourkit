@@ -1,15 +1,24 @@
 name = "Average Color Fix"
+category = [ "Color Modification" ]
+description = "Correct for color shift by matching the average color of the clip to that of the original input clip."
 code = """
 # Full Docs: https://github.com/pifroggi/vs_colorfix?tab=readme-ov-file#average-color-fix
 
-radius = 10  # Higher is a more global color fix, lower is more local.
+radius = {{radius}}  # Higher is a more global color fix, lower is more local.
 
 
 import vs_colorfix
 orig_clip_converted = core.resize.Point(original_clip, format=clip.format.id)
 clip = vs_colorfix.average(clip, orig_clip_converted, radius=radius)"""
-category = [ "Color Modification" ]
-description = "Correct for color shift by matching the average color of the clip to that of the original input clip."
+
+[variables.radius]
+type = "number"
+default = 10
+label = "Radius"
+min = 1
+max = 100
+step = 1
+description = "Higher is a more global color fix, lower is more local."
 
 [metadata]
 createdAt = "2026-08-15T03:07:41.937Z"

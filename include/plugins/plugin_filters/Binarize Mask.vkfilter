@@ -1,5 +1,6 @@
 name = "Binarize Mask"
 category = "Masking"
+description = "Converts a mask to pure black and white based on threshold"
 code = """
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsmasktools/utils/
 
@@ -8,9 +9,17 @@ from vsmasktools import Morpho
 # Binarize a mask to pure black and white.
 # binarize() moved onto the Morpho class; binarize_mask() is the variant meant
 # for mask clips (every plane shares one value range).
-thr = 32768  # Threshold (middle value for 16-bit)
+thr = {{thr}}  # Threshold (middle value for 16-bit)
 clip = Morpho.binarize_mask(clip, midthr=thr)"""
-description = "Converts a mask to pure black and white based on threshold"
+
+[variables.thr]
+type = "number"
+default = 32768
+label = "Threshold"
+min = 0
+max = 65535
+step = 256
+description = "Binarization threshold (16-bit scale)."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

@@ -1,5 +1,6 @@
 name = "LSFmod Sharpen"
-category = ["Hybrid", "Sharpening"]
+category = [ "Hybrid", "Sharpening" ]
+description = "Limited sharpening with range and nonlinear modes to avoid oversharpening"
 code = """
 # Limited sharpening with multiple modes
 # From hybrid_filters/sharpen.py
@@ -7,8 +8,55 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from sharpen import LSFmod
 
-clip = LSFmod(clip, strength=100, Smode=2, Lmode=1, edgemode=1, overshoot=1, undershoot=1)"""
-description = "Limited sharpening with range and nonlinear modes to avoid oversharpening"
+clip = LSFmod(clip, strength={{strength}}, Smode={{smode}}, Lmode={{lmode}}, edgemode={{edgemode}}, overshoot={{overshoot}}, undershoot={{undershoot}})"""
+
+[variables.strength]
+type = "number"
+default = 100
+label = "Strength"
+min = 0
+max = 300
+step = 5
+description = "Sharpening strength."
+
+[variables.smode]
+type = "number"
+default = 2
+label = "Sharpen Mode"
+options = [ 1, 2, 3, 4, 5 ]
+description = "Sharpening kernel mode (1-5)."
+
+[variables.lmode]
+type = "number"
+default = 1
+label = "Limit Mode"
+options = [ 0, 1, 2, 3, 4 ]
+description = "Halo limiting mode (0-4)."
+
+[variables.edgemode]
+type = "number"
+default = 1
+label = "Edge Mode"
+options = [ { value = 0, label = "All Pixels (0)" }, { value = 1, label = "Edges Only (1)" }, { value = 2, label = "Non-Edges (2)" } ]
+description = "Which regions receive sharpening."
+
+[variables.overshoot]
+type = "number"
+default = 1
+label = "Overshoot"
+min = 0
+max = 50
+step = 1
+description = "Allowed bright overshoot."
+
+[variables.undershoot]
+type = "number"
+default = 1
+label = "Undershoot"
+min = 0
+max = 50
+step = 1
+description = "Allowed dark undershoot."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

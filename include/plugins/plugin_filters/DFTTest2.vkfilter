@@ -1,5 +1,6 @@
 name = "DFTTest2"
-category = ["Hybrid", "Denoising"]
+category = [ "Hybrid", "Denoising" ]
+description = "Frequency domain denoising using DFT (Discrete Fourier Transform)"
 code = """
 # Frequency domain denoising
 # From hybrid_filters/dfttest2.py
@@ -7,8 +8,16 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from dfttest2 import DFTTest
 
-clip = DFTTest(clip, sigma=8.0)"""
-description = "Frequency domain denoising using DFT (Discrete Fourier Transform)"
+clip = DFTTest(clip, sigma={{sigma}})"""
+
+[variables.sigma]
+type = "number"
+default = 8
+label = "Sigma"
+min = 0
+max = 50
+step = 0.5
+description = "Frequency-domain denoising strength."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

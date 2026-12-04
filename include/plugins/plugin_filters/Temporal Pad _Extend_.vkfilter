@@ -1,16 +1,41 @@
 name = "Temporal Pad (Extend)"
+category = [ "Frame Manipulation" ]
+description = "Extends a clip using various padding modes."
 code = """
 # Full Docs: https://github.com/pifroggi/vs_tiletools?tab=readme-ov-file#tpad
 
 # Set pad amounts here:
-start = 0
-end   = 0
-mode  = "mirror" # Mode can be mirror, loop, repeat, black, or a custom color in 8-bit scale [128, 128, 128].
+start = {{start}}
+end   = {{end}}
+mode  = {{mode}} # Mode can be mirror, loop, repeat, black, or a custom color in 8-bit scale [128, 128, 128].
 
 import vs_tiletools
 clip = vs_tiletools.extend(clip, start=start, end=end, mode=mode)"""
-category = [ "Frame Manipulation" ]
-description = "Extends a clip using various padding modes."
+
+[variables.start]
+type = "number"
+default = 0
+label = "Start Frames"
+min = 0
+max = 500
+step = 1
+description = "Number of frames to pad before the start."
+
+[variables.end]
+type = "number"
+default = 0
+label = "End Frames"
+min = 0
+max = 500
+step = 1
+description = "Number of frames to pad after the end."
+
+[variables.mode]
+type = "string"
+default = "mirror"
+label = "Mode"
+options = [ "mirror", "loop", "repeat", "black" ]
+description = "Temporal padding mode."
 
 [metadata]
 createdAt = "2026-08-15T01:49:52.324Z"

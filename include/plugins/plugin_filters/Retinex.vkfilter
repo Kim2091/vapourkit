@@ -1,11 +1,38 @@
 name = "Retinex"
 category = "Color Modification"
+description = "Powerful filter in dynamic range compression, local contrast enhancement, color constancy, or defogging. Similar to CLAHE."
 code = """
 # Full Docs: https://github.com/HomeOfVapourSynthEvolution/VapourSynth-Retinex
 
 gray = core.std.ShufflePlanes(clip, planes=0, colorfamily=vs.GRAY)
-clip = core.retinex.MSRCP(gray, sigma=[25,80,250])"""
-description = "Powerful filter in dynamic range compression, local contrast enhancement, color constancy, or defogging. Similar to CLAHE."
+clip = core.retinex.MSRCP(gray, sigma=[{{sigma_low}}, {{sigma_mid}}, {{sigma_high}}])"""
+
+[variables.sigma_low]
+type = "number"
+default = 25
+label = "Low Sigma"
+min = 1
+max = 100
+step = 1
+description = "Fine-scale Retinex sigma."
+
+[variables.sigma_mid]
+type = "number"
+default = 80
+label = "Mid Sigma"
+min = 10
+max = 250
+step = 5
+description = "Medium-scale Retinex sigma."
+
+[variables.sigma_high]
+type = "number"
+default = 250
+label = "High Sigma"
+min = 50
+max = 500
+step = 10
+description = "Coarse-scale Retinex sigma."
 
 [metadata]
 createdAt = "2025-11-03T20:15:26.627Z"

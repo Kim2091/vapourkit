@@ -1,5 +1,6 @@
 name = "Change FPS"
-category = ["Hybrid", "Frame Rate"]
+category = [ "Hybrid", "Frame Rate" ]
+description = "Convert framerate efficiently using precomputed lookup table for long clips"
 code = """
 # Efficient framerate conversion for very long clips
 # From hybrid_filters/ChangeFPS.py
@@ -7,8 +8,19 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from ChangeFPS import ChangeFPS
 
-clip = ChangeFPS(clip, target_fps_num=60, target_fps_den=1)"""
-description = "Convert framerate efficiently using precomputed lookup table for long clips"
+clip = ChangeFPS(clip, target_fps_num={{target_fps_num}}, target_fps_den={{target_fps_den}})"""
+
+[variables.target_fps_num]
+type = "number"
+default = 60
+label = "Target FPS Num"
+description = "Target framerate numerator."
+
+[variables.target_fps_den]
+type = "number"
+default = 1
+label = "Target FPS Den"
+description = "Target framerate denominator."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

@@ -1,5 +1,6 @@
 name = "Guided Filter"
 category = "Blurring"
+description = "Edge-preserving guided filter for smoothing while maintaining edges"
 code = """
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsrgtools/blur/#vsrgtools.blur.guided_filter
 
@@ -7,8 +8,8 @@ from vsrgtools import guided_filter
 from vstools import depth
 
 # Apply edge-preserving guided filter
-radius = 4
-thr = 0.01  # Threshold (epsilon)
+radius = {{radius}}
+thr = {{thr}}  # Threshold (epsilon)
 
 # guided_filter refuses an integer clip outright, and every source the app
 # hands a filter is integer, so convert around it and hand back the depth
@@ -16,7 +17,24 @@ thr = 0.01  # Threshold (epsilon)
 src_depth = clip.format.bits_per_sample
 clip = guided_filter(depth(clip, 32), radius=radius, thr=thr)
 clip = depth(clip, src_depth)"""
-description = "Edge-preserving guided filter for smoothing while maintaining edges"
+
+[variables.radius]
+type = "number"
+default = 4
+label = "Radius"
+min = 1
+max = 32
+step = 1
+description = "Filter window radius."
+
+[variables.thr]
+type = "number"
+default = 0.01
+label = "Threshold"
+min = 0.001
+max = 0.5
+step = 0.005
+description = "Edge-preservation threshold (epsilon)."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

@@ -1,5 +1,6 @@
 name = "Fix Chroma Bleeding"
-category = ["Hybrid", "Chroma"]
+category = [ "Hybrid", "Chroma" ]
+description = "Fixes chroma bleeding artifacts with adjustable strength and blur options"
 code = """
 # Fix chroma bleeding artifacts
 # From hybrid_filters/chromaBleeding.py
@@ -7,8 +8,49 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from chromaBleeding import FixChromaBleedingMod
 
-clip = FixChromaBleedingMod(clip, cx=4, cy=4, thr=4.0, strength=0.8, blur=False)"""
-description = "Fixes chroma bleeding artifacts with adjustable strength and blur options"
+clip = FixChromaBleedingMod(clip, cx={{cx}}, cy={{cy}}, thr={{thr}}, strength={{strength}}, blur={{blur}})"""
+
+[variables.cx]
+type = "number"
+default = 4
+label = "Shift X"
+min = 0
+max = 20
+step = 1
+description = "Horizontal chroma correction offset."
+
+[variables.cy]
+type = "number"
+default = 4
+label = "Shift Y"
+min = 0
+max = 20
+step = 1
+description = "Vertical chroma correction offset."
+
+[variables.thr]
+type = "number"
+default = 4
+label = "Threshold"
+min = 0
+max = 20
+step = 0.5
+description = "Chroma bleeding threshold."
+
+[variables.strength]
+type = "number"
+default = 0.8
+label = "Strength"
+min = 0
+max = 1
+step = 0.05
+description = "Correction blend strength."
+
+[variables.blur]
+type = "boolean"
+default = false
+label = "Blur Chroma"
+description = "Apply slight chroma blur before shifting."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

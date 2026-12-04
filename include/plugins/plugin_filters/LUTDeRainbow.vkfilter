@@ -1,5 +1,6 @@
 name = "LUTDeRainbow"
-category = ["Hybrid", "Cleaning"]
+category = [ "Hybrid", "Cleaning" ]
+description = "Removes rainbow artifacts from video"
 code = """
 # Remove rainbow artifacts
 # From hybrid_filters/derainbow.py
@@ -7,8 +8,37 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from derainbow import LUTDeRainbow
 
-clip = LUTDeRainbow(clip, cthresh=10, ythresh=10, y=True, linkUV=True)"""
-description = "Removes rainbow artifacts from video"
+clip = LUTDeRainbow(clip, cthresh={{cthresh}}, ythresh={{ythresh}}, y={{y}}, linkUV={{link_uv}})"""
+
+[variables.cthresh]
+type = "number"
+default = 10
+label = "Chroma Threshold"
+min = 0
+max = 50
+step = 1
+description = "Temporal chroma difference threshold."
+
+[variables.ythresh]
+type = "number"
+default = 10
+label = "Luma Threshold"
+min = 0
+max = 50
+step = 1
+description = "Temporal luma difference threshold."
+
+[variables.y]
+type = "boolean"
+default = true
+label = "Check Luma"
+description = "Include luma in rainbow detection."
+
+[variables.link_uv]
+type = "boolean"
+default = true
+label = "Link U/V"
+description = "Link U and V rainbow detection."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

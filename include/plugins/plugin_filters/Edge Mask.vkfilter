@@ -1,11 +1,43 @@
 name = "Edge Mask"
 category = "Masking"
+description = "Masks edges in white with various edge detection algorithms."
 code = """
 # Full Docs: https://github.com/HomeOfVapourSynthEvolution/VapourSynth-TCanny
 
 gray = core.std.ShufflePlanes(clip, planes=0, colorfamily=vs.GRAY)
-clip = core.tcanny.TCanny(gray, sigma=0.5, mode=1, op=1, scale=1.0)"""
-description = "Masks edges in white with various edge detection algorithms."
+clip = core.tcanny.TCanny(gray, sigma={{sigma}}, mode={{mode}}, op={{op}}, scale={{scale}})"""
+
+[variables.sigma]
+type = "number"
+default = 0.5
+label = "Sigma"
+min = 0
+max = 5
+step = 0.1
+description = "Gaussian pre-blur standard deviation."
+
+[variables.mode]
+type = "number"
+default = 1
+label = "Mode"
+options = [ { value = 0, label = "Magnitude (0)" }, { value = 1, label = "Binary (1)" }, { value = -1, label = "NMS (-1)" } ]
+description = "Output mask mode."
+
+[variables.op]
+type = "number"
+default = 1
+label = "Operator"
+options = [ { value = 0, label = "Sobel (0)" }, { value = 1, label = "Scharr (1)" }, { value = 2, label = "Kroon (2)" }, { value = 3, label = "Prewitt (3)" } ]
+description = "Gradient operator."
+
+[variables.scale]
+type = "number"
+default = 1
+label = "Scale"
+min = 0.1
+max = 10
+step = 0.1
+description = "Gradient multiplier."
 
 [metadata]
 createdAt = "2025-11-03T19:03:04.787Z"

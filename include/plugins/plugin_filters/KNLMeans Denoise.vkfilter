@@ -1,5 +1,6 @@
 name = "KNLMeans Denoise"
-category = ["Hybrid", "Denoising"]
+category = [ "Hybrid", "Denoising" ]
+description = "Non-local means denoising with GPU acceleration support"
 code = """
 # Non-local means denoising
 # From hybrid_filters/denoise.py
@@ -27,8 +28,43 @@ if 'vsutil' not in sys.modules:
 
 from denoise import KNLMeansCL
 
-clip = KNLMeansCL(clip, d=None, a=None, s=None, h=None)"""
-description = "Non-local means denoising with GPU acceleration support"
+clip = KNLMeansCL(clip, d=(None if {{d}} < 0 else {{d}}), a=(None if {{a}} < 0 else {{a}}), s=(None if {{s}} < 0 else {{s}}), h=(None if {{h}} < 0 else {{h}}))"""
+
+[variables.d]
+type = "number"
+default = -1
+label = "Temporal Radius (-1=Auto)"
+min = -1
+max = 6
+step = 1
+description = "Temporal search radius (-1 uses KNLMeansCL default)."
+
+[variables.a]
+type = "number"
+default = -1
+label = "Spatial Radius (-1=Auto)"
+min = -1
+max = 8
+step = 1
+description = "Spatial search radius (-1 uses KNLMeansCL default)."
+
+[variables.s]
+type = "number"
+default = -1
+label = "Patch Radius (-1=Auto)"
+min = -1
+max = 8
+step = 1
+description = "Similarity neighborhood radius (-1 uses KNLMeansCL default)."
+
+[variables.h]
+type = "number"
+default = -1
+label = "Strength h (-1=Auto)"
+min = -1
+max = 10
+step = 0.1
+description = "Filtering strength (-1 uses KNLMeansCL default)."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

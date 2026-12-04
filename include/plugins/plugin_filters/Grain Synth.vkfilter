@@ -1,9 +1,10 @@
 name = "Grain Synth"
 category = "Grain"
+description = "Adds film grain fitted to real sources. Apply after upscaling, at the final resolution. Outputs 4:4:4 to keep the chroma grain. Uses CUDA with TensorRT or CPU with NCNN/DirectML."
 code = """
-model    = "mega_v1"  # "mega_v1" is stronger, harsher grain. "real_v5" is softer.
-strength = 1.0        # Scales the grain. 1.0 is as fitted.
-seed     = 0          # Same seed gives the same grain on every render.
+model    = {{model}}  # "mega_v1" is stronger, harsher grain. "real_v5" is softer.
+strength = {{strength}}        # Scales the grain. 1.0 is as fitted.
+seed     = {{seed}}          # Same seed gives the same grain on every render.
 backend  = "auto"     # "cpu", "cuda", or "auto" to use Vapourkit's global setting.
 
 
@@ -13,7 +14,28 @@ device = ("cuda" if VK_BACKEND == "tensorrt" else "cpu") if backend == "auto" el
 clip = vs_grainsynth.grain(clip, model=model, strength=strength, seed=seed,
                            device=device, matrix_s="709",
                            output_format=vs.YUV444P16)"""
-description = "Adds film grain fitted to real sources. Apply after upscaling, at the final resolution. Outputs 4:4:4 to keep the chroma grain. Uses CUDA with TensorRT or CPU with NCNN/DirectML."
+
+[variables.model]
+type = "string"
+default = "mega_v1"
+label = "Model"
+options = [ { value = "mega_v1", label = "mega_v1 (Stronger)" }, { value = "real_v5", label = "real_v5 (Softer)" } ]
+description = "Grain synthesis model."
+
+[variables.strength]
+type = "number"
+default = 1
+label = "Strength"
+min = 0
+max = 3
+step = 0.05
+description = "Grain intensity multiplier."
+
+[variables.seed]
+type = "number"
+default = 0
+label = "Seed"
+description = "Random seed (same seed produces identical grain)."
 
 [metadata]
 createdAt = "2026-07-26T00:00:00.000Z"

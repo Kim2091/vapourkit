@@ -1,11 +1,12 @@
 name = "IVTC (AI Fallback)"
 category = [ "Deinterlacing", "Telecine" ]
+description = "Inverse telecine for film on DVD: rebuilds the original 23.976 frames losslessly, and uses Deep Deinterlace only on frames the field matching cannot fix. Better than deinterlacing a telecined source and dropping frames. Uses CUDA with TensorRT, CPU otherwise."
 code = """
 # Inverse telecine back to film, with Deep Deinterlace only where it fails.
 # Full Docs: https://github.com/vapoursynth/vivtc
 
-tff          = True    # Field order: True is top field first.
-deinterlacer = [1, 1]  # Deep Deinterlace for frames IVTC cannot rebuild: 1 (DDD) or 2 (DeF), luma and chroma.
+tff          = {{tff}}    # Field order: True is top field first.
+deinterlacer = [{{luma_deinterlacer}}, {{chroma_deinterlacer}}]  # Deep Deinterlace for frames IVTC cannot rebuild: 1 (DDD) or 2 (DeF), luma and chroma.
 
 
 import vs_deepdeinterlace
@@ -27,7 +28,26 @@ _fixed = core.std.FrameEval(_matched, lambda n, f: _deint if f.props.get("_Combe
 
 # Drop the pulldown's repeated frame in each group of five: 29.97 to 23.976.
 clip = core.vivtc.VDecimate(_flags, clip2=_fixed)"""
-description = "Inverse telecine for film on DVD: rebuilds the original 23.976 frames losslessly, and uses Deep Deinterlace only on frames the field matching cannot fix. Better than deinterlacing a telecined source and dropping frames. Uses CUDA with TensorRT, CPU otherwise."
+
+[variables.tff]
+type = "boolean"
+default = true
+label = "Top Field First"
+description = "True is top field first, False is bottom field first."
+
+[variables.luma_deinterlacer]
+type = "number"
+default = 1
+label = "Luma Fallback"
+options = [ { value = 1, label = "DDD (1)" }, { value = 2, label = "DeF (2)" } ]
+description = "Deep Deinterlace model for combed luma fallback."
+
+[variables.chroma_deinterlacer]
+type = "number"
+default = 1
+label = "Chroma Fallback"
+options = [ { value = 1, label = "DDD (1)" }, { value = 2, label = "DeF (2)" } ]
+description = "Deep Deinterlace model for combed chroma fallback."
 
 [metadata]
 createdAt = "2026-10-02T00:00:00.000Z"

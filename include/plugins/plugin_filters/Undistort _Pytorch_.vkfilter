@@ -1,12 +1,13 @@
 name = "Undistort (PyTorch)"
 category = [ "Restoration", "Stabilization" ]
+description = "Removes distortions, turbulence, heat haze, or similar. Uses CUDA with TensorRT or CPU with NCNN/DirectML."
 code = """
 # Full Docs: https://github.com/pifroggi/vs_undistort?tab=readme-ov-file#pytorch-backend
 
-temp_window   = 10
-tiles         = 1
-overlap       = 8
-interpolation = "bilinear"
+temp_window   = {{temp_window}}
+tiles         = {{tiles}}
+overlap       = {{overlap}}
+interpolation = {{interpolation}}
 backend       = "auto"  # "cpu", "cuda", or "auto" to use Vapourkit's global setting.
 
 
@@ -16,7 +17,40 @@ backend = ("cuda" if VK_BACKEND == "tensorrt" else "cpu") if backend == "auto" e
 clip = core.resize.Bilinear(clip, format=vs.RGBH, matrix_in_s=709)
 clip = vs_undistort(clip, temp_window=temp_window, tiles=tiles, overlap=overlap, interpolation=interpolation, backend=backend)
 clip = core.resize.Point(clip, format=vs.YUV444P16, matrix_s=709)"""
-description = "Removes distortions, turbulence, heat haze, or similar. Uses CUDA with TensorRT or CPU with NCNN/DirectML."
+
+[variables.temp_window]
+type = "number"
+default = 10
+label = "Temp Window"
+min = 1
+max = 30
+step = 1
+description = "Temporal window size."
+
+[variables.tiles]
+type = "number"
+default = 1
+label = "Tiles"
+min = 1
+max = 16
+step = 1
+description = "Number of spatial tiles."
+
+[variables.overlap]
+type = "number"
+default = 8
+label = "Tile Overlap"
+min = 0
+max = 64
+step = 2
+description = "Overlap between tiles in pixels."
+
+[variables.interpolation]
+type = "string"
+default = "bilinear"
+label = "Interpolation"
+options = [ "bilinear", "bicubic" ]
+description = "Flow warping interpolation mode."
 
 [metadata]
 createdAt = "2025-12-09T17:51:56.208Z"

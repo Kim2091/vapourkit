@@ -1,5 +1,6 @@
 name = "Difference Mask"
 category = "Masking"
+description = "Creates a mask showing the difference between two clips"
 code = """
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsmasktools/diff/
 
@@ -11,11 +12,19 @@ from vsexprtools import norm_expr
 # optionally binarized" mask by hand.
 clip_a = clip
 clip_b = clip  # Replace with your second clip
-thr = 0  # Threshold for differences; 0 leaves the raw abs-diff unbinarized
+thr = {{thr}}  # Threshold for differences; 0 leaves the raw abs-diff unbinarized
 clip = norm_expr([clip_a, clip_b], "x y - abs")
 if thr > 0:
     clip = Morpho.binarize_mask(clip, midthr=thr)"""
-description = "Creates a mask showing the difference between two clips"
+
+[variables.thr]
+type = "number"
+default = 0
+label = "Threshold"
+min = 0
+max = 65535
+step = 256
+description = "Threshold for binarizing difference; 0 leaves raw abs-diff unbinarized."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

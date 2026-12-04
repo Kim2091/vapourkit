@@ -1,5 +1,6 @@
 name = "Maximum then Minimum"
 category = "Masking"
+description = "Inflates a mask by expanding then inpanding to smooth edges"
 code = """
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsmasktools/morpho/
 
@@ -9,9 +10,17 @@ from vsmasktools import Morpho
 # not the Morpho.inflate() averaging filter of the same name (that's a
 # different, unrelated operation std.Inflate always was). Morpho.closing is
 # the direct replacement: dilation followed by erosion.
-iterations = 2
+iterations = {{iterations}}
 clip = Morpho.closing(clip, iterations=iterations)"""
-description = "Inflates a mask by expanding then inpanding to smooth edges"
+
+[variables.iterations]
+type = "number"
+default = 2
+label = "Iterations"
+min = 1
+max = 20
+step = 1
+description = "Number of morphological closing iterations."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

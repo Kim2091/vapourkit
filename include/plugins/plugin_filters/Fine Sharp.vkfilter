@@ -1,15 +1,31 @@
 name = "Fine Sharp"
 category = "Sharpening"
+description = "Applies FineSharp - fast realtime sharpening optimized for 1080p"
 code = """
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsrgtools/sharp/
 
 from vsrgtools import fine_sharp
 
 # Apply FineSharp - realtime sharpening for high quality sources
-mode = 0  # 0 or 1, weakest to strongest
-sstr = 2.0  # Sharpening strength
+mode = {{mode}}  # 0 or 1, weakest to strongest
+sstr = {{sstr}}  # Sharpening strength
 clip = fine_sharp(clip, mode=mode, sstr=sstr)"""
-description = "Applies FineSharp - fast realtime sharpening optimized for 1080p"
+
+[variables.mode]
+type = "number"
+default = 0
+label = "Mode"
+options = [ { value = 0, label = "Mode 0 (Standard)" }, { value = 1, label = "Mode 1 (Stronger)" } ]
+description = "Sharpening mode (0 or 1, weakest to strongest)."
+
+[variables.sstr]
+type = "number"
+default = 2
+label = "Strength"
+min = 0
+max = 10
+step = 0.1
+description = "Sharpening strength."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

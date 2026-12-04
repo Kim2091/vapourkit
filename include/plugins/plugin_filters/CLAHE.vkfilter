@@ -1,11 +1,29 @@
 name = "CLAHE"
 category = "Color Modification"
+description = "Contrast Limited Adaptive Histogram Equalization. Similar to Retinex"
 code = """
 # Full Docs: https://github.com/dnjulek/vapoursynth-zip/wiki/CLAHE
 
 gray = core.std.ShufflePlanes(clip, planes=0, colorfamily=vs.GRAY)
-clip = core.vszip.CLAHE(gray, limit=3000, tiles=10)"""
-description = "Contrast Limited Adaptive Histogram Equalization. Similar to Retinex"
+clip = core.vszip.CLAHE(gray, limit={{limit}}, tiles={{tiles}})"""
+
+[variables.limit]
+type = "number"
+default = 3000
+label = "Contrast Limit"
+min = 0
+max = 10000
+step = 100
+description = "Threshold for contrast limiting."
+
+[variables.tiles]
+type = "number"
+default = 10
+label = "Tiles"
+min = 1
+max = 32
+step = 1
+description = "Number of histogram grid tiles per axis."
 
 [metadata]
 createdAt = "2025-11-03T16:54:24.466Z"

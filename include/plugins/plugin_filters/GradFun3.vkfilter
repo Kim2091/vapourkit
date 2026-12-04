@@ -1,5 +1,6 @@
 name = "GradFun3"
-category = ["Hybrid", "Debanding"]
+category = [ "Hybrid", "Debanding" ]
+description = "Advanced debanding combined with resizers for better detail preservation"
 code = """
 # Advanced debanding with resizing support (GradFun3mod)
 # From hybrid_filters/deband.py
@@ -10,10 +11,71 @@ from deband import GradFun3
 # thr_det is derived from thr, so thr has to be a name before the call rather
 # than only a keyword inside it — as a bare name in the argument list it was a
 # NameError every time, whatever the source.
-thr = 0.35
+thr = {{thr}}
 
-clip = GradFun3(clip, thr=thr, radius=16, elast=3.0, mask=2, mode=2, ampo=1, ampn=0, pat=32, dyn=False, staticnoise=False, smode=2, thr_det=2 + round(max(thr - 0.35, 0) / 0.3), debug=False, planes=[0], bits=None)"""
-description = "Advanced debanding combined with resizers for better detail preservation"
+clip = GradFun3(clip, thr=thr, radius={{radius}}, elast={{elast}}, mask={{mask}}, mode={{mode}}, ampo=1, ampn=0, pat=32, dyn={{dyn}}, staticnoise={{staticnoise}}, smode={{smode}}, thr_det=2 + round(max(thr - 0.35, 0) / 0.3), debug=False, planes=[0], bits=None)"""
+
+[variables.thr]
+type = "number"
+default = 0.35
+label = "Threshold"
+min = 0.1
+max = 2
+step = 0.05
+description = "Debanding threshold."
+
+[variables.radius]
+type = "number"
+default = 16
+label = "Radius"
+min = 4
+max = 32
+step = 1
+description = "Smoothing radius."
+
+[variables.elast]
+type = "number"
+default = 3
+label = "Elasticity"
+min = 1
+max = 10
+step = 0.5
+description = "Elasticity around the threshold."
+
+[variables.mask]
+type = "number"
+default = 2
+label = "Mask Radius"
+min = 0
+max = 3
+step = 1
+description = "Detail mask radius (0 disables)."
+
+[variables.mode]
+type = "number"
+default = 2
+label = "Mode"
+options = [ 0, 1, 2, 3 ]
+description = "GradFun3 deband mode."
+
+[variables.smode]
+type = "number"
+default = 2
+label = "Smooth Mode"
+options = [ 0, 1, 2 ]
+description = "Spatial smoothing mode."
+
+[variables.dyn]
+type = "boolean"
+default = false
+label = "Dynamic Grain"
+description = "Use dynamic dither noise."
+
+[variables.staticnoise]
+type = "boolean"
+default = false
+label = "Static Noise"
+description = "Keep dither pattern static across frames."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

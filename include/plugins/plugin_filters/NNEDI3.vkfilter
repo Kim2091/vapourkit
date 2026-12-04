@@ -1,5 +1,6 @@
 name = "NNEDI3"
 category = "Deinterlacing"
+description = "Neural network-based deinterlacing/upscaling using NNEDI3"
 code = """
 # Neural network deinterlacer
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsaa/deinterlacers/#vsaa.deinterlacers.NNEDI3
@@ -7,15 +8,51 @@ code = """
 from vstools import vs, core
 from vsaa import NNEDI3
 
-tff = True  # Field order (True=top field first, False=bottom field first)
-double_rate = True  # Double frame rate output
-nsize = 4  # Network size (0-6, larger=slower but better quality)
-nns = 4  # Number of neurons (1-4, more neurons=better quality but slower)
-qual = 2  # Quality (1=fast, 2=slow)
+tff = {{tff}}  # Field order (True=top field first, False=bottom field first)
+double_rate = {{double_rate}}  # Double frame rate output
+nsize = {{nsize}}  # Network size (0-6, larger=slower but better quality)
+nns = {{nns}}  # Number of neurons (1-4, more neurons=better quality but slower)
+qual = {{qual}}  # Quality (1=fast, 2=slow)
 
 deinterlacer = NNEDI3(nsize=nsize, nns=nns, qual=qual, tff=tff, double_rate=double_rate)
 clip = deinterlacer.deinterlace(clip)"""
-description = "Neural network-based deinterlacing/upscaling using NNEDI3"
+
+[variables.tff]
+type = "boolean"
+default = true
+label = "Top Field First"
+description = "Field order: True for top field first, False for bottom field first."
+
+[variables.double_rate]
+type = "boolean"
+default = true
+label = "Double Rate"
+description = "Output double frame rate."
+
+[variables.nsize]
+type = "number"
+default = 4
+label = "Network Size"
+min = 0
+max = 6
+step = 1
+description = "Network window size (0-6)."
+
+[variables.nns]
+type = "number"
+default = 4
+label = "Neurons"
+min = 1
+max = 4
+step = 1
+description = "Number of neurons (1-4)."
+
+[variables.qual]
+type = "number"
+default = 2
+label = "Quality"
+options = [ { value = 1, label = "Fast (1)" }, { value = 2, label = "Slow / Better (2)" } ]
+description = "Quality preset."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

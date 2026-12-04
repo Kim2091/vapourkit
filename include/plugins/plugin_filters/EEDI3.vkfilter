@@ -1,5 +1,6 @@
 name = "EEDI3"
 category = "Deinterlacing"
+description = "High-quality edge-directed deinterlacing using EEDI3 algorithm"
 code = """
 # High-quality deinterlacing with EEDI3
 # Full Docs: https://github.com/HomeOfVapourSynthEvolution/VapourSynth-EEDI3
@@ -8,11 +9,23 @@ code = """
 
 from vstools import vs, core
 
-field = 1  # Field to keep (0=bottom, 1=top)
-dh = True  # Double height
+field = {{field}}  # Field to keep (0=bottom, 1=top)
+dh = {{dh}}  # Double height
 
 clip = core.eedi3vk2.EEDI3(clip, field=field, dh=dh)"""
-description = "High-quality edge-directed deinterlacing using EEDI3 algorithm"
+
+[variables.field]
+type = "number"
+default = 1
+label = "Field"
+options = [ { value = 0, label = "Bottom Field (0)" }, { value = 1, label = "Top Field (1)" } ]
+description = "Field to keep (0=bottom, 1=top)."
+
+[variables.dh]
+type = "boolean"
+default = true
+label = "Double Height"
+description = "Double vertical resolution during interpolation."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

@@ -1,5 +1,6 @@
 name = "Fine Dehalo"
 category = "Restoration"
+description = "Advanced halo removal with masking and optional contra-sharpening to preserve line detail."
 code = """
 import vsdehalo
 
@@ -27,14 +28,109 @@ import vsdehalo
 
 clip = vsdehalo.fine_dehalo(
     clip,
-    blur=1.4,       lowsens=50.0,     highsens=50.0,
-    ss=1.5,         darkstr=0.0,      brightstr=1.0,
-    rx=2,           ry=None,
+    blur={{blur}},       lowsens={{lowsens}},     highsens={{highsens}},
+    ss={{ss}},         darkstr={{darkstr}},      brightstr={{brightstr}},
+    rx={{rx}},           ry=(None if {{ry}} <= 0 else {{ry}}),
     thmi=80,        thma=128,         thlimi=50,        thlima=100,
-    exclude=True,   edgeproc=0.0,     contra=0.0,
+    exclude={{exclude}},   edgeproc={{edgeproc}},     contra={{contra}},
     pre_ss=1,       planes=0,         attach_masks=False,
 )"""
-description = "Advanced halo removal with masking and optional contra-sharpening to preserve line detail."
+
+[variables.blur]
+type = "number"
+default = 1.4
+label = "Blur Sigma"
+min = 0.1
+max = 5
+step = 0.1
+description = "Gaussian blur sigma."
+
+[variables.lowsens]
+type = "number"
+default = 50
+label = "Low Sensitivity"
+min = 0
+max = 100
+step = 1
+description = "Dehalo fully applied below this."
+
+[variables.highsens]
+type = "number"
+default = 50
+label = "High Sensitivity"
+min = 0
+max = 100
+step = 1
+description = "Dehalo fully skipped above this."
+
+[variables.ss]
+type = "number"
+default = 1.5
+label = "Supersampling"
+min = 1
+max = 3
+step = 0.1
+description = "Supersampling factor (1.0 = off)."
+
+[variables.darkstr]
+type = "number"
+default = 0
+label = "Dark Strength"
+min = 0
+max = 2
+step = 0.05
+description = "Dark halo suppression strength."
+
+[variables.brightstr]
+type = "number"
+default = 1
+label = "Bright Strength"
+min = 0
+max = 2
+step = 0.05
+description = "Bright halo suppression strength."
+
+[variables.rx]
+type = "number"
+default = 2
+label = "Radius X"
+min = 1
+max = 6
+step = 1
+description = "Horizontal halo removal radius."
+
+[variables.ry]
+type = "number"
+default = 0
+label = "Radius Y (0=Auto)"
+min = 0
+max = 6
+step = 1
+description = "Vertical halo removal radius (0 matches Radius X)."
+
+[variables.exclude]
+type = "boolean"
+default = true
+label = "Exclude Close Edges"
+description = "Exclude close-together edges to avoid oversmoothing."
+
+[variables.edgeproc]
+type = "number"
+default = 0
+label = "Edge Blend"
+min = 0
+max = 1
+step = 0.05
+description = "Blend raw edges back into mask (0 = off)."
+
+[variables.contra]
+type = "number"
+default = 0
+label = "Contra-Sharpen"
+min = 0
+max = 1
+step = 0.05
+description = "Contra-sharpening after dehalo (0 = off)."
 
 [metadata]
 createdAt = "2025-01-11T00:00:00.000Z"

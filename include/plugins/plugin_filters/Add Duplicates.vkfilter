@@ -1,5 +1,6 @@
 name = "Add Duplicates"
-category = ["Hybrid", "Frame Manipulation"]
+category = [ "Hybrid", "Frame Manipulation" ]
+description = "Detects frames with low temporal difference and duplicates the previous frame if below threshold"
 code = """
 # Detects a frame that barely differs from the one before it and shows that
 # previous frame in its place.
@@ -15,7 +16,7 @@ code = """
 # a choice between two clips of the same length, with no arithmetic on frame
 # indices and nothing to get wrong at the ends.
 
-thresh = 0.3   # PlaneStatsDiff below which a frame counts as a duplicate.
+thresh = {{thresh}}   # PlaneStatsDiff below which a frame counts as a duplicate.
 
 if clip.format.color_family not in (vs.YUV, vs.GRAY):
     raise ValueError("Add Duplicates only reads luma, so it needs a YUV or GRAY clip.")
@@ -37,7 +38,15 @@ def _pick(n, f):
 
 
 clip = core.std.FrameEval(_source, _pick, prop_src=_diff)"""
-description = "Detects frames with low temporal difference and duplicates the previous frame if below threshold"
+
+[variables.thresh]
+type = "number"
+default = 0.3
+label = "Threshold"
+min = 0
+max = 1
+step = 0.01
+description = "PlaneStatsDiff threshold below which a frame counts as a duplicate."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

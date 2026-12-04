@@ -1,14 +1,23 @@
 name = "SBR Sharpening"
 category = "Sharpening"
+description = "Applies SBR sharpening - high-pass filter with re-blurred difference subtraction"
 code = """
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsrgtools/blur/
 
 from vsrgtools import sbr
 
 # Apply SBR (Subtract Blurred, then Re-blur) sharpening
-radius = 1
+radius = {{radius}}
 clip = sbr(clip, radius=radius)"""
-description = "Applies SBR sharpening - high-pass filter with re-blurred difference subtraction"
+
+[variables.radius]
+type = "number"
+default = 1
+label = "Radius"
+min = 1
+max = 10
+step = 1
+description = "Blur subtraction radius."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

@@ -1,10 +1,16 @@
 name = "Replace Frames"
 category = "Frame Manipulation"
+description = "Replace specified frames with the same frames from another clip."
 code = """
 # Full Docs: https://github.com/dnjulek/vapoursynth-zip/wiki/RFS
 
-clip = core.vszip.RFS(clip, original_clip, frames=[10, 20, 30])"""
-description = "Replace specified frames with the same frames from another clip."
+clip = core.vszip.RFS(clip, original_clip, frames=[int(x.strip()) for x in {{frames}}.split(",") if x.strip()])"""
+
+[variables.frames]
+type = "string"
+default = "10, 20, 30"
+label = "Frames"
+description = "Comma-separated 0-based frame indices to replace from original_clip."
 
 [metadata]
 createdAt = "2025-11-03T21:41:27.323Z"

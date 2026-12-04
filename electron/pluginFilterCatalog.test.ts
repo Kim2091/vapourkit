@@ -1,5 +1,6 @@
 import * as fs from 'fs';
 import * as path from 'path';
+import TOML from '@iarna/toml';
 import { describe, expect, it } from 'vitest';
 import {
   LINUX_PLUGIN_FILTERS,
@@ -102,12 +103,23 @@ describe('plugin filter catalog policy', () => {
 
   it('passes each Pad edge amount directly to TileTools before later filter stages', () => {
     const filtersDir = path.join(process.cwd(), 'include', 'plugins', 'plugin_filters');
-    const pad = fs.readFileSync(path.join(filtersDir, 'Pad.vkfilter'), 'utf8');
+    const padRaw = fs.readFileSync(path.join(filtersDir, 'Pad.vkfilter'), 'utf8');
+    const padTemplate = TOML.parse(padRaw) as {
+      code: string;
+      variables?: Record<string, { default?: unknown }>;
+    };
+    const rendered = padTemplate.code.replace(/\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g, (match, key: string) => {
+      const value = padTemplate.variables?.[key]?.default;
+      if (typeof value === 'string') return JSON.stringify(value);
+      if (typeof value === 'number') return String(value);
+      if (typeof value === 'boolean') return value ? 'True' : 'False';
+      return match;
+    });
 
-    expect(pad).toContain('left   = 0');
-    expect(pad).toContain('right  = 0');
-    expect(pad).toContain('top    = 0');
-    expect(pad).toContain('bottom = 0');
-    expect(pad).toContain('vs_tiletools.pad(clip, left=left, right=right, top=top, bottom=bottom, mode=mode)');
+    expect(rendered).toContain('left   = 0');
+    expect(rendered).toContain('right  = 0');
+    expect(rendered).toContain('top    = 0');
+    expect(rendered).toContain('bottom = 0');
+    expect(rendered).toContain('vs_tiletools.pad(clip, left=left, right=right, top=top, bottom=bottom, mode=mode)');
   });
 });

@@ -1,5 +1,6 @@
 name = "Ridge Mask"
 category = "Masking"
+description = "Creates a ridge mask for detecting lines and edges from vsmasktools"
 code = """
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsmasktools/edge/
 
@@ -7,9 +8,35 @@ from vsmasktools import Sobel
 
 # RidgeDetect is now an abstract base class; Sobel is a concrete ridge-capable
 # detector (same choice as the "Sobel Edge Mask" template).
-mask = Sobel().ridgemask(clip, lthr=0.0, hthr=65535, multi=1.0)
+mask = Sobel().ridgemask(clip, lthr={{lthr}}, hthr={{hthr}}, multi={{multi}})
 clip = mask"""
-description = "Creates a ridge mask for detecting lines and edges from vsmasktools"
+
+[variables.lthr]
+type = "number"
+default = 0
+label = "Low Threshold"
+min = 0
+max = 65535
+step = 256
+description = "Lower ridge clamp threshold."
+
+[variables.hthr]
+type = "number"
+default = 65535
+label = "High Threshold"
+min = 0
+max = 65535
+step = 256
+description = "Upper ridge clamp threshold."
+
+[variables.multi]
+type = "number"
+default = 1
+label = "Multiplier"
+min = 0.1
+max = 10
+step = 0.1
+description = "Ridge magnitude multiplier."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

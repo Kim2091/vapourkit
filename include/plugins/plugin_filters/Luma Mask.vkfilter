@@ -1,5 +1,6 @@
 name = "Luma Mask"
 category = "Masking"
+description = "Creates a mask based on luma/brightness values in the clip"
 code = """
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsmasktools/masks/
 
@@ -8,10 +9,27 @@ from vsmasktools import luma_mask
 # Create a mask based on luma values.
 # Thresholds are now normalized 0.0-1.0 (32-bit float scale) instead of raw
 # pixel values, so they no longer depend on the working bit depth.
-thr_lo = 0.0  # Low threshold (black)
-thr_hi = 1.0  # High threshold (white)
+thr_lo = {{thr_lo}}  # Low threshold (black)
+thr_hi = {{thr_hi}}  # High threshold (white)
 clip = luma_mask(clip, thr_lo=thr_lo, thr_hi=thr_hi)"""
-description = "Creates a mask based on luma/brightness values in the clip"
+
+[variables.thr_lo]
+type = "number"
+default = 0
+label = "Low Threshold"
+min = 0
+max = 1
+step = 0.01
+description = "Normalized lower luma threshold (0.0-1.0)."
+
+[variables.thr_hi]
+type = "number"
+default = 1
+label = "High Threshold"
+min = 0
+max = 1
+step = 0.01
+description = "Normalized upper luma threshold (0.0-1.0)."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

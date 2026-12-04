@@ -1,15 +1,33 @@
 name = "Fast Line Darken"
 category = "Sharpening"
+description = "Sharpens by selectively darkening lines while protecting dark areas"
 code = """
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsrgtools/sharp/
 
 from vsrgtools import fast_line_darken
 
 # Sharpen by darkening lines
-strength = 48  # Line darkening amount
-protection = 5  # Protect darkest lines
+strength = {{strength}}  # Line darkening amount
+protection = {{protection}}  # Protect darkest lines
 clip = fast_line_darken(clip, strength=strength, protection=protection)"""
-description = "Sharpens by selectively darkening lines while protecting dark areas"
+
+[variables.strength]
+type = "number"
+default = 48
+label = "Strength"
+min = 0
+max = 255
+step = 1
+description = "Line darkening amount."
+
+[variables.protection]
+type = "number"
+default = 5
+label = "Protection"
+min = 0
+max = 50
+step = 1
+description = "Protect darkest lines from over-darkening."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

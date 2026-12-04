@@ -1,5 +1,6 @@
 name = "SpotLess"
-category = ["Hybrid", "Denoising"]
+category = [ "Hybrid", "Denoising" ]
+description = "Strong temporal denoising optimized for removing spots and noise"
 code = """
 # Strong temporal denoising using MVTools
 # From hybrid_filters/SpotLess.py
@@ -10,8 +11,37 @@ from SpotLess import SpotLess
 # The default smoother='tmedian' hardcodes the now-gone standalone tmedian
 # plugin; the script's own 'zsmooth' option reaches the same
 # TemporalMedian on the still-present zsmooth plugin.
-clip = SpotLess(clip, radT=1, thsad=10000, chroma=True, truemotion=True, smoother='zsmooth')"""
-description = "Strong temporal denoising optimized for removing spots and noise"
+clip = SpotLess(clip, radT={{rad_t}}, thsad={{thsad}}, chroma={{chroma}}, truemotion={{truemotion}}, smoother='zsmooth')"""
+
+[variables.rad_t]
+type = "number"
+default = 1
+label = "Temporal Radius"
+min = 1
+max = 6
+step = 1
+description = "Temporal radius."
+
+[variables.thsad]
+type = "number"
+default = 10000
+label = "thSAD"
+min = 100
+max = 20000
+step = 100
+description = "SAD threshold for spot replacement."
+
+[variables.chroma]
+type = "boolean"
+default = true
+label = "Process Chroma"
+description = "Include chroma planes."
+
+[variables.truemotion]
+type = "boolean"
+default = true
+label = "TrueMotion"
+description = "Enable MVTools truemotion mode."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

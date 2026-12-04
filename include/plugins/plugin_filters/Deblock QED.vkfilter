@@ -1,5 +1,6 @@
 name = "Deblock QED"
-category = ["Hybrid", "Deblocking"]
+category = [ "Hybrid", "Deblocking" ]
+description = "Postprocessed deblocking using full frequencies on edges, DCT-lowpassed on interiors"
 code = """
 # Advanced deblocking with DCT-lowpass filtering
 # From hybrid_filters/deblock.py
@@ -7,8 +8,68 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from deblock import Deblock_QED
 
-clip = Deblock_QED(clip, quant1=24, quant2=26, aOff1=1, bOff1=2, aOff2=1, bOff2=2, uv=3)"""
-description = "Postprocessed deblocking using full frequencies on edges, DCT-lowpassed on interiors"
+clip = Deblock_QED(clip, quant1={{quant1}}, quant2={{quant2}}, aOff1={{a_off1}}, bOff1={{b_off1}}, aOff2={{a_off2}}, bOff2={{b_off2}}, uv={{uv}})"""
+
+[variables.quant1]
+type = "number"
+default = 24
+label = "Quant 1 (Edges)"
+min = 0
+max = 60
+step = 1
+description = "Deblocking strength at block edges."
+
+[variables.quant2]
+type = "number"
+default = 26
+label = "Quant 2 (Inner)"
+min = 0
+max = 60
+step = 1
+description = "Deblocking strength inside blocks."
+
+[variables.a_off1]
+type = "number"
+default = 1
+label = "Alpha Offset 1"
+min = -12
+max = 12
+step = 1
+description = "Alpha offset for block edges."
+
+[variables.b_off1]
+type = "number"
+default = 2
+label = "Beta Offset 1"
+min = -12
+max = 12
+step = 1
+description = "Beta offset for block edges."
+
+[variables.a_off2]
+type = "number"
+default = 1
+label = "Alpha Offset 2"
+min = -12
+max = 12
+step = 1
+description = "Alpha offset for block interiors."
+
+[variables.b_off2]
+type = "number"
+default = 2
+label = "Beta Offset 2"
+min = -12
+max = 12
+step = 1
+description = "Beta offset for block interiors."
+
+[variables.uv]
+type = "number"
+default = 3
+label = "Chroma Mode"
+options = [ { value = 1, label = "Copy Chroma (1)" }, { value = 2, label = "Unfiltered Chroma (2)" }, { value = 3, label = "Deblock Chroma (3)" } ]
+description = "How chroma planes are handled."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

@@ -206,17 +206,27 @@ description = "The 3D .cube actually applied. Written by the app when this step 
 
 [variables.strength]
 type = "number"
-default = 1.0
+default = 1
+label = "Strength"
+min = 0
+max = 1
+step = 0.05
 description = "How much of the look to apply, 0 to 1. Below 1 the result is mixed back with the ungraded picture."
 
 [variables.size]
 type = "number"
 default = 33
+label = "LUT Size"
+options = [ 17, 33, 65 ]
 description = "Entries per axis of a generated table. 17, 33 or 65."
 
 [variables.frames]
 type = "number"
 default = 5
+label = "Sample Frames"
+min = 1
+max = 50
+step = 1
 description = "How many frames to measure from, when a step between this and the Create LUT cannot be evaluated and the table has to be fitted to real pixels."
 
 [variables.generated_key]

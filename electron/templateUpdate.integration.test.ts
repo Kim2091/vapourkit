@@ -109,9 +109,9 @@ describe.skipIf(!hasTag && !process.env.CI)('updating a 2.0.0 install', { timeou
     expect(report.templatesUpdated).not.toContain('QTGMC _Old_.vkfilter');
     expect(report.templatesRemoved).toContain('TFMBobQ.vkfilter');
     expect(report.templatesRemoved).toContain('Crop _auto_.vkfilter');
-    // The bundled templates change 43 of 2.0.0's and drop 14; less the two edited.
+    // The bundled templates change 133 of 2.0.0's and drop 14; less the two edited.
     expect(report.templatesUpdated).toContain('Blank Clip.vkfilter');
-    expect(report.templatesUpdated).toHaveLength(42);
+    expect(report.templatesUpdated).toHaveLength(132);
     expect(report.templatesRemoved).toHaveLength(13);
     expect(report.templatesRemoved).not.toContain('TFMBobN.vkfilter');
     expect(fs.existsSync(path.join(installed, 'TFMBobQ.vkfilter'))).toBe(false);

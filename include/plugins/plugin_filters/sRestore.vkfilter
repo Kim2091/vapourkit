@@ -1,12 +1,14 @@
 name = "sRestore"
-category = ["Hybrid", "Frame Rate"]
+category = [ "Hybrid", "Frame Rate" ]
+description = "Restores the original frame rate by dropping duplicate and blended frames, e.g. after a bob deinterlacer. Defaults to NTSC film (23.976); set frate = None for a PAL show converted to NTSC (25)."
 code = """
 # Restore original framerate from telecined/decimated content
 # From hybrid_filters/srestore.py
 
 # The frame rate to restore. None restores 25 fps from a 59.94 or 29.97 clip:
 # right for a PAL show converted to NTSC, wrong for NTSC film, which is 24000/1001.
-frate = 24000/1001
+_frate_parts = {{frate}}.split("/")
+frate = float(_frate_parts[0]) / float(_frate_parts[1]) if len(_frate_parts) == 2 else float(_frate_parts[0])
 import sys
 sys.path.insert(0, r'hybrid_filters')
 
@@ -31,8 +33,41 @@ if 'vsutil' not in sys.modules:
 
 from srestore import sRestoreMUVs
 
-clip = sRestoreMUVs(clip, frate=frate, omode=6, mode=2, thresh=16)"""
-description = "Restores the original frame rate by dropping duplicate and blended frames, e.g. after a bob deinterlacer. Defaults to NTSC film (23.976); set frate = None for a PAL show converted to NTSC (25)."
+clip = sRestoreMUVs(clip, frate=frate, omode={{omode}}, mode={{mode}}, thresh={{thresh}})"""
+
+[variables.frate]
+type = "string"
+default = "24000/1001"
+label = "Target FPS"
+options = [ { value = "24000/1001", label = "23.976 fps (NTSC Film)" }, { value = "25", label = "25 fps (PAL)" }, { value = "24", label = "24 fps (Film)" }, { value = "30000/1001", label = "29.97 fps (NTSC)" } ]
+description = "Target frame rate to restore."
+
+[variables.omode]
+type = "number"
+default = 6
+label = "Output Mode"
+min = 1
+max = 6
+step = 1
+description = "sRestore output mode."
+
+[variables.mode]
+type = "number"
+default = 2
+label = "Blend Mode"
+min = 1
+max = 5
+step = 1
+description = "Blend detection mode."
+
+[variables.thresh]
+type = "number"
+default = 16
+label = "Threshold"
+min = 0
+max = 255
+step = 1
+description = "Blend detection threshold."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

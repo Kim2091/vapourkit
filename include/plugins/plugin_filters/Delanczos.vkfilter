@@ -1,5 +1,6 @@
 name = "Delanczos"
-category = ["Hybrid", "Unresize"]
+category = [ "Hybrid", "Unresize" ]
+description = "Reverses Lanczos upscaling to restore original resolution"
 code = """
 # Reverse Lanczos upscaling
 # The bundled descale.py wrapper calls a dispatcher (core.descale.Descale)
@@ -9,9 +10,29 @@ from vskernels import Lanczos
 from vstools import depth
 
 src_depth = clip.format.bits_per_sample
-clip = Lanczos(taps=3).descale(depth(clip, 32), width=1280, height=720)
+clip = Lanczos(taps={{taps}}).descale(depth(clip, 32), width={{width}}, height={{height}})
 clip = depth(clip, src_depth)"""
-description = "Reverses Lanczos upscaling to restore original resolution"
+
+[variables.width]
+type = "number"
+default = 1280
+label = "Width"
+description = "Original pre-upscale width."
+
+[variables.height]
+type = "number"
+default = 720
+label = "Height"
+description = "Original pre-upscale height."
+
+[variables.taps]
+type = "number"
+default = 3
+label = "Taps"
+min = 1
+max = 16
+step = 1
+description = "Lanczos filter lobes."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

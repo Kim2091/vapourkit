@@ -1,12 +1,57 @@
 name = "Deband"
 category = "Debanding"
+description = "Removes banding from the clip with the placebo debander."
 code = """
 # Full Docs: https://jaded-encoding-thaumaturgy.github.io/vs-jetpack/api/vsdeband/debanders/?h=deband#vsdeband.debanders.placebo_deband
 # thr is the strength for [luma, chroma, chroma]. Increase if the effect is not strong enough. Check the docs for a full explanation.
 
 import vsdeband
-clip = vsdeband.placebo_deband(clip, radius=8, thr=[3, 3, 3], grain=0.0, iterations=4)"""
-description = "Removes banding from the clip with the placebo debander."
+clip = vsdeband.placebo_deband(clip, radius={{radius}}, thr=[{{thr_y}}, {{thr_uv}}, {{thr_uv}}], grain={{grain}}, iterations={{iterations}})"""
+
+[variables.radius]
+type = "number"
+default = 8
+label = "Radius"
+min = 1
+max = 32
+step = 1
+description = "Sampling radius in pixels."
+
+[variables.thr_y]
+type = "number"
+default = 3
+label = "Luma Threshold"
+min = 0
+max = 20
+step = 0.5
+description = "Debanding threshold for luma."
+
+[variables.thr_uv]
+type = "number"
+default = 3
+label = "Chroma Threshold"
+min = 0
+max = 20
+step = 0.5
+description = "Debanding threshold for chroma planes."
+
+[variables.grain]
+type = "number"
+default = 0
+label = "Grain"
+min = 0
+max = 20
+step = 0.5
+description = "Amount of dither grain added after debanding."
+
+[variables.iterations]
+type = "number"
+default = 4
+label = "Iterations"
+min = 1
+max = 8
+step = 1
+description = "Number of debanding iterations."
 
 [metadata]
 createdAt = "2025-11-13T15:58:55.660Z"

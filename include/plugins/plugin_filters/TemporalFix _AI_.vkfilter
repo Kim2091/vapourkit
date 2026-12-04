@@ -1,12 +1,14 @@
 name = "TemporalFix (AI)"
+category = [ "Temporal Smoothing", "Restoration" ]
+description = "Adds Temporal Coherence to Single Image AI Upscaling Models. More accurate and faster than the classic version."
 code = """
 # Full Docs: https://github.com/pifroggi/vs_temporalfix#temporalfix-ai-model
 
-strength    = 2.0   # Suppression strength from 0.0-3.0. Higher is more aggressive, but may oversmooth.
-exclude     = None  # Optionally exclude frame ranges, e.g. "[10 20] [600 900]"
+strength    = {{strength}}   # Suppression strength from 0.0-3.0. Higher is more aggressive, but may oversmooth.
+exclude     = {{exclude}} or None  # Optionally exclude frame ranges, e.g. "[10 20] [600 900]"
 backend     = "auto"  # "cpu", "cuda", "tensorrt", or "auto" to use Vapourkit's global setting.
-tiles       = 1     # More tiles reduces VRAM usage, but slower. Only useful on low-end hardware.
-num_streams = 1     # Parallel TensorRT streams.
+tiles       = {{tiles}}     # More tiles reduces VRAM usage, but slower. Only useful on low-end hardware.
+num_streams = {{num_streams}}     # Parallel TensorRT streams.
 
 
 import vs_temporalfix
@@ -15,8 +17,39 @@ backend = ("tensorrt" if VK_BACKEND == "tensorrt" else "cpu") if backend == "aut
 clip = core.resize.Bilinear(clip, format=vs.RGBH, matrix_in_s="709")
 clip = vs_temporalfix.model(clip, strength=strength, exclude=exclude, backend=backend, tiles=tiles, num_streams=num_streams)
 clip = core.resize.Point(clip, format=vs.YUV444P16, matrix_s="709")"""
-category = [ "Temporal Smoothing", "Restoration" ]
-description = "Adds Temporal Coherence to Single Image AI Upscaling Models. More accurate and faster than the classic version."
+
+[variables.strength]
+type = "number"
+default = 2
+label = "Strength"
+min = 0
+max = 3
+step = 0.1
+description = "Suppression strength (0.0-3.0). Higher is more aggressive."
+
+[variables.exclude]
+type = "string"
+default = ""
+label = "Exclude Ranges"
+description = "Optional frame ranges to exclude, e.g. \"[10 20] [600 900]\"."
+
+[variables.tiles]
+type = "number"
+default = 1
+label = "Tiles"
+min = 1
+max = 16
+step = 1
+description = "Number of spatial tiles to reduce VRAM usage."
+
+[variables.num_streams]
+type = "number"
+default = 1
+label = "Streams"
+min = 1
+max = 8
+step = 1
+description = "Parallel TensorRT streams."
 
 [metadata]
 createdAt = "2026-08-15T01:28:47.842Z"

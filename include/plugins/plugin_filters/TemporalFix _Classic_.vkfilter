@@ -1,19 +1,55 @@
 name = "TemporalFix (Classic)"
+category = [ "Temporal Smoothing", "Restoration" ]
+description = "Adds Temporal Coherence to Single Image AI Upscaling Models. This is the older cpu based version."
 code = """
 # Full Docs: https://github.com/pifroggi/vs_temporalfix#temporalfix-classic
 # Increase strength if the effect is not strong enough. Check the docs for a full explanation.
 
-strength = 500    # Suppression strength. Higher is more aggressive, but may oversmooth or ghost.
-tr       = 6      # Number of frames to average over.
-denoise  = False  # Removes grain and low frequency noise/flicker left over by the main processing step. Only enable if these issues actually exist!
-exclude  = None   # Optionally exclude frame ranges, e.g. "[10 20] [600 900]"
-debug    = False  # Shows areas that will not be fixed in pink.
+strength = {{strength}}    # Suppression strength. Higher is more aggressive, but may oversmooth or ghost.
+tr       = {{tr}}      # Number of frames to average over.
+denoise  = {{denoise}}  # Removes grain and low frequency noise/flicker left over by the main processing step. Only enable if these issues actually exist!
+exclude  = {{exclude}} or None   # Optionally exclude frame ranges, e.g. "[10 20] [600 900]"
+debug    = {{debug}}  # Shows areas that will not be fixed in pink.
 
 
 import vs_temporalfix
 clip = vs_temporalfix.classic(clip, strength=strength, tr=tr, denoise=denoise, exclude=exclude, debug=debug)"""
-category = [ "Temporal Smoothing", "Restoration" ]
-description = "Adds Temporal Coherence to Single Image AI Upscaling Models. This is the older cpu based version."
+
+[variables.strength]
+type = "number"
+default = 500
+label = "Strength"
+min = 0
+max = 2000
+step = 25
+description = "Suppression strength (higher is more aggressive)."
+
+[variables.tr]
+type = "number"
+default = 6
+label = "Temporal Radius"
+min = 1
+max = 20
+step = 1
+description = "Number of frames to average over."
+
+[variables.denoise]
+type = "boolean"
+default = false
+label = "Extra Denoise"
+description = "Remove residual grain and low-frequency flicker."
+
+[variables.exclude]
+type = "string"
+default = ""
+label = "Exclude Ranges"
+description = "Optional frame ranges to exclude, e.g. \"[10 20] [600 900]\"."
+
+[variables.debug]
+type = "boolean"
+default = false
+label = "Debug Mask"
+description = "Highlight unfixed areas in pink."
 
 [metadata]
 createdAt = "2026-08-15T01:29:22.508Z"

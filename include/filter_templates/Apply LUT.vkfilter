@@ -185,11 +185,16 @@ if strength > 0.0:
 [variables.lut_path]
 type = "string"
 default = ""
+label = "LUT File"
 description = "Path to a 3D .cube file. Importing through the grading dock normalises .3dl and odd domains into one of these."
 
 [variables.strength]
 type = "number"
-default = 1.0
+default = 1
+label = "Strength"
+min = 0
+max = 1
+step = 0.05
 description = "How much of the look to apply, 0 to 1. Below 1 the result is mixed back with the ungraded picture."
 
 [metadata]

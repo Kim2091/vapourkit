@@ -1,14 +1,20 @@
 name = "Untile"
+category = [ "Tiling" ]
+description = "Automatically reassembles a clip tiled with the Tile filter, even if tiles were since resized."
 code = """
 # Full Docs: https://github.com/pifroggi/vs_tiletools?tab=readme-ov-file#untile
 
-fade = True  # If fade is True, the overlap from the Tile filter will be used to feather/blend between the tiles to remove visible seams. If False, it will simply be cropped.
+fade = {{fade}}  # If fade is True, the overlap from the Tile filter will be used to feather/blend between the tiles to remove visible seams. If False, it will simply be cropped.
 
 
 import vs_tiletools
 clip = vs_tiletools.untile(clip, fade=fade)"""
-category = [ "Tiling" ]
-description = "Automatically reassembles a clip tiled with the Tile filter, even if tiles were since resized."
+
+[variables.fade]
+type = "boolean"
+default = true
+label = "Feather Overlap"
+description = "Blend overlapping regions between tiles instead of hard cropping."
 
 [metadata]
 createdAt = "2026-08-15T02:42:58.890Z"

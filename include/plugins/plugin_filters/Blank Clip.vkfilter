@@ -1,14 +1,15 @@
 name = "Blank Clip"
 category = "Utility"
+description = "Generates a blank clip with solid color"
 code = """
 # Generate blank/solid color clip
 # Full Docs: https://www.vapoursynth.com/doc/functions/video/blankclip.html
 
 from vstools import vs, core
 
-width = 1920
-height = 1080
-length = 240  # Frames
+width = {{width}}
+height = {{height}}
+length = {{length}}  # Frames
 color = [16, 128, 128]  # 8-bit YUV values (this is black); scaled to the clip's bit depth below
 
 src = clip
@@ -17,7 +18,24 @@ if src.format.sample_type == vs.INTEGER:
 clip = core.std.BlankClip(src, width=width, height=height, length=length, color=color)
 # BlankClip frames carry no colour properties; copy the source's so the output conversion knows its matrix
 clip = core.std.CopyFrameProps(clip, src[0] * length)"""
-description = "Generates a blank clip with solid color"
+
+[variables.width]
+type = "number"
+default = 1920
+label = "Width"
+description = "Output clip width in pixels."
+
+[variables.height]
+type = "number"
+default = 1080
+label = "Height"
+description = "Output clip height in pixels."
+
+[variables.length]
+type = "number"
+default = 240
+label = "Length (Frames)"
+description = "Number of frames in the blank clip."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

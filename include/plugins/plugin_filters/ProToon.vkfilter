@@ -1,5 +1,6 @@
 name = "ProToon"
-category = ["Hybrid", "Lines"]
+category = [ "Hybrid", "Lines" ]
+description = "Processes cartoons/anime with line darkening, thinning and sharpening"
 code = """
 # Cartoon/anime processing with line darkening
 # From hybrid_filters/proToon.py
@@ -7,8 +8,55 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from proToon import proToon
 
-clip = proToon(clip, strength=48, luma_cap=191, threshold=4, thinning=24, sharpen=True, mask=True)"""
-description = "Processes cartoons/anime with line darkening, thinning and sharpening"
+clip = proToon(clip, strength={{strength}}, luma_cap={{luma_cap}}, threshold={{threshold}}, thinning={{thinning}}, sharpen={{sharpen}}, mask={{mask}})"""
+
+[variables.strength]
+type = "number"
+default = 48
+label = "Strength"
+min = 0
+max = 255
+step = 1
+description = "Line darkening strength."
+
+[variables.luma_cap]
+type = "number"
+default = 191
+label = "Luma Cap"
+min = 0
+max = 255
+step = 1
+description = "Maximum luma level darkened."
+
+[variables.threshold]
+type = "number"
+default = 4
+label = "Threshold"
+min = 0
+max = 255
+step = 1
+description = "Line detection threshold."
+
+[variables.thinning]
+type = "number"
+default = 24
+label = "Thinning"
+min = 0
+max = 255
+step = 1
+description = "Line thinning amount."
+
+[variables.sharpen]
+type = "boolean"
+default = true
+label = "Sharpen"
+description = "Enable line sharpening."
+
+[variables.mask]
+type = "boolean"
+default = true
+label = "Use Mask"
+description = "Restrict effect using edge mask."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

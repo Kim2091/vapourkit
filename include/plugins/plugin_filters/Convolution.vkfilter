@@ -1,5 +1,6 @@
 name = "Convolution"
 category = "Utility"
+description = "Applies custom convolution kernel for custom filtering effects"
 code = """
 # Custom convolution kernel
 # Full Docs: https://www.vapoursynth.com/doc/functions/video/convolution.html
@@ -8,11 +9,25 @@ from vstools import vs, core
 
 # Example: Edge detection kernel
 matrix = [1, 1, 1, 1, -8, 1, 1, 1, 1]
-divisor = 1
-bias = 128
+divisor = {{divisor}}
+bias = {{bias}}
 
 clip = core.std.Convolution(clip, matrix=matrix, divisor=divisor, bias=bias)"""
-description = "Applies custom convolution kernel for custom filtering effects"
+
+[variables.divisor]
+type = "number"
+default = 1
+label = "Divisor"
+description = "Divisor applied after convolution sum."
+
+[variables.bias]
+type = "number"
+default = 128
+label = "Bias"
+min = 0
+max = 255
+step = 1
+description = "Offset added after division."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

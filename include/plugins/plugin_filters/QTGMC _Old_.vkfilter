@@ -1,5 +1,6 @@
 name = "QTGMC (Old)"
-category = ["Hybrid", "Deinterlacing"]
+category = [ "Hybrid", "Deinterlacing" ]
+description = "High-quality motion-compensated deinterlacing (QTGMC)"
 code = """
 # High-quality deinterlacing with motion compensation
 # From hybrid_filters/qtgmc.py
@@ -48,8 +49,28 @@ if not hasattr(_qtgmc.core, 'eedi3vk') and hasattr(core, 'eedi3vk2'):
 
     _qtgmc.core = _CoreWithEedi3vk()
 
-clip = QTGMC(clip, Preset='Slower', FPSDivisor=1, TFF=None)"""
-description = "High-quality motion-compensated deinterlacing (QTGMC)"
+clip = QTGMC(clip, Preset={{preset}}, FPSDivisor={{fps_divisor}}, TFF={"auto": None, "tff": True, "bff": False}[{{tff}}])"""
+
+[variables.preset]
+type = "string"
+default = "Slower"
+label = "Preset"
+options = [ "Placebo", "Very Slow", "Slower", "Slow", "Medium", "Fast", "Faster", "Very Fast", "Super Fast", "Ultra Fast", "Draft" ]
+description = "Speed vs quality preset."
+
+[variables.fps_divisor]
+type = "number"
+default = 1
+label = "FPS Divisor"
+options = [ { value = 1, label = "Double Rate (1)" }, { value = 2, label = "Original Rate (2)" } ]
+description = "1 outputs double frame rate; 2 restores original frame rate."
+
+[variables.tff]
+type = "string"
+default = "auto"
+label = "Field Order"
+options = [ { value = "auto", label = "Auto" }, { value = "tff", label = "Top Field First" }, { value = "bff", label = "Bottom Field First" } ]
+description = "Field order override."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

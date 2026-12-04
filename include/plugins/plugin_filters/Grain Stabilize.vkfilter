@@ -1,5 +1,6 @@
 name = "Grain Stabilize"
-category = ["Grain"]
+category = [ "Grain" ]
+description = "Stabilizes film grain to reduce temporal flickering"
 code = """
 # Stabilize grain (make it less flickery)
 # The rgvs plugin is gone; vsrgtools.remove_grain() wraps the zsmooth replacement.
@@ -7,8 +8,16 @@ code = """
 from vsrgtools import remove_grain
 
 # Temporal smoothing of grain
-clip = remove_grain(clip, mode=19)"""
-description = "Stabilizes film grain to reduce temporal flickering"
+clip = remove_grain(clip, mode={{mode}})"""
+
+[variables.mode]
+type = "number"
+default = 19
+label = "Mode"
+min = 1
+max = 24
+step = 1
+description = "RemoveGrain mode (1-24)."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

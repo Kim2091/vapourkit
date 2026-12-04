@@ -1,14 +1,20 @@
 name = "Expression"
 category = "Utility"
+description = "Applies custom mathematical expressions to pixel values"
 code = """
 # Apply custom expression to pixels
 # Full Docs: https://www.vapoursynth.com/doc/functions/video/expr.html
 
 # Example: increase brightness by 10%
-expr = "x 1.1 *"
+expr = {{expr}}
 
 clip = core.std.Expr(clip, expr=[expr])"""
-description = "Applies custom mathematical expressions to pixel values"
+
+[variables.expr]
+type = "string"
+default = "x 1.1 *"
+label = "Expression"
+description = "Reverse-Polish VapourSynth std.Expr expression."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

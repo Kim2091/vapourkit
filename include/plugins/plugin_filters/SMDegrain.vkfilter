@@ -1,5 +1,6 @@
 name = "SMDegrain"
-category = ["Hybrid", "Denoising"]
+category = [ "Hybrid", "Denoising" ]
+description = "Pure temporal denoiser using MVTools with motion compensation"
 code = """
 # Simple MDegrain - Motion-compensated temporal denoising
 # From hybrid_filters/smdegrain.py
@@ -7,8 +8,38 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from smdegrain import SMDegrain
 
-clip = SMDegrain(clip, tr=2, thSAD=300, RefineMotion=False, contrasharp=None, plane=4)"""
-description = "Pure temporal denoiser using MVTools with motion compensation"
+clip = SMDegrain(clip, tr={{tr}}, thSAD={{th_sad}}, RefineMotion={{refine_motion}}, contrasharp=None, plane={{plane}})"""
+
+[variables.tr]
+type = "number"
+default = 2
+label = "Temporal Radius"
+min = 1
+max = 6
+step = 1
+description = "Temporal radius."
+
+[variables.th_sad]
+type = "number"
+default = 300
+label = "thSAD"
+min = 50
+max = 1500
+step = 25
+description = "Motion-compensated SAD threshold."
+
+[variables.refine_motion]
+type = "boolean"
+default = false
+label = "Refine Motion"
+description = "Enable motion vector recalculation."
+
+[variables.plane]
+type = "number"
+default = 4
+label = "Planes"
+options = [ { value = 0, label = "Luma Only (0)" }, { value = 1, label = "Chroma U (1)" }, { value = 2, label = "Chroma V (2)" }, { value = 3, label = "Chroma U+V (3)" }, { value = 4, label = "All Planes (4)" } ]
+description = "Planes to process."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"

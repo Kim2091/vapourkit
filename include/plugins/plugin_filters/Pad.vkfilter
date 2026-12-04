@@ -1,19 +1,62 @@
 name = "Pad"
+category = [ "Padding/Cropping" ]
+description = "Pads a clip with various padding modes."
 code = """
 # Full Docs: https://github.com/pifroggi/vs_tiletools?tab=readme-ov-file#pad
 
 # Set pad amounts here:
-left   = 0
-right  = 0
-top    = 0
-bottom = 0
-mode   = "mirror" # Modes can be mirror, wrap, repeat, fillmargins, fixborders, telea, ns, fsr, black, or a custom color in 8-bit scale [128, 128, 128].
+left   = {{left}}
+right  = {{right}}
+top    = {{top}}
+bottom = {{bottom}}
+mode   = {{mode}} # Modes can be mirror, wrap, repeat, fillmargins, fixborders, telea, ns, fsr, black, or a custom color in 8-bit scale [128, 128, 128].
 
 
 import vs_tiletools
 clip = vs_tiletools.pad(clip, left=left, right=right, top=top, bottom=bottom, mode=mode)"""
-category = [ "Padding/Cropping" ]
-description = "Pads a clip with various padding modes."
+
+[variables.left]
+type = "number"
+default = 0
+label = "Left"
+min = 0
+max = 1000
+step = 1
+description = "Pixels to pad on the left edge."
+
+[variables.right]
+type = "number"
+default = 0
+label = "Right"
+min = 0
+max = 1000
+step = 1
+description = "Pixels to pad on the right edge."
+
+[variables.top]
+type = "number"
+default = 0
+label = "Top"
+min = 0
+max = 1000
+step = 1
+description = "Pixels to pad on the top edge."
+
+[variables.bottom]
+type = "number"
+default = 0
+label = "Bottom"
+min = 0
+max = 1000
+step = 1
+description = "Pixels to pad on the bottom edge."
+
+[variables.mode]
+type = "string"
+default = "mirror"
+label = "Mode"
+options = [ "mirror", "wrap", "repeat", "fillmargins", "fixborders", "telea", "ns", "fsr", "black" ]
+description = "Border padding mode."
 
 [metadata]
 createdAt = "2026-08-15T03:09:57.978Z"

@@ -153,6 +153,7 @@ if not _is_neutral:
 [variables.match_colours]
 type = "boolean"
 default = false
+label = "Match Colours"
 description = "Match the colour to a reference picture before grading. Undoes the colour shift a model or filter introduced."
 
 [variables.match_source_id]
@@ -164,121 +165,217 @@ description = "The step whose colour to match, by id. Empty means the source. Se
 [variables.match_detail]
 type = "number"
 default = 4
+label = "Match Detail"
+min = 1
+max = 10
+step = 1
 description = "Wavelets for the colour match. Higher matches more globally, lower more locally."
 
 [variables.lift_r]
 type = "number"
-default = 0.0
+default = 0
+label = "Lift Red"
+min = -0.5
+max = 0.5
+step = 0.01
 description = "Red lift. Raises the shadow floor."
 
 [variables.lift_g]
 type = "number"
-default = 0.0
+default = 0
+label = "Lift Green"
+min = -0.5
+max = 0.5
+step = 0.01
 description = "Green lift."
 
 [variables.lift_b]
 type = "number"
-default = 0.0
+default = 0
+label = "Lift Blue"
+min = -0.5
+max = 0.5
+step = 0.01
 description = "Blue lift."
 
 [variables.lift_m]
 type = "number"
-default = 0.0
+default = 0
+label = "Lift Master"
+min = -0.5
+max = 0.5
+step = 0.01
 description = "Master lift, added to all three channels."
 
 [variables.gamma_r]
 type = "number"
-default = 1.0
+default = 1
+label = "Gamma Red"
+min = 0.25
+max = 4
+step = 0.01
 description = "Red gamma. Bends the midtones."
 
 [variables.gamma_g]
 type = "number"
-default = 1.0
+default = 1
+label = "Gamma Green"
+min = 0.25
+max = 4
+step = 0.01
 description = "Green gamma."
 
 [variables.gamma_b]
 type = "number"
-default = 1.0
+default = 1
+label = "Gamma Blue"
+min = 0.25
+max = 4
+step = 0.01
 description = "Blue gamma."
 
 [variables.gamma_m]
 type = "number"
-default = 1.0
+default = 1
+label = "Gamma Master"
+min = 0.25
+max = 4
+step = 0.01
 description = "Master gamma, multiplied into all three channels."
 
 [variables.gain_r]
 type = "number"
-default = 1.0
+default = 1
+label = "Gain Red"
+min = 0
+max = 4
+step = 0.01
 description = "Red gain. Scales the highlights."
 
 [variables.gain_g]
 type = "number"
-default = 1.0
+default = 1
+label = "Gain Green"
+min = 0
+max = 4
+step = 0.01
 description = "Green gain."
 
 [variables.gain_b]
 type = "number"
-default = 1.0
+default = 1
+label = "Gain Blue"
+min = 0
+max = 4
+step = 0.01
 description = "Blue gain."
 
 [variables.gain_m]
 type = "number"
-default = 1.0
+default = 1
+label = "Gain Master"
+min = 0
+max = 4
+step = 0.01
 description = "Master gain, multiplied into all three channels."
 
 [variables.offset_r]
 type = "number"
-default = 0.0
+default = 0
+label = "Offset Red"
+min = -0.5
+max = 0.5
+step = 0.01
 description = "Red offset. Shifts the whole channel before anything else."
 
 [variables.offset_g]
 type = "number"
-default = 0.0
+default = 0
+label = "Offset Green"
+min = -0.5
+max = 0.5
+step = 0.01
 description = "Green offset."
 
 [variables.offset_b]
 type = "number"
-default = 0.0
+default = 0
+label = "Offset Blue"
+min = -0.5
+max = 0.5
+step = 0.01
 description = "Blue offset."
 
 [variables.offset_m]
 type = "number"
-default = 0.0
+default = 0
+label = "Offset Master"
+min = -0.5
+max = 0.5
+step = 0.01
 description = "Master offset, added to all three channels."
 
 [variables.temperature]
 type = "number"
-default = 0.0
+default = 0
+label = "Temperature"
+min = -4000
+max = 4000
+step = 10
 description = "Kelvin offset. Positive warms the image, negative cools it."
 
 [variables.tint]
 type = "number"
-default = 0.0
+default = 0
+label = "Tint"
+min = -100
+max = 100
+step = 0.5
 description = "Green against magenta."
 
 [variables.contrast]
 type = "number"
-default = 1.0
+default = 1
+label = "Contrast"
+min = 0
+max = 2
+step = 0.005
 description = "Contrast, applied about the pivot."
 
 [variables.pivot]
 type = "number"
 default = 0.435
+label = "Pivot"
+min = 0.05
+max = 0.95
+step = 0.005
 description = "The tone contrast rotates around. Resolve's default is 0.435."
 
 [variables.saturation]
 type = "number"
-default = 1.0
+default = 1
+label = "Saturation"
+min = 0
+max = 3
+step = 0.005
 description = "Distance from Rec.709 luma. 0 is monochrome."
 
 [variables.hue]
 type = "number"
-default = 0.0
+default = 0
+label = "Hue"
+min = -180
+max = 180
+step = 0.5
 description = "Hue rotation in degrees."
 
 [variables.brightness]
 type = "number"
-default = 0.0
+default = 0
+label = "Brightness"
+min = -0.5
+max = 0.5
+step = 0.002
 description = "Flat offset applied after contrast."
 
 [editor]
@@ -286,9 +383,9 @@ type = "colorGrade"
 label = "Open grade"
 
 [editor.variables]
-lift   = [ "lift_r",   "lift_g",   "lift_b",   "lift_m"   ]
-gamma  = [ "gamma_r",  "gamma_g",  "gamma_b",  "gamma_m"  ]
-gain   = [ "gain_r",   "gain_g",   "gain_b",   "gain_m"   ]
+lift = [ "lift_r", "lift_g", "lift_b", "lift_m" ]
+gamma = [ "gamma_r", "gamma_g", "gamma_b", "gamma_m" ]
+gain = [ "gain_r", "gain_g", "gain_b", "gain_m" ]
 offset = [ "offset_r", "offset_g", "offset_b", "offset_m" ]
 temperature = "temperature"
 tint = "tint"

@@ -1,10 +1,16 @@
 name = "Delete Frames"
 category = "Frame Manipulation"
+description = "Removes specified frames from the clip."
 code = """
 # Full Docs: https://www.vapoursynth.com/doc/functions/video/deleteframes.html
 
-clip = core.std.DeleteFrames(clip, frames=[0, 5, 6])"""
-description = "Removes specified frames from the clip."
+clip = core.std.DeleteFrames(clip, frames=[int(x.strip()) for x in {{frames}}.split(",") if x.strip()])"""
+
+[variables.frames]
+type = "string"
+default = "0, 5, 6"
+label = "Frames"
+description = "Comma-separated 0-based frame indices to delete."
 
 [metadata]
 createdAt = "2025-11-02T20:27:28.271Z"

@@ -1,21 +1,52 @@
 name = "DPIR Denoise/Deblock"
-category = ["Denoising", "Deblocking"]
+category = [ "Denoising", "Deblocking" ]
+description = "Deep Plug-and-Play Image Restoration is an AI spatial denoiser and deblocker."
 code = """
 from vsmlrt import DPIR, DPIRModel
 # Full Docs: https://github.com/AmusementClub/vs-mlrt/wiki/DPIR
 # Models: DPIRModel.drunet_color, DPIRModel.drunet_deblocking_color
 
-model       = DPIRModel.drunet_color
-strength    = 5
-fp16        = True
-num_streams = 1
+model       = getattr(DPIRModel, {{model}})
+strength    = {{strength}}
+fp16        = {{fp16}}
+num_streams = {{num_streams}}
 backend     = "auto"  # "tensorrt", "directml", "ncnn", or "auto" to use Vapourkit's global setting.
 
 backend = vk_backend(backend, fp16=fp16, num_streams=num_streams)
 clip = core.resize.Bilinear(clip, format=vs.RGBH if fp16 else vs.RGBS, matrix_in_s="709")
 clip = DPIR(clip, strength=strength, model=model, backend=backend)
 clip = core.resize.Point(clip, format=vs.YUV444P16, matrix_s="709")"""
-description = "Deep Plug-and-Play Image Restoration is an AI spatial denoiser and deblocker."
+
+[variables.model]
+type = "string"
+default = "drunet_color"
+label = "Model"
+options = [ { value = "drunet_color", label = "Denoise (drunet_color)" }, { value = "drunet_deblocking_color", label = "Deblock (drunet_deblocking_color)" } ]
+description = "DPIR model variant."
+
+[variables.strength]
+type = "number"
+default = 5
+label = "Strength"
+min = 0
+max = 100
+step = 1
+description = "Noise/deblocking sigma strength."
+
+[variables.fp16]
+type = "boolean"
+default = true
+label = "FP16 Precision"
+description = "Use half-precision floating point inference."
+
+[variables.num_streams]
+type = "number"
+default = 1
+label = "Streams"
+min = 1
+max = 8
+step = 1
+description = "Number of parallel inference streams."
 
 [metadata]
 createdAt = "2025-11-13T15:40:38.444Z"

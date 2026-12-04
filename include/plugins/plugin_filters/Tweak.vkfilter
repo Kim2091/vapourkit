@@ -1,5 +1,6 @@
 name = "Tweak"
-category = ["Hybrid", "Color Modification"]
+category = [ "Hybrid", "Color Modification" ]
+description = "Adjusts hue, saturation, brightness and contrast with coring support"
 code = """
 # Adjust hue, saturation, brightness and contrast
 # From hybrid_filters/color.py
@@ -7,8 +8,49 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from color import Tweak
 
-clip = Tweak(clip, hue=None, sat=None, bright=None, cont=None, coring=True)"""
-description = "Adjusts hue, saturation, brightness and contrast with coring support"
+clip = Tweak(clip, hue=(None if {{hue}} == 0 else {{hue}}), sat=(None if {{sat}} == 1 else {{sat}}), bright=(None if {{bright}} == 0 else {{bright}}), cont=(None if {{cont}} == 1 else {{cont}}), coring={{coring}})"""
+
+[variables.hue]
+type = "number"
+default = 0
+label = "Hue"
+min = -180
+max = 180
+step = 1
+description = "Hue shift in degrees (-180 to 180)."
+
+[variables.sat]
+type = "number"
+default = 1
+label = "Saturation"
+min = 0
+max = 3
+step = 0.05
+description = "Saturation multiplier (1.0 = neutral)."
+
+[variables.bright]
+type = "number"
+default = 0
+label = "Brightness"
+min = -100
+max = 100
+step = 1
+description = "Brightness offset (0 = neutral)."
+
+[variables.cont]
+type = "number"
+default = 1
+label = "Contrast"
+min = 0
+max = 3
+step = 0.05
+description = "Contrast multiplier (1.0 = neutral)."
+
+[variables.coring]
+type = "boolean"
+default = true
+label = "Coring"
+description = "Clamp output to TV range."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"
