@@ -108,41 +108,35 @@ export function useToolShortcuts(tools: ToolRailControls | null): void {
 }
 
 /**
- * The options bar, under the picture.
+ * Floating eyedropper HUD pill at the bottom of the preview stage.
  *
- * Always present while a grade is open, at a fixed height, saying what the
- * armed tool wants. Always present is the point: the strip appearing and
- * disappearing would shove the picture up and down, which is the reflow the
- * old title-bar chips were guilty of. So it holds the compare tool's own line
- * when nothing is armed, and the reason when nothing *can* be armed — which is
- * the one thing a greyed-out 15px glyph cannot say for itself.
+ * Appears ONLY while a picker is armed (K, W, N) so idle grading reclaims 100%
+ * of the vertical height for the video frame with zero layout shift.
  */
 export const GradeToolHint = memo<{ tools: ToolRailControls }>(({ tools }) => {
+  if (tools.pickMode === null) return null;
   const tool = GRADE_TOOLS.find(item => item.mode === tools.pickMode) ?? GRADE_TOOLS[0];
-  const armed = tools.pickMode !== null;
-  const blocked = !tools.canPick && !armed;
+  const blocked = !tools.canPick;
   const Icon = tool.Icon;
 
   return (
     <div
-      className={`flex-shrink-0 mx-3 mb-3 h-[26px] px-2.5 rounded border flex items-center gap-2
-        text-[11px] min-w-0 ${
-          armed
-            ? 'border-accent-500/35 bg-accent-500/[0.07] text-ink-300'
-            : 'border-ink-800 bg-ink-900 text-ink-500'
-        }`}
+      role="status"
+      className="absolute bottom-3 left-1/2 -translate-x-1/2 z-30 max-w-[calc(100%-24px)] px-3 py-1.5 rounded-full border border-accent-500/60 bg-ink-950/92 backdrop-blur-sm shadow-xl flex items-center gap-2 text-[11px] text-ink-200"
     >
-      <Icon className={`w-3 h-3 flex-shrink-0 ${armed ? 'text-accent-300' : 'text-ink-600'}`} />
+      <Icon className="w-3.5 h-3.5 flex-shrink-0 text-accent-300" />
       <span className="truncate">
-        {armed && <b className="font-semibold text-accent-300">{tool.label}</b>}
-        {armed && ' — '}
+        <b className="font-semibold text-accent-300">{tool.label}</b>
+        {' — '}
         {blocked ? UNAVAILABLE : tool.hint}
       </span>
-      {armed && (
-        <span className="ml-auto flex-shrink-0 font-mono text-[10px] text-ink-600">
-          esc to put it away
-        </span>
-      )}
+      <button
+        type="button"
+        onClick={() => tools.onPickModeChange(null)}
+        className="ml-1 flex-shrink-0 px-2 py-0.5 rounded-full bg-ink-850 hover:bg-ink-800 border border-ink-750 font-mono text-[10px] text-ink-300 hover:text-ink-100 transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-500"
+      >
+        Esc · Done
+      </button>
     </div>
   );
 });

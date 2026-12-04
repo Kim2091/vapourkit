@@ -21,8 +21,8 @@
 // chosen layout needs, so a one-column tone list gets the rows to show all
 // seven at once instead of scrolling two of them out of sight.
 
-import { memo, useCallback, useLayoutEffect, useRef, useState } from 'react';
-import { RotateCcw, Save, Gauge, Upload, Zap } from 'lucide-react';
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { RotateCcw, Save, Gauge, Upload, Zap, MoreHorizontal } from 'lucide-react';
 import type { Filter } from '../electron.d';
 import { GRADE_TOOLS, type ToolRailControls } from './GradeToolRail';
 import { MATCH_VARIABLES } from './GradeStepCard';
@@ -108,7 +108,7 @@ export interface GradeScope {
   onClip: () => void;
 }
 
-/** "Grade for: Whole video | Clip N", in the dock's title bar. */
+/** "Scope: Default | Clip N", matching the Track Editor & Filters column. */
 const GradeScopeSwitch = ({ scope, disabled }: { scope: GradeScope; disabled: boolean }) => {
   const option = (label: string, active: boolean, onClick: () => void, title: string) => (
     <button
@@ -119,20 +119,19 @@ const GradeScopeSwitch = ({ scope, disabled }: { scope: GradeScope; disabled: bo
       title={title}
       style={{ fontSize: GRADE_TYPE.button }}
       className={`px-2 h-[20px] whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 ${
-        active ? 'bg-accent-500/15 text-accent-400 cursor-default' : 'text-ink-400 hover:text-ink-100 disabled:opacity-40'
+        active ? 'bg-accent-500/18 text-accent-300 font-semibold cursor-default' : 'text-ink-400 hover:text-ink-100 disabled:opacity-40'
       }`}
     >
       {label}
     </button>
   );
   return (
-    <div role="group" aria-label="Grade for" className="flex items-center gap-1.5 flex-shrink-0 self-center">
-      <span className="text-ink-500 whitespace-nowrap" style={{ fontSize: GRADE_TYPE.label }}>Grade for</span>
-      <span className="inline-flex rounded border border-ink-750 overflow-hidden divide-x divide-ink-750">
-        {option('Whole video', !scope.isClip, scope.onWhole,
-          `Grade every clip that uses the whole video's workflow. This deselects Clip ${scope.clipNumber}.`)}
-        {option(`Clip ${scope.clipNumber}`, scope.isClip, scope.onClip,
-          `Grading Clip ${scope.clipNumber} alone. Select another clip on the timeline to grade that one.`)}
+    <div role="group" aria-label="Grade scope" className="flex items-center gap-1.5 flex-shrink-0 self-center">
+      <span className="inline-flex rounded border border-ink-750 bg-ink-900 overflow-hidden divide-x divide-ink-750">
+        {option('Default', !scope.isClip, scope.onWhole,
+          `Grade every clip using the Default workflow. This deselects Clip ${scope.clipNumber}.`)}
+        {option(scope.isClip ? `Clip ${scope.clipNumber} · Custom` : `Clip ${scope.clipNumber}`, scope.isClip, scope.onClip,
+          `Grade Clip ${scope.clipNumber} alone. Select another clip on the timeline to grade that one.`)}
       </span>
     </div>
   );
@@ -262,7 +261,18 @@ const ToneSlider = memo<{
 
   const span = spec.max - spec.min;
   const fraction = (value - spec.min) / span;
-  const neutral = (GRADE_NEUTRAL[spec.name] as number - spec.min) / span;
+  const neutralValue = GRADE_NEUTRAL[spec.name] as number;
+  const neutral = (neutralValue - spec.min) / span;
+  const isModified = Math.abs(value - neutralValue) > spec.step * 0.4;
+  const fillLeft = Math.min(fraction, neutral) * 100;
+  const fillWidth = Math.abs(fraction - neutral) * 100;
+  const semanticTrack: string | undefined = spec.name === 'temperature'
+    ? 'linear-gradient(90deg, #3c6ea8 0%, #2a2d31 50%, #c9863c 100%)'
+    : spec.name === 'tint'
+      ? 'linear-gradient(90deg, #3f9c67 0%, #2a2d31 50%, #b8529e 100%)'
+      : spec.name === 'hue'
+        ? 'linear-gradient(90deg, #c74b4b, #c7b84b, #4bc768, #4bc0c7, #5b6fc7, #c74bc0, #c74b4b)'
+        : undefined;
 
   const clampStep = useCallback((raw: number) => {
     const stepped = Math.round(raw / spec.step) * spec.step;
@@ -349,11 +359,14 @@ const ToneSlider = memo<{
           onCommit();
         }
       }}
-      className={`grid grid-cols-[64px_1fr_46px] items-center gap-2 rounded-sm
+      className={`grid grid-cols-[5.8em_1fr_3.9em] items-center gap-2 rounded-sm
         focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-500
         ${disabled ? 'opacity-40' : ''}`}
     >
-      <span className="text-ink-400 truncate" style={{ fontSize: GRADE_TYPE.label }}>{spec.label}</span>
+      <span className={`truncate flex items-center gap-1 ${isModified ? 'text-ink-200' : 'text-ink-400'}`} style={{ fontSize: GRADE_TYPE.label }}>
+        {isModified && <span className="w-[4px] h-[4px] rounded-full bg-accent-500 flex-shrink-0" aria-hidden="true" />}
+        <span className="truncate">{spec.label}</span>
+      </span>
 
       <div
         ref={trackRef}
@@ -362,11 +375,21 @@ const ToneSlider = memo<{
         title={`${spec.label} — drag to change, shift to fine-tune, double-click to reset`}
         className={`relative block ${disabled ? 'cursor-not-allowed' : 'cursor-ew-resize'}`}
       >
-        <span className="h-[4px] rounded-sm bg-ink-800 relative block">
-          <span aria-hidden="true" className="absolute -top-[2px] w-px h-[8px] bg-ink-700" style={{ left: `${neutral * 100}%` }} />
+        <span
+          className="h-[4px] rounded-full bg-ink-800 relative block"
+          style={semanticTrack ? { background: semanticTrack } : undefined}
+        >
+          <span aria-hidden="true" className="absolute -top-[2px] w-px h-[8px] bg-white/30" style={{ left: `${neutral * 100}%` }} />
+          {!semanticTrack && (
+            <span
+              aria-hidden="true"
+              className="absolute top-0 bottom-0 rounded-full bg-accent-500/75 pointer-events-none"
+              style={{ left: `${fillLeft}%`, width: `${fillWidth}%` }}
+            />
+          )}
           <span
             aria-hidden="true"
-            className="absolute -top-[3px] w-[10px] h-[10px] rounded-full bg-accent-500 border border-ink-950"
+            className="absolute -top-[3px] w-[10px] h-[10px] rounded-full bg-ink-100 border-2 border-ink-950 shadow-[0_0_0_1px_rgb(var(--accent-500))]"
             style={{ left: `calc(${Math.min(1, Math.max(0, fraction)) * 100}% - 5px)` }}
           />
         </span>
@@ -433,6 +456,22 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
 }: ColorGradeDockProps) => {
   const rootRef = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
+  const [overflowOpen, setOverflowOpen] = useState(false);
+  const overflowRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!overflowOpen) return;
+    const onDown = (event: MouseEvent) => {
+      if (overflowRef.current && !overflowRef.current.contains(event.target as Node)) setOverflowOpen(false);
+    };
+    const onKey = (event: KeyboardEvent) => { if (event.key === 'Escape') setOverflowOpen(false); };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [overflowOpen]);
 
   // Measured before paint, so the tightest-layout fallback above never
   // reaches the screen as a flash of shrunken balls.
@@ -502,43 +541,39 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
       Auto balance
     </button>
   );
-  const pickers = (extra = '') => tools && (['black', 'neutral', 'white'] as const)
-    .map(mode => GRADE_TOOLS.find(tool => tool.mode === mode)!)
-    .map(tool => {
-      const armed = tools.pickMode === tool.mode;
-      return (
-        <button
-          key={tool.key}
-          type="button"
-          onClick={() => tools.onPickModeChange(armed ? null : tool.mode)}
-          disabled={disabled || !tools.canPick}
-          aria-pressed={armed}
-          title={tools.canPick
-            ? `${tool.hint} (${tool.key.toUpperCase()})`
-            : 'Step to the picture entering this grade to sample from it.'}
-          style={{ fontSize: GRADE_TYPE.button }}
-          className={`${HEADER_BUTTON} ${extra} ${armed ? '!border-accent-500 !text-accent-300 !bg-accent-500/15' : ''}`}
-        >
-          <tool.Icon className="w-3 h-3" />
-          {TOOL_NAMES[tool.mode as string]}
-        </button>
-      );
-    });
-  const gradeCommands = (
-    <>
-      {onImportLut && (
-        <button
-          type="button"
-          onClick={onImportLut}
-          disabled={disabled}
-          title="Bring a .cube or .3dl in as its own step in the chain"
-          style={{ fontSize: GRADE_TYPE.button }}
-          className={HEADER_BUTTON}
-        >
-          <Upload className="w-3 h-3" />
-          Import LUT
-        </button>
-      )}
+  const pickerSegmented = tools && (
+    <span role="group" aria-label="Colour pickers" className="inline-flex rounded border border-ink-750 bg-ink-900 overflow-hidden divide-x divide-ink-750 flex-shrink-0">
+      {(['black', 'neutral', 'white'] as const)
+        .map(mode => GRADE_TOOLS.find(tool => tool.mode === mode)!)
+        .map(tool => {
+          const armed = tools.pickMode === tool.mode;
+          return (
+            <button
+              key={tool.key}
+              type="button"
+              onClick={() => tools.onPickModeChange(armed ? null : tool.mode)}
+              disabled={disabled || !tools.canPick}
+              aria-pressed={armed}
+              title={tools.canPick
+                ? `${tool.hint} (${tool.key.toUpperCase()})`
+                : 'Step to the picture entering this grade to sample from it.'}
+              style={{ fontSize: GRADE_TYPE.button }}
+              className={`h-[21px] px-2 inline-flex items-center gap-1 whitespace-nowrap transition-colors disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-accent-500 ${
+                armed
+                  ? 'bg-accent-500/20 text-accent-300 font-semibold'
+                  : 'text-ink-400 hover:text-ink-100 hover:bg-ink-850'
+              }`}
+            >
+              <tool.Icon className="w-3 h-3" />
+              {TOOL_NAMES[tool.mode as string]}
+            </button>
+          );
+        })}
+    </span>
+  );
+
+  const overflowMenu = (
+    <div ref={overflowRef} className="relative flex-shrink-0 flex items-center gap-1">
       <button
         type="button"
         onClick={() => onApply(GRADE_NEUTRAL)}
@@ -548,23 +583,70 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
         className={HEADER_BUTTON}
       >
         <RotateCcw className="w-3 h-3" />
-        Reset all
+        Reset
       </button>
-      {onSaveTemplate && (
-        <button
-          type="button"
-          onClick={onSaveTemplate}
-          disabled={disabled}
-          title="Save this grade as a filter template"
-          style={{ fontSize: GRADE_TYPE.button }}
-          className={HEADER_BUTTON}
-        >
-          <Save className="w-3 h-3" />
-          Save as template
-        </button>
+      {(onImportLut || onSaveTemplate) && (
+        <>
+          <button
+            type="button"
+            onClick={() => setOverflowOpen(open => !open)}
+            disabled={disabled}
+            aria-expanded={overflowOpen}
+            aria-haspopup="menu"
+            title="LUTs & grade templates"
+            className={`${HEADER_BUTTON} !px-1.5`}
+          >
+            <MoreHorizontal className="w-3.5 h-3.5" />
+          </button>
+          {overflowOpen && (
+            <div
+              role="menu"
+              className="absolute right-0 bottom-full mb-1 w-44 rounded-md border border-ink-700 bg-ink-850 shadow-xl py-1 z-50"
+            >
+              {onImportLut && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setOverflowOpen(false); onImportLut(); }}
+                  className="w-full px-3 py-1.5 text-left text-[11.5px] text-ink-200 hover:bg-ink-800 flex items-center gap-2"
+                >
+                  <Upload className="w-3.5 h-3.5 text-ink-400" />
+                  Import LUT…
+                </button>
+              )}
+              {onSaveTemplate && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => { setOverflowOpen(false); onSaveTemplate(); }}
+                  className="w-full px-3 py-1.5 text-left text-[11.5px] text-ink-200 hover:bg-ink-800 flex items-center gap-2"
+                >
+                  <Save className="w-3.5 h-3.5 text-ink-400" />
+                  Save as template…
+                </button>
+              )}
+              <div className="my-1 border-t border-ink-800" />
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => { setOverflowOpen(false); onApply(GRADE_NEUTRAL); }}
+                className="w-full px-3 py-1.5 text-left text-[11.5px] text-bad-400 hover:bg-ink-800 flex items-center gap-2"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset all controls
+              </button>
+            </div>
+          )}
+        </>
       )}
-    </>
+    </div>
   );
+
+  const sideSliderGroups: { title: string; names: ScalarSpec['name'][] }[] = [
+    { title: 'White Balance', names: ['temperature', 'tint'] },
+    { title: 'Tone & Contrast', names: ['contrast', 'pivot', 'brightness'] },
+    { title: 'Color', names: ['saturation', 'hue'] },
+  ];
   const title = (
     <div className="h-7 flex-shrink-0 flex items-stretch gap-2.5 pr-2 bg-ink-850 border-b border-ink-800">
       <span className="w-[3px] bg-accent-500 flex-shrink-0" aria-hidden="true" />
@@ -603,7 +685,7 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
           {matchToggle}
           {matchSource('w-full')}
           {autoBalance('justify-center')}
-          {tools && <div className="grid grid-cols-3 gap-1.5">{pickers('justify-center')}</div>}
+          {pickerSegmented && <div className="flex justify-center">{pickerSegmented}</div>}
         </div>
         <div className="flex flex-col gap-2 px-3 py-2.5 border-b border-ink-850">
           {sectionTitle('Wheels')}
@@ -624,24 +706,33 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
             ))}
           </div>
         </div>
-        <div className="flex flex-col gap-2 px-3 py-2.5 border-b border-ink-850">
-          {sectionTitle('Adjust')}
-          <div className="flex flex-col" style={{ gap: 6 }}>
-            {SCALAR_SPECS.map(spec => (
-              <div key={spec.name} style={{ minHeight: toneRowHeight(SIDE_BASE_PX) }} className="grid items-center">
-                <ToneSlider
-                  spec={spec}
-                  value={values[spec.name]}
-                  disabled={disabled}
-                  onChange={(value) => setScalar(spec.name, value)}
-                  onCommit={onCommit}
-                  onReset={() => onApply({ ...values, [spec.name]: GRADE_NEUTRAL[spec.name] })}
-                />
+        <div className="flex flex-col gap-3 px-3 py-2.5 border-b border-ink-850">
+          {sideSliderGroups.map(group => (
+            <div key={group.title} className="flex flex-col gap-1.5">
+              {sectionTitle(group.title)}
+              <div className="flex flex-col" style={{ gap: 6 }}>
+                {group.names.map(name => {
+                  const spec = SCALAR_SPECS.find(s => s.name === name)!;
+                  return (
+                    <div key={spec.name} style={{ minHeight: toneRowHeight(SIDE_BASE_PX) }} className="grid items-center">
+                      <ToneSlider
+                        spec={spec}
+                        value={values[spec.name]}
+                        disabled={disabled}
+                        onChange={(value) => setScalar(spec.name, value)}
+                        onCommit={onCommit}
+                        onReset={() => onApply({ ...values, [spec.name]: GRADE_NEUTRAL[spec.name] })}
+                      />
+                    </div>
+                  );
+                })}
               </div>
-            ))}
-          </div>
+            </div>
+          ))}
         </div>
-        <div className="flex flex-wrap gap-1.5 px-3 py-2.5">{gradeCommands}</div>
+        <div className="flex items-center justify-between gap-1.5 px-3 py-2.5">
+          {overflowMenu}
+        </div>
       </div>
     );
   }
@@ -679,9 +770,9 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
             </>
           )}
           {autoBalance()}
-          {pickers()}
+          {pickerSegmented}
           <span className="w-px h-4 bg-ink-750 mx-0.5" aria-hidden="true" />
-          {gradeCommands}
+          {overflowMenu}
         </div>
       </div>
 

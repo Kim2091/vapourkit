@@ -192,10 +192,17 @@ export const Trackball = memo<TrackballProps>(({
 
   const radius = size / 2;
   const columns = readoutColumns(size, basePx);
+  const isModified = Math.abs(value.r - neutral.r) > 0.0005
+    || Math.abs(value.g - neutral.g) > 0.0005
+    || Math.abs(value.b - neutral.b) > 0.0005
+    || Math.abs(value.m - neutral.m) > 0.0005;
+  const neutralFraction = (neutral.m - range.min) / (range.max - range.min);
+  const masterFillLeft = Math.min(masterFraction, neutralFraction) * 100;
+  const masterFillWidth = Math.abs(masterFraction - neutralFraction) * 100;
 
   return (
     <div
-      className="flex flex-col items-center gap-1.5 flex-shrink-0"
+      className="group/ball flex flex-col items-center gap-1.5 flex-shrink-0"
       style={{ width: trackballColumnWidth(size, basePx) }}
     >
       <div
@@ -208,9 +215,10 @@ export const Trackball = memo<TrackballProps>(({
         onMouseDown={(event) => begin('disc', event)}
         onDoubleClick={resetBall}
         onKeyDown={onDiscKeyDown}
-        title={`${label} — drag to push colour, double-click to reset`}
-        className={`relative rounded-full border border-ink-700 select-none touch-none
+        title={`${label} — drag to push colour, shift for fine, double-click to reset`}
+        className={`relative rounded-full border select-none touch-none transition-colors
           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500
+          ${isModified ? 'border-accent-500/60' : 'border-ink-700'}
           ${disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-crosshair'}`}
         style={{
           width: size,
@@ -224,11 +232,14 @@ export const Trackball = memo<TrackballProps>(({
         <span
           aria-hidden="true"
           className="absolute inset-0 rounded-full pointer-events-none"
-          style={{ background: 'radial-gradient(circle, rgba(20,22,24,0.96) 12%, rgba(20,22,24,0) 72%)' }}
+          style={{ background: 'radial-gradient(circle, rgba(20,22,24,0.96) 14%, rgba(20,22,24,0) 72%)' }}
         />
+        {/* Neutral crosshair */}
+        <span aria-hidden="true" className="absolute left-1/2 top-[15%] bottom-[15%] w-px bg-white/10 pointer-events-none" />
+        <span aria-hidden="true" className="absolute top-1/2 left-[15%] right-[15%] h-px bg-white/10 pointer-events-none" />
         <span
           aria-hidden="true"
-          className="absolute rounded-full bg-white border border-ink-950 pointer-events-none shadow"
+          className="absolute rounded-full bg-white border-2 border-ink-950 pointer-events-none shadow-[0_0_0_1px_rgba(63,185,166,0.85)]"
           style={{
             width: 11,
             height: 11,
@@ -249,24 +260,42 @@ export const Trackball = memo<TrackballProps>(({
         onDoubleClick={resetMaster}
         title={`${label} master — drag to change, double-click to reset`}
         style={{ width: size }}
-        className={`h-[3px] rounded-sm bg-ink-800 relative
+        className={`h-[4px] rounded-full bg-ink-800 relative
           focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 focus-visible:ring-offset-2 focus-visible:ring-offset-ink-900
           ${disabled ? 'opacity-40 cursor-not-allowed' : 'cursor-ew-resize'}`}
       >
-        <span aria-hidden="true" className="absolute left-1/2 -top-0.5 w-px h-[7px] bg-ink-700" />
+        <span aria-hidden="true" className="absolute left-1/2 -top-0.5 w-px h-[8px] bg-ink-600" />
         <span
           aria-hidden="true"
-          className="absolute -top-[3px] w-[9px] h-[9px] rounded-full bg-ink-400 border border-ink-950"
+          className="absolute top-0 bottom-0 rounded-full bg-accent-500/70 pointer-events-none"
+          style={{ left: `${masterFillLeft}%`, width: `${masterFillWidth}%` }}
+        />
+        <span
+          aria-hidden="true"
+          className="absolute -top-[2.5px] w-[9px] h-[9px] rounded-full bg-ink-100 border border-ink-950"
           style={{ left: `calc(${Math.min(1, Math.max(0, masterFraction)) * 100}% - 4.5px)` }}
         />
       </div>
 
-      <span
-        className="font-display font-semibold uppercase tracking-[0.12em] text-ink-400 leading-none"
-        style={{ fontSize: GRADE_TYPE.label }}
-      >
-        {label}
-      </span>
+      <div className="flex items-center justify-center gap-1 leading-none">
+        {isModified && <span className="w-[5px] h-[5px] rounded-full bg-accent-500 flex-shrink-0" aria-hidden="true" />}
+        <span
+          className={`font-display font-semibold uppercase tracking-[0.12em] leading-none ${isModified ? 'text-ink-100' : 'text-ink-400'}`}
+          style={{ fontSize: GRADE_TYPE.label }}
+        >
+          {label}
+        </span>
+        {isModified && !disabled && (
+          <button
+            type="button"
+            onClick={resetAll}
+            title={`Reset ${label} ball and master`}
+            className="text-[10px] leading-none text-ink-500 hover:text-accent-300 opacity-0 group-hover/ball:opacity-100 focus-visible:opacity-100 transition-opacity"
+          >
+            ↺
+          </button>
+        )}
+      </div>
       <span className="text-ink-600 leading-none -mt-1" style={{ fontSize: GRADE_TYPE.hint }}>
         {hint}
       </span>

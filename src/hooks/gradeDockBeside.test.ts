@@ -11,6 +11,12 @@ describe('gradeDockBeside', () => {
     expect(gradeDockBeside(pane(5120), 1440, 16 / 9)).toBe(true);
   });
 
+  it('stands the controls beside the picture for a 21:9 video on a 21:9 window (even with timeline open)', () => {
+    expect(gradeDockBeside(pane(3440), 1440, 3440 / 1440, 148)).toBe(true);
+    expect(gradeDockBeside(pane(2560), 1080, 3440 / 1440, 148)).toBe(true);
+    expect(gradeDockBeside(pane(2752), 1152, 3440 / 1440, 148)).toBe(true);
+  });
+
   it('keeps the dock below on 16:9 windows, where the picture uses the width', () => {
     for (const [w, h] of [[1200, 675], [1600, 900], [1920, 1080], [2560, 1440], [3840, 2160]]) {
       expect(gradeDockBeside(pane(w), h, 16 / 9)).toBe(false);

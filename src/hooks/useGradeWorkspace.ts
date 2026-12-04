@@ -27,18 +27,40 @@ interface UseGradeWorkspaceOptions {
   cropSourceSize: { width: number; height: number } | null;
   showQueue: boolean;
   settingsWidth: number;
+  timelineOpen?: boolean;
   addConsoleLog: (message: string) => void;
 }
 
 /**
- * Whether the grade's controls stand beside the picture rather than under it:
- * only when the picture still gets its full height and the scope column still
- * fits next to it, so the side layout is never worse than the dock below.
- * Height: the strip, the preview header, the scrubber and padding.
+ * Whether the grade's controls stand beside the picture rather than under it.
+ *
+ * True whenever:
+ *   1. The picture keeps its full height and the scope column still fits next
+ *      to it (16:9 video on 21:9/32:9), OR
+ *   2. On an ultrawide viewport (pane aspect >= 1.95), standing the dock on the
+ *      left alongside a 300px scope column gives a strictly LARGER video frame
+ *      than stealing 198–230px vertically for a bottom dock (e.g. a 21:9 video
+ *      on a 21:9 monitor, especially with the Track Editor open).
  */
-export function gradeDockBeside(paneWidth: number, windowHeight: number, aspect: number): boolean {
-  const pictureHeight = windowHeight - (45 + 37 + 41) - 24;
-  return solveScopeColumnWidth(paneWidth - GRADE_SIDE_DOCK_WIDTH, pictureHeight, aspect) > 0;
+export function gradeDockBeside(
+  paneWidth: number,
+  windowHeight: number,
+  aspect: number,
+  extraChromeHeight = 0,
+): boolean {
+  const pictureHeight = windowHeight - (45 + 37 + 41 + extraChromeHeight) - 24;
+  if (solveScopeColumnWidth(paneWidth - GRADE_SIDE_DOCK_WIDTH, pictureHeight, aspect) > 0) {
+    return true;
+  }
+  if (!(pictureHeight > 0) || !(aspect > 0) || paneWidth / Math.max(1, windowHeight) < 1.95) {
+    return false;
+  }
+  const dockHeight = windowHeight < GRADE_COMPACT_BELOW ? GRADE_DOCK_COMPACT_HEIGHT : GRADE_DOCK_HEIGHT;
+  const belowHeight = Math.max(0, pictureHeight - dockHeight);
+  const minScope = 300;
+  const besideWidth = Math.min(paneWidth - GRADE_SIDE_DOCK_WIDTH - minScope, pictureHeight * aspect);
+  const belowWidth = Math.min(paneWidth - minScope, belowHeight * aspect);
+  return besideWidth > belowWidth && besideWidth >= 480;
 }
 
 export function useGradeWorkspace({
@@ -51,6 +73,7 @@ export function useGradeWorkspace({
   cropSourceSize,
   showQueue,
   settingsWidth,
+  timelineOpen = false,
   addConsoleLog,
 }: UseGradeWorkspaceOptions) {
   const { isOpen: chainPreviewOpen, select: selectChainStep } = chainPreview;
@@ -84,13 +107,20 @@ export function useGradeWorkspace({
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Grading is a mode, so it gets the window. A 16:9 window has no vertical
-  // room to spare and the dock is the thing that needs width, so while a grade
-  // is open the settings column folds to a strip and the preview column — dock
-  // included — takes what it was using. One click brings the column back for
-  // as long as this grade stays open.
+  // Grading is a mode, so on 16:9 windows the settings column folds to a strip
+  // and the preview + dock take the width. On 21:9 ultrawide monitors where the
+  // side dock + full-height preview + 4-up scopes STILL fit alongside the linear
+  // right-hand pipeline column, keep the linear pipeline open by default.
   const [settingsRevealed, setSettingsRevealed] = useState(false);
-  const gradeFocus = Boolean(colorGrade.editor) && !settingsRevealed;
+  const extraChromeHeight = timelineOpen ? 148 : 0;
+  const sourceAspect = cropSourceSize && cropSourceSize.height > 0
+    ? cropSourceSize.width / cropSourceSize.height
+    : 16 / 9;
+  const paneWithSettings = windowWidth - 63 - (showQueue ? 240 : 0) - 5 - settingsWidth;
+  const ultrawideFitsPipeline = Boolean(colorGrade.editor)
+    && paneWithSettings - GRADE_SIDE_DOCK_WIDTH - 300 >= 860
+    && gradeDockBeside(paneWithSettings, windowHeight, sourceAspect, extraChromeHeight);
+  const gradeFocus = Boolean(colorGrade.editor) && !settingsRevealed && !ultrawideFitsPipeline;
 
   useEffect(() => {
     if (!colorGrade.editor) setSettingsRevealed(false);
@@ -121,17 +151,14 @@ export function useGradeWorkspace({
     - (showQueue ? 240 : 0)
     - (gradeFocus ? 34 : 5 + settingsWidth);
 
-  const sourceAspect = cropSourceSize && cropSourceSize.height > 0
-    ? cropSourceSize.width / cropSourceSize.height
-    : 16 / 9;
-
   // On a wide, short window (21:9, 32:9) the dock under the picture spends the
   // one thing that window is short of. The controls go beside the picture
   // instead, as a column, when that costs nothing: the picture still gets its
   // full height and the scope column still fits beside it. Anywhere that does
   // not hold, a 16:9 window above all, the dock stays below, because a column
   // would take width the picture or the scopes were using.
-  const dockBeside = Boolean(colorGrade.editor) && gradeDockBeside(gradePaneWidth, windowHeight, sourceAspect);
+  const dockBeside = Boolean(colorGrade.editor)
+    && gradeDockBeside(gradePaneWidth, windowHeight, sourceAspect, extraChromeHeight);
   // What the viewer and its scope column have once the side dock is taken out.
   const gradeViewerWidth = gradePaneWidth - (dockBeside ? GRADE_SIDE_DOCK_WIDTH : 0);
 
@@ -142,9 +169,14 @@ export function useGradeWorkspace({
     }
     const dockHeight = dockBeside ? 0
       : windowHeight < GRADE_COMPACT_BELOW ? GRADE_DOCK_COMPACT_HEIGHT : GRADE_DOCK_HEIGHT;
-    const pictureHeight = windowHeight - (45 + 37 + dockHeight + 41) - 24;
-    return solveScopeColumnWidth(gradeViewerWidth, pictureHeight, sourceAspect);
-  }, [colorGrade.editor, scopeColumnOverride, gradeViewerWidth, dockBeside, windowHeight, sourceAspect]);
+    const pictureHeight = windowHeight - (45 + 37 + dockHeight + 41 + extraChromeHeight) - 24;
+    const autoWidth = solveScopeColumnWidth(gradeViewerWidth, pictureHeight, sourceAspect);
+    if (autoWidth > 0) return autoWidth;
+    // On 21:9 ultrawides grading a 21:9 video in side-dock mode, keep a crisp 300px
+    // scope column beside the picture instead of dropping scopes completely.
+    if (dockBeside && gradeViewerWidth >= 900) return clampScopeColumnWidth(300, gradeViewerWidth);
+    return 0;
+  }, [colorGrade.editor, scopeColumnOverride, gradeViewerWidth, dockBeside, windowHeight, sourceAspect, extraChromeHeight]);
 
   const gradeStepLabel = useMemo(() => {
     if (!colorGrade.editor || !activeFilterEditor) return '';
