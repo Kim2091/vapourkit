@@ -46,6 +46,10 @@ export interface TrackRow {
   enabled: boolean;
   /** The output's default track of its kind. */
   isDefault?: boolean;
+  /** Embedded audio stream ordinal in the source file (preserves identity when rows are reordered). */
+  sourceOrdinal?: number;
+  /** External audio file path when this row comes from an added external track. */
+  externalPath?: string;
 }
 
 interface TimelinePanelProps {
@@ -95,7 +99,7 @@ interface TimelinePanelProps {
   /** True when the playhead is on a different clip than the currently selected clip. */
   playheadWarning?: boolean;
   /** Live render progress mapped onto V1 clips while processing. */
-  renderProgress?: { currentFrame?: number; percentage?: number; fps?: number } | null;
+  renderProgress?: { currentFrame?: number; totalFrames?: number; percentage?: number; fps?: number } | null;
 }
 
 const GUTTER = 150;
@@ -176,33 +180,35 @@ function usePosters(paths: string[], enabled: boolean): Record<string, string> {
   return loaded;
 }
 
-/** One waveform peak array per (file, audio track index), fetched once. */
+/** One waveform peak array per (file, audio stream ordinal), cached on success only. */
 const waveforms = new Map<string, Promise<number[] | null>>();
 function waveformFor(path: string, audioIndex: number): Promise<number[] | null> {
   const key = `${path}::${audioIndex}`;
   let entry = waveforms.get(key);
   if (!entry) {
-    entry = window.electronAPI.getAudioWaveform?.(path, audioIndex).catch(() => null) ?? Promise.resolve(null);
+    entry = (window.electronAPI.getAudioWaveform?.(path, audioIndex).catch(() => null) ?? Promise.resolve(null))
+      .then(peaks => {
+        if (!peaks || peaks.length === 0) waveforms.delete(key);
+        return peaks;
+      });
     waveforms.set(key, entry);
   }
   return entry;
 }
 
-function useWaveforms(paths: string[], audioCount: number): Record<string, number[]> {
+function useWaveforms(requests: Array<{ path: string; audioIndex: number }>): Record<string, number[]> {
   const [loaded, setLoaded] = useState<Record<string, number[]>>({});
-  const key = `${paths.join('\n')}::${audioCount}`;
+  const key = requests.map(r => `${r.path}::${r.audioIndex}`).join('\n');
   useEffect(() => {
-    if (paths.length === 0 || audioCount <= 0) return;
+    if (requests.length === 0) return;
     let live = true;
-    for (const path of paths) {
-      for (let i = 0; i < audioCount; i++) {
-        const cacheKey = `${path}::${i}`;
-        void waveformFor(path, i).then(peaks => {
-          if (live && peaks && peaks.length > 0) {
-            setLoaded(current => current[cacheKey] === peaks ? current : { ...current, [cacheKey]: peaks });
-          }
-        });
-      }
+    for (const { path, audioIndex } of requests) {
+      const cacheKey = `${path}::${audioIndex}`;
+      void waveformFor(path, audioIndex).then(peaks => {
+        if (live && peaks && peaks.length > 0) {
+          setLoaded(current => current[cacheKey] === peaks ? current : { ...current, [cacheKey]: peaks });
+        }
+      });
     }
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -366,9 +372,13 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
   const tracksHeight = rows.height;
   const trackAreaHeight = customTrackAreaH ?? (RULER_H + tracksHeight);
 
+  const paneResizeCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { paneResizeCleanupRef.current?.(); }, []);
+
   const beginPaneResize = useCallback((event: React.MouseEvent) => {
     if (event.button !== 0) return;
     event.preventDefault();
+    paneResizeCleanupRef.current?.();
     const startY = event.clientY;
     const startH = trackAreaHeight;
     setResizingPane(true);
@@ -376,15 +386,17 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
       const next = Math.max(MIN_TRACK_AREA_H, Math.min(MAX_TRACK_AREA_H, startH + (startY - move.clientY)));
       setCustomTrackAreaH(next);
     };
-    const onUp = () => {
+    const cleanup = () => {
       setResizingPane(false);
       window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('mouseup', cleanup);
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
+      paneResizeCleanupRef.current = null;
     };
+    paneResizeCleanupRef.current = cleanup;
     window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('mouseup', cleanup);
     document.body.style.cursor = 'ns-resize';
     document.body.style.userSelect = 'none';
   }, [trackAreaHeight]);
@@ -564,7 +576,28 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
     () => sourcePaths.filter(path => timeline.sources[path]?.hasAudio),
     [sourcePaths, timeline.sources],
   );
-  const waveformMap = useWaveforms(audioSourcePaths, audioTrackList.length);
+  const waveformRequests = useMemo(() => {
+    const seen = new Set<string>();
+    const out: Array<{ path: string; audioIndex: number }> = [];
+    const add = (path: string, audioIndex: number) => {
+      const k = `${path}::${audioIndex}`;
+      if (!seen.has(k)) {
+        seen.add(k);
+        out.push({ path, audioIndex });
+      }
+    };
+    audioTrackList.forEach((row, rowIdx) => {
+      if (!row.enabled) return;
+      if (row.externalPath) {
+        add(row.externalPath, 0);
+      } else {
+        const ordinal = row.sourceOrdinal ?? rowIdx;
+        for (const path of audioSourcePaths) add(path, ordinal);
+      }
+    });
+    return out;
+  }, [audioSourcePaths, audioTrackList]);
+  const waveformMap = useWaveforms(waveformRequests);
 
   // Ruler labels for what is in view only: an hour at frame scale is a lot of labels.
   const { ticks, minorStepPx } = useMemo(() => {
@@ -885,9 +918,14 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
               const name = clipName(p, clipNumber);
               const length = itemLength(shown, p.item);
 
-              // Live render map state when processing
+              // Live render map state when processing — project output frames onto
+              // input timeline frames so 2x interpolation / IVTC chains map accurately.
               const renderFrame = disabled && renderProgress
-                ? (renderProgress.currentFrame ?? (renderProgress.percentage !== undefined ? Math.round((renderProgress.percentage / 100) * total) : null))
+                ? (renderProgress.currentFrame !== undefined && renderProgress.totalFrames && renderProgress.totalFrames > 0
+                    ? Math.round((renderProgress.currentFrame / renderProgress.totalFrames) * total)
+                    : renderProgress.percentage !== undefined
+                      ? Math.round((renderProgress.percentage / 100) * total)
+                      : renderProgress.currentFrame ?? null)
                 : null;
               const renderState: 'done' | 'active' | 'queued' | null = renderFrame === null
                 ? null
@@ -1040,8 +1078,11 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
                   {/* Sound and subtitles: the same piece, the same length.
                       Audio tracks draw real peak waveforms sliced to [clip.in, clip.out). */}
                   {rows.list.filter(row => row.kind !== 'video').map(({ kind, audioIndex, label, row, top, height }) => {
-                    const clipPeaks = isClip && kind === 'audio' && source?.hasAudio && row.enabled && p.item.kind === 'clip'
-                      ? waveformMap[`${p.item.source}::${Math.max(0, audioIndex)}`]
+                    const wfPath = row.externalPath ?? (p.item.kind === 'clip' ? p.item.source : null);
+                    const wfOrdinal = row.externalPath ? 0 : (row.sourceOrdinal ?? Math.max(0, audioIndex));
+                    const hasSoundForRow = Boolean(row.externalPath) || Boolean(source?.hasAudio);
+                    const clipPeaks = isClip && kind === 'audio' && hasSoundForRow && row.enabled && wfPath
+                      ? waveformMap[`${wfPath}::${wfOrdinal}`]
                       : undefined;
                     const startRatio = p.item.kind === 'clip' && source && source.frames > 0 ? p.item.in / source.frames : 0;
                     const endRatio = p.item.kind === 'clip' && source && source.frames > 0 ? p.item.out / source.frames : 1;
@@ -1051,7 +1092,7 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
                         className={`absolute rounded-[3px] overflow-hidden pointer-events-none ${
                           !isClip
                             ? 'border border-dashed border-ink-800'
-                            : kind === 'audio' && !source?.hasAudio
+                            : kind === 'audio' && !hasSoundForRow
                               ? 'border border-dashed border-ink-800'
                               : !row.enabled
                                 ? 'bg-ink-850'
@@ -1073,7 +1114,7 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
                             selected={selected}
                           />
                         )}
-                        {isClip && kind === 'audio' && !source?.hasAudio && width > 60 && (
+                        {isClip && kind === 'audio' && !hasSoundForRow && width > 60 && (
                           <span className="absolute inset-0 px-1.5 flex items-center gap-1 text-[9px] text-ink-600">
                             <VolumeX className="w-2.5 h-2.5 flex-shrink-0" />
                             <span className="truncate">no sound</span>
@@ -1113,7 +1154,11 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
             {/* Playhead (teal while rendering, amber when playhead & selected clip mismatch) */}
             {!empty && (() => {
               const liveFrame = disabled && renderProgress
-                ? (renderProgress.currentFrame ?? (renderProgress.percentage !== undefined ? Math.round((renderProgress.percentage / 100) * total) : playhead))
+                ? (renderProgress.currentFrame !== undefined && renderProgress.totalFrames && renderProgress.totalFrames > 0
+                    ? Math.round((renderProgress.currentFrame / renderProgress.totalFrames) * total)
+                    : renderProgress.percentage !== undefined
+                      ? Math.round((renderProgress.percentage / 100) * total)
+                      : renderProgress.currentFrame ?? playhead)
                 : playhead;
               const lineColor = disabled && renderProgress
                 ? 'bg-accent-400'

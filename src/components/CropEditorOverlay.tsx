@@ -147,24 +147,35 @@ export function CropEditorOverlay({
     const bottomEdge = sourceSize.height - drag.origin.bottom;
     let next = { ...drag.origin };
 
+    // Hold Alt to temporarily disable Mod-2 snapping for 1px fine adjustments.
+    const useMod2 = mod2 && !event.altKey;
+
     if (drag.mode === 'move') {
       const deltaX = point.x - drag.startX;
       const deltaY = point.y - drag.startY;
       const selectionWidth = sourceSize.width - drag.origin.left - drag.origin.right;
       const selectionHeight = sourceSize.height - drag.origin.top - drag.origin.bottom;
-      next.left = clamp(drag.origin.left + deltaX, 0, sourceSize.width - selectionWidth);
-      next.right = sourceSize.width - selectionWidth - next.left;
-      next.top = clamp(drag.origin.top + deltaY, 0, sourceSize.height - selectionHeight);
-      next.bottom = sourceSize.height - selectionHeight - next.top;
-    } else {
-      if (drag.mode.includes('w')) next.left = clamp(point.x, 0, rightEdge - 1);
-      if (drag.mode.includes('e')) next.right = clamp(sourceSize.width - point.x, 0, sourceSize.width - drag.origin.left - 1);
-      if (drag.mode.includes('n')) next.top = clamp(point.y, 0, bottomEdge - 1);
-      if (drag.mode.includes('s')) next.bottom = clamp(sourceSize.height - point.y, 0, sourceSize.height - drag.origin.top - 1);
+      const maxLeft = Math.max(0, sourceSize.width - selectionWidth);
+      const maxTop = Math.max(0, sourceSize.height - selectionHeight);
+      const snappedLeft = useMod2
+        ? clamp(snapEven(drag.origin.left + deltaX), 0, Math.floor(maxLeft / 2) * 2)
+        : clamp(Math.round(drag.origin.left + deltaX), 0, maxLeft);
+      const snappedTop = useMod2
+        ? clamp(snapEven(drag.origin.top + deltaY), 0, Math.floor(maxTop / 2) * 2)
+        : clamp(Math.round(drag.origin.top + deltaY), 0, maxTop);
+      return {
+        left: snappedLeft,
+        right: Math.max(0, sourceSize.width - selectionWidth - snappedLeft),
+        top: snappedTop,
+        bottom: Math.max(0, sourceSize.height - selectionHeight - snappedTop),
+      };
     }
 
-    // Hold Alt to temporarily disable Mod-2 snapping for 1px fine adjustments.
-    const useMod2 = mod2 && !event.altKey;
+    if (drag.mode.includes('w')) next.left = clamp(point.x, 0, rightEdge - 1);
+    if (drag.mode.includes('e')) next.right = clamp(sourceSize.width - point.x, 0, sourceSize.width - drag.origin.left - 1);
+    if (drag.mode.includes('n')) next.top = clamp(point.y, 0, bottomEdge - 1);
+    if (drag.mode.includes('s')) next.bottom = clamp(sourceSize.height - point.y, 0, sourceSize.height - drag.origin.top - 1);
+
     return clampCrop(next, useMod2);
   }, [clampCrop, mod2, pointFromEvent, sourceSize]);
 

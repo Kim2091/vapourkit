@@ -162,31 +162,39 @@ export const VideoPreviewPanel = memo<VideoPreviewPanelProps>(({
   const [previewImageSize, setPreviewImageSize] = useState<{ width: number; height: number } | null>(null);
   const [resizingScopes, setResizingScopes] = useState(false);
   const [dismissedPreviewError, setDismissedPreviewError] = useState<string | null>(null);
+  useEffect(() => {
+    if (!previewError) setDismissedPreviewError(null);
+  }, [previewError]);
   const showPreviewError = previewError ? previewError !== dismissedPreviewError : false;
   const parsedPreviewError = showPreviewError && previewError ? splitNotificationMessage(previewError) : null;
   const showClipping = gradePreview?.showClipping ?? false;
   const picking = gradePreview?.pickMode != null;
   useToolShortcuts(gradePreview?.toolRail ?? null);
   const cropEditor = activeFilterEditor?.editor?.type === 'crop' ? activeFilterEditor.editor : null;
+  const scopeResizeCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { scopeResizeCleanupRef.current?.(); }, []);
 
   // Dragging left widens the column, so the delta is subtracted. The parent
   // owns the clamping: it is the one that knows the pane's width.
   const beginScopeResize = useCallback((event: React.MouseEvent) => {
     if (!onScopeColumnResize) return;
     event.preventDefault();
+    scopeResizeCleanupRef.current?.();
     const startX = event.clientX;
     const startWidth = scopeColumnWidth;
     setResizingScopes(true);
     const onMove = (move: MouseEvent) => onScopeColumnResize(startWidth - (move.clientX - startX));
-    const onUp = () => {
+    const cleanup = () => {
       setResizingScopes(false);
       window.removeEventListener('mousemove', onMove);
-      window.removeEventListener('mouseup', onUp);
+      window.removeEventListener('mouseup', cleanup);
       document.body.style.cursor = '';
       document.body.style.userSelect = '';
+      scopeResizeCleanupRef.current = null;
     };
+    scopeResizeCleanupRef.current = cleanup;
     window.addEventListener('mousemove', onMove);
-    window.addEventListener('mouseup', onUp);
+    window.addEventListener('mouseup', cleanup);
     document.body.style.cursor = 'ew-resize';
     document.body.style.userSelect = 'none';
   }, [onScopeColumnResize, scopeColumnWidth]);

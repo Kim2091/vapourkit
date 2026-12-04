@@ -131,7 +131,7 @@ export const ActionBar = memo(function ActionBar({
   const noEnabledFilters = !clipsHaveSteps && !filters.some(f => f.enabled);
   const partialUnfiltered = !noEnabledFilters && unfilteredClipCount > 0;
   const showNoFiltersWarning = (noEnabledFilters || partialUnfiltered) && !isProcessing && !showQueue;
-  const isStuck = !isProcessing && upscaleProgress?.type === 'progress';
+  const isStuck = !isProcessing && !isQueueStarted && upscaleProgress?.type === 'progress';
 
   const state: { label: string; tone: string } = isStopping
     ? { label: 'Stopping', tone: 'border-warn-500/40 bg-warn-500/12 text-warn-400' }

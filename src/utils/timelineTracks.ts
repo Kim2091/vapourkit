@@ -42,7 +42,13 @@ export function timelineTrackRows(
     return headline.secondary ? `${headline.primary} · ${headline.secondary}` : headline.primary;
   };
   return {
-    audio: audio.map((lane, index) => ({ name: name('audio', index, lane), enabled: lane.enabled, isDefault: lane.isDefault })),
+    audio: audio.map((lane, index) => ({
+      name: name('audio', index, lane),
+      enabled: lane.enabled,
+      isDefault: lane.isDefault,
+      sourceOrdinal: lane.origin === 'source' ? lane.ordinal : undefined,
+      externalPath: lane.origin === 'external' ? lane.external?.path : undefined,
+    })),
     subtitles: subtitles.map((lane, index) => ({ name: name('subtitle', index, lane), enabled: lane.enabled, isDefault: lane.isDefault })),
   };
 }

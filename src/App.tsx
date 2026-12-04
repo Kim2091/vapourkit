@@ -1030,12 +1030,15 @@ function App() {
   useEffect(() => {
     if (wasTimelineActive.current === timelineActive) return;
     wasTimelineActive.current = timelineActive;
-    void closeChainPreview();
     updatePreviewFrame(null);
     // Either way there is a picture to show: the edit's first frame, or the
     // loaded video's. Leaving it blank read as the video having gone.
     setPlayheadFrame(0);
-    void handleSeekFrame(0);
+    if (chainPreviewOpen) {
+      void closeChainPreview().then(() => seekFrameRef.current(0));
+    } else {
+      void seekFrameRef.current(0);
+    }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timelineActive]);
 
@@ -1065,9 +1068,9 @@ function App() {
     if (!timelineActive) return;
     const at = Math.max(0, Math.min(playheadFrame ?? 0, timelineFrames - 1));
     if (chainPreviewOpen) {
-      void closeChainPreview().then(() => handleSeekFrame(at));
+      void closeChainPreview().then(() => seekFrameRef.current(at));
     } else {
-      void handleSeekFrame(at);
+      void seekFrameRef.current(at);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [editedTimeline]);
@@ -1089,9 +1092,10 @@ function App() {
   // The editor cuts the loaded video and nothing else. A timeline saved from
   // another video (the last session's, or one loaded since) is not this
   // video's edit, so it starts again from this one.
+  // Never wipe the project timeline while browsing single videos inside the Queue.
   const loadedPath = videoInfo?.path ?? null;
   useEffect(() => {
-    if (!loadedPath) return;
+    if (!loadedPath || queueStore.showQueue) return;
     const sources = Object.keys(getTimeline().sources);
     if (sources.length === 0 || (sources.length === 1 && sources[0] === loadedPath)) return;
     applyTimelineEdit(EMPTY_TIMELINE);
@@ -1165,6 +1169,47 @@ function App() {
   // A visual editor has keys of its own; the editing keys wait until it closes.
   useTimelineShortcuts(timelineActive && !activeFilterEditorId, handleTimelineKey, APP_TIMELINE_KEYS);
 
+  // Scrubber owns Space/Arrow/Home/End while closed; when the Track Editor
+  // replaces Scrubber, keep those same transport/stepping keys active.
+  const togglePlaybackRef = useRef(handleTogglePlayback);
+  togglePlaybackRef.current = handleTogglePlayback;
+  const pausePlaybackRef = useRef(pausePlayback);
+  pausePlaybackRef.current = pausePlayback;
+  const trackEditorOpen = tl.show && !queueStore.showQueue;
+  useEffect(() => {
+    if (!trackEditorOpen || !stageVideo || isProcessing) return;
+    const maxFrame = Math.max(0, (stageVideo.frameCount ?? 1) - 1);
+    const fps = stageVideo.fps || 24;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      if (target?.isContentEditable) return;
+      if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') {
+        e.preventDefault();
+        pausePlaybackRef.current();
+        const grain = e.shiftKey ? Math.max(1, Math.round(fps)) : 1;
+        const delta = e.code === 'ArrowRight' ? grain : -grain;
+        const next = Math.max(0, Math.min(maxFrame, (playheadRef.current ?? 0) + delta));
+        void seekFrameRef.current(next);
+        return;
+      }
+      if (e.code === 'Home' || e.code === 'End') {
+        e.preventDefault();
+        pausePlaybackRef.current();
+        void seekFrameRef.current(e.code === 'Home' ? 0 : maxFrame);
+        return;
+      }
+      if (e.code === 'Space' && !e.repeat && tag !== 'BUTTON') {
+        e.preventDefault();
+        togglePlaybackRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [trackEditorOpen, stageVideo, isProcessing]);
+
   const handleOpenFilterEditor = useCallback(async (filter: Filter) => {
     if (!stageVideo) {
       notify.warning('Select a video first', 'A source frame is needed to use the visual filter editor.');
@@ -1172,6 +1217,10 @@ function App() {
     }
 
     setShowPreview(true);
+    // Crop overlays render on the unprocessed source frame, not the chain preview canvas.
+    if (filter.editor?.type !== 'colorGrade' && chainPreviewOpen) {
+      void closeChainPreview();
+    }
     setActiveFilterEditorId(filter.id);
 
     const frameNumber = playheadFrame ?? 0;
@@ -1195,7 +1244,7 @@ function App() {
       console.warn('Failed to load frame for visual filter editor:', error);
       notify.error('Crop editor unavailable', 'Could not load a source frame for the editor.');
     }
-  }, [playheadFrame, updatePreviewFrame, stageVideo, timelineActive, getTimeline]);
+  }, [playheadFrame, updatePreviewFrame, stageVideo, timelineActive, getTimeline, chainPreviewOpen, closeChainPreview]);
 
   const handleFilterParametersChange = useCallback((filterId: string, parameters: FilterParameterValues) => {
     setWorkflowFilters(workflowFilters.map(filter => filter.id === filterId ? { ...filter, parameters } : filter));
@@ -1298,28 +1347,37 @@ function App() {
   // A clip's own steps get their tables the same way: the result lands on
   // the step in that clip's workflow when the job ends, or nowhere if the
   // clip, its workflow or the step is gone by then.
+  const defaultFiltersRef = useRef(filters);
+  defaultFiltersRef.current = filters;
   const beginClipStepPatch = useCallback((stepId: string) => {
     const clipId = selectedClipId;
     return (change: (step: Filter) => Filter): boolean => {
       if (!clipId) return false;
-      const clip = getTimeline().items.find(item => item.id === clipId);
-      const steps = clip?.kind === 'clip' ? clip.workflow : undefined;
-      if (!steps || !steps.some(step => step.id === stepId)) return false;
-      applyTimelineEdit(current => setClipWorkflow(
-        current, clipId, steps.map(step => step.id === stepId ? change(step) : step),
-      ));
-      return true;
+      let applied = false;
+      applyTimelineEdit(current => {
+        const clip = current.items.find(item => item.id === clipId);
+        if (!clip || clip.kind !== 'clip') return current;
+        const baseSteps = clip.workflow ?? defaultFiltersRef.current;
+        if (!baseSteps.some(step => step.id === stepId)) return current;
+        applied = true;
+        return setClipWorkflow(
+          current,
+          clipId,
+          baseSteps.map(step => (step.id === stepId ? change(step) : step)),
+        );
+      });
+      return applied;
     };
-  }, [selectedClipId, getTimeline, applyTimelineEdit]);
+  }, [selectedClipId, applyTimelineEdit]);
   const lutSteps = useLutSteps({
     filters: workflowFilters,
-    beginStepPatch: clipWorkflow ? beginClipStepPatch : beginStepPatch,
+    beginStepPatch: selectedClip ? beginClipStepPatch : beginStepPatch,
     videoInfo: stageVideo,
     segment: previewSegment,
     playheadFrame,
     currentWorkflow,
     samplePair: chainPreview.samplePair,
-    previewOpen: chainPreview.isOpen,
+    previewOpen: chainPreview.isOpen && !chainPreview.isStale,
     addConsoleLog,
   });
   const lutPanel = useMemo<LutPanelActions>(() => ({
@@ -1761,7 +1819,7 @@ function App() {
                     onOpenFilterEditor={handleOpenFilterEditor}
                     openEditorId={activeFilterEditorId}
                     lut={lutPanel}
-                    beginStepPatch={clipWorkflow ? beginClipStepPatch : beginStepPatch}
+                    beginStepPatch={selectedClip ? beginClipStepPatch : beginStepPatch}
                     chainEpoch={chainEpoch}
                   />
 
@@ -1835,6 +1893,7 @@ function App() {
             playheadWarning={Boolean(scopeMismatchInfo)}
             renderProgress={isProcessing && upscaleProgress ? {
               currentFrame: upscaleProgress.currentFrame,
+              totalFrames: upscaleProgress.totalFrames,
               percentage: upscaleProgress.percentage,
               fps: upscaleProgress.fps,
             } : null}

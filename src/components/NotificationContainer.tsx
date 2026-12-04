@@ -43,14 +43,14 @@ export function NotificationContainer() {
         <NotificationToast
           key={notification.id}
           notification={notification}
-          onDismiss={() => dismissNotification(notification.id)}
+          onDismiss={dismissNotification}
         />
       ))}
     </div>
   );
 }
 
-function NotificationToast({ notification, onDismiss }: { notification: Notification; onDismiss: () => void }) {
+function NotificationToast({ notification, onDismiss }: { notification: Notification; onDismiss: (id: string) => void }) {
   const style = notificationStyles[notification.type];
   const [copied, setCopied] = useState(false);
   const [expanded, setExpanded] = useState(false);
@@ -61,9 +61,9 @@ function NotificationToast({ notification, onDismiss }: { notification: Notifica
   // Auto-dismiss pauses while hovered or while full details are expanded.
   useEffect(() => {
     if (hovered || expanded) return;
-    const timer = window.setTimeout(onDismiss, style.durationMs);
+    const timer = window.setTimeout(() => onDismiss(notification.id), style.durationMs);
     return () => window.clearTimeout(timer);
-  }, [hovered, expanded, onDismiss, style.durationMs]);
+  }, [hovered, expanded, onDismiss, notification.id, style.durationMs]);
 
   const handleCopy = async () => {
     try {
@@ -112,7 +112,7 @@ function NotificationToast({ notification, onDismiss }: { notification: Notifica
           )}
           <button
             type="button"
-            onClick={onDismiss}
+            onClick={() => onDismiss(notification.id)}
             className="text-ink-400 hover:text-ink-100 transition-colors p-1 rounded"
             aria-label="Dismiss notification"
           >
