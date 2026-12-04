@@ -1,5 +1,6 @@
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, session } from 'electron';
 import * as path from 'path';
+import { pathToFileURL } from 'url';
 import { logger } from './logger';
 import { DependencyManager } from './dependencyManager';
 import { VapourSynthScriptGenerator } from './scriptGenerator';
@@ -31,6 +32,8 @@ export class WindowManager {
       webPreferences: {
         nodeIntegration: false,
         contextIsolation: true,
+        sandbox: true,
+        webSecurity: true,
         preload: path.join(__dirname, 'preload.js')
       },
       frame: true,
@@ -38,12 +41,47 @@ export class WindowManager {
       autoHideMenuBar: true
     });
 
-    if (process.env.NODE_ENV === 'development') {
+    const isDev = process.env.NODE_ENV === 'development';
+    const indexPath = path.join(__dirname, '../renderer/index.html');
+    const allowedProdUrl = pathToFileURL(path.resolve(indexPath)).href;
+
+    // Deny all child BrowserWindow popups; external links must go through
+    // window.electronAPI.openExternal so they open in the system browser.
+    this.window.webContents.setWindowOpenHandler(({ url }) => {
+      logger.warn(`Blocked unexpected window.open navigation: ${url}`);
+      return { action: 'deny' };
+    });
+
+    // Block any in-window navigation away from the app's own entry page so
+    // remote content can never inherit the attached preload bridge.
+    this.window.webContents.on('will-navigate', (event, targetUrl) => {
+      const allowed = isDev
+        ? targetUrl.startsWith('http://localhost:5173/') || targetUrl === 'http://localhost:5173'
+        : targetUrl === allowedProdUrl || targetUrl.startsWith(`${allowedProdUrl}#`) || targetUrl.startsWith(`${allowedProdUrl}?`);
+      if (!allowed) {
+        logger.warn(`Blocked unexpected in-window navigation: ${targetUrl}`);
+        event.preventDefault();
+      }
+    });
+
+    // Enforce a strict Content-Security-Policy header on document responses.
+    const csp = isDev
+      ? "default-src 'self' http://localhost:5173; script-src 'self' 'unsafe-inline' 'unsafe-eval' http://localhost:5173; style-src 'self' 'unsafe-inline' http://localhost:5173; img-src 'self' data: blob: http://localhost:5173; media-src 'self' video: blob: http://localhost:5173; font-src 'self' data: http://localhost:5173; connect-src 'self' http://localhost:5173 ws://localhost:5173; object-src 'none'; base-uri 'self'; form-action 'none'"
+      : "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' video: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; form-action 'none'";
+    session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+      callback({
+        responseHeaders: {
+          ...details.responseHeaders,
+          'Content-Security-Policy': [csp],
+        },
+      });
+    });
+
+    if (isDev) {
       logger.info('Loading development URL: http://localhost:5173');
       this.window.loadURL('http://localhost:5173');
       this.window.webContents.openDevTools();
     } else {
-      const indexPath = path.join(__dirname, '../renderer/index.html');
       logger.info(`Loading production file: ${indexPath}`);
       this.window.loadFile(indexPath);
     }

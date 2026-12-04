@@ -438,10 +438,15 @@ export const PluginsModal = memo<PluginsModalProps>(({ show, onClose, onInstalla
             ['vs-jetpack', 'https://github.com/Jaded-Encoding-Thaumaturgy/vs-jetpack/'],
             ['Hybrid VapourSynth scripts', 'https://github.com/Selur/VapoursynthScriptsInHybrid/'],
           ].map(([label, href]) => (
-            <a key={href} href={href} target="_blank" rel="noopener noreferrer" className="group h-9 flex items-center gap-2.5 px-4 border-b border-ink-900 text-[12.5px] text-ink-300 hover:bg-ink-850 hover:text-ink-200 transition-colors">
+            <button
+              key={href}
+              type="button"
+              onClick={() => { void window.electronAPI.openExternal(href); }}
+              className="group w-full h-9 flex items-center gap-2.5 px-4 border-b border-ink-900 text-left text-[12.5px] text-ink-300 hover:bg-ink-850 hover:text-ink-200 transition-colors"
+            >
               <ExternalLink className="w-3.5 h-3.5 text-ink-600 group-hover:text-ink-400 transition-colors" />
               <span className="flex-1 truncate">{label}</span>
-            </a>
+            </button>
           ))}
         </section>
       </div>
