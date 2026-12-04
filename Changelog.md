@@ -2,6 +2,50 @@
 
 ## Unreleased
 
+### Cut a video and process each part differently
+The track editor replaces Segment. Click **Tracks** in the timeline bar to cut the loaded video into clips, then give each clip its own steps: a heavier denoise on a grainy scene, a different grade on a flashback.
+- Select a clip and the Filters column edits that clip. Its first change makes it a **Custom** chain; until then it uses the **Default** chain, which every other clip shares. **Reset** puts a clip back on Default. Each clip on the timeline shows which chain it runs.
+- Grade a clip on its own, and make LUTs from a clip's own steps.
+- Split, trim to the playhead, delete leaving a gap or ripple delete, move clips with snapping, undo and redo. Audio tracks show waveforms, and the pane can be resized.
+- The keys are DaVinci Resolve's: Ctrl+B split, Backspace delete leaving a gap, Delete or Shift+Backspace ripple delete, Shift+[ and Shift+] trim to the playhead, J/K/L, Up and Down to move between cuts, Shift+Z fit, N snapping, Ctrl+Shift+A deselect.
+- Every audio and subtitle track is cut to match the edit and kept, with its Audio & Subtitles settings. Audio set to Copy is encoded with the default audio codec, since a cut track is new sound. Text subtitles are retimed to the cuts.
+- One video track. Every clip is fitted to the first clip's frame size and frame rate.
+- **Known limitation:** picture subtitles (PGS, VobSub, DVB) can't be cut, so they are left out of an edited timeline. The track's settings say so. An unedited video keeps them.
+
+### Burn subtitles into the picture
+- **B** on a subtitle track draws it onto the finished frame, after every step, so it stays sharp over upscaling and blur. Works with text and picture subtitles.
+
+### AviSynth plugins (Windows)
+- Plugins → AviSynth plugins imports 64-bit C++ AviSynth and AviSynth+ plugin DLLs through VapourSynth's `core.avs`. Each function that takes one clip becomes a filter template under AviSynth, with its arguments as settings. Empty settings use the plugin's defaults.
+- A clip goes into the plugin in its own format when the plugin takes that format. Otherwise it is converted to the closest format the plugin takes and back afterwards, so an AviSynth step can follow an AI model.
+- The DLLs a plugin uses (FFTW, for example) are copied in with it from its folder. A 32-bit DLL is refused with an explanation, and the import names any functions it made no template for. A DLL you copy into the plugins folder yourself gets a **Make templates** button.
+- Validate explains a workflow whose AviSynth plugin isn't imported on this computer.
+- Not supported: `.avs` scripts, AviSynth C plugins, and Linux, which has no `core.avs`.
+
+### VapourSynth R82, and filters from PyPI
+- VapourSynth R82. API 3 plugins keep working through a bridge on Windows and Linux, and a script that uses one gets a warning.
+- Browse and install VapourSynth filter packages from PyPI. Their single-clip functions become filter templates.
+- 441 settings across 137 built-in filters are now sliders and dropdowns. A `.vkfilter` can declare `min`, `max`, `step` and `options` for its variables.
+
+### Updates and installation
+- Update from inside the app. The portable build updates in place and rolls back if the update fails.
+- The Python environment is locked per platform, GPU vendor and Python version, and repaired at launch when it drifts from the lock.
+- Electron 45.
+
+### Preview
+- The source frame under the playhead is shown full size and lossless (it was a 640 px JPEG).
+- The bottom-bar Preview button is now **Open in vs-view**, so it isn't confused with the Preview panel or Inspect.
+
+### Security
+- A strict content security policy, a sandboxed renderer and navigation guards.
+- File access from the window is limited to the paths you picked. Generated scripts reject values that could inject Python. Archives are checked for path traversal and links before extraction, and synced scripts are verified by SHA-256.
+
+### Linux
+- Many runtime fixes (CUDA libraries, a stale venv, paths). The venv is built on the managed Python instead of the host's. TensorRT is the default backend on NVIDIA.
+
+### Testing
+- `--self-test` renders a clip end to end on both packaged builds in CI, and on Windows checks that AviSynth support is present. The generated scripts have golden tests on both platforms.
+
 ### Browse more VapourSynth filters
 - The VS filter picker can browse VSRepo, show API/platform compatibility and source links, and install compatible plugins or scripts with their dependencies.
 - Downloads are hash-checked and tested in a temporary Python process before publication. Existing files are preserved, verified dependencies are reused, and app-managed inference packages and BestSource stay under Vapourkit's installer.
