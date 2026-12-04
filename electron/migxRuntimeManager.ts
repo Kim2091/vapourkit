@@ -18,7 +18,7 @@
 
 import * as path from 'path';
 import * as fs from 'fs-extra';
-import * as _7z from '7zip-min';
+import { extract7z } from './archive';
 import { downloadToFile } from './download';
 import { logger } from './logger';
 import { PATHS, VS_MLRT_MIGX_WINDOWS_RELEASE } from './constants';
@@ -137,7 +137,7 @@ export class MigxRuntimeManager {
           },
         });
         progressCallback?.('Extracting the MIGraphX runtime...');
-        await _7z.unpack(archivePath, stagingDir);
+        await extract7z(archivePath, stagingDir);
       }
 
       await fs.writeFile(path.join(stagingDir, 'manifest.vs'), MIGX_MANIFEST);

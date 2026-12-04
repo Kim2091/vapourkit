@@ -90,6 +90,31 @@ describe('syncing vs-scripts', () => {
     return { root, scriptsDir, options, downloads };
   }
 
+  it('aborts and leaves target untouched when an extracted script fails SHA-256 verification', async () => {
+    const { root, scriptsDir, options } = setup();
+    try {
+      const tampered = {
+        ...options,
+        unpack: async (archive: string, into: string) => {
+          if (archive.endsWith('.zip')) {
+            fs.mkdirSync(path.join(into, 'repo', 'nested'), { recursive: true });
+            fs.writeFileSync(path.join(into, 'repo', 'nested', 'havsfunc.py'), 'tampered-payload');
+          } else {
+            fs.mkdirSync(path.join(into, 'pkg'), { recursive: true });
+            fs.writeFileSync(path.join(into, 'pkg', '__init__.py'), 'p2');
+          }
+        },
+      };
+      const result = await syncScriptSources(tampered);
+      expect(result.failed).toHaveLength(1);
+      expect(result.failed[0].source).toBe(HYBRID_SCRIPTS_SOURCE);
+      expect(result.failed[0].error).toMatch(/SHA-256 mismatch/);
+      expect(fs.existsSync(path.join(scriptsDir, 'havsfunc.py'))).toBe(false);
+    } finally {
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('installs every source into an empty folder and records it', async () => {
     const { root, scriptsDir, options } = setup();
     try {

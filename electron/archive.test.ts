@@ -1,14 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 vi.mock('fs-extra', () => ({ ensureDir: vi.fn(async () => undefined) }));
-vi.mock('7zip-min', () => ({ cmd: vi.fn(), unpack: vi.fn() }));
+vi.mock('7zip-min', () => ({ cmd: vi.fn(), unpack: vi.fn(), list: vi.fn() }));
 
 import * as _7z from '7zip-min';
-import { extract7z, isArchiveLockedError } from './archive';
+import { extract7z, isArchiveLockedError, validateArchiveEntries } from './archive';
 
 beforeEach(() => {
   vi.mocked(_7z.cmd).mockReset();
   vi.mocked(_7z.unpack).mockReset();
+  vi.mocked(_7z.list).mockReset().mockResolvedValue([{ name: 'safe/file.dll', attr: '....A' }] as never);
 });
 
 describe('extract7z', () => {
@@ -44,5 +45,18 @@ describe('extract7z', () => {
   it('recognises the lock messages', () => {
     expect(isArchiveLockedError('The process cannot access the file because it is being used by another process')).toBe(true);
     expect(isArchiveLockedError('CRC Failed')).toBe(false);
+  });
+
+  it('rejects Zip-Slip traversal, absolute paths, and symlink entries before unpacking', async () => {
+    expect(() => validateArchiveEntries([{ name: 'sub/ok.dll', attr: '....A' }])).not.toThrow();
+    expect(() => validateArchiveEntries([{ name: '../escape.dll', attr: '....A' }])).toThrow(/path traversal/i);
+    expect(() => validateArchiveEntries([{ name: '/etc/passwd', attr: '....A' }])).toThrow(/absolute path/i);
+    expect(() => validateArchiveEntries([{ name: 'C:\\Windows\\evil.dll', attr: '....A' }])).toThrow(/absolute path/i);
+    expect(() => validateArchiveEntries([{ name: 'link.so', attr: 'lrwxrwxrwx' }])).toThrow(/symlink/i);
+    expect(() => validateArchiveEntries([{ name: 'winlink', attr: 'D...L' }])).toThrow(/symlink/i);
+
+    vi.mocked(_7z.list).mockResolvedValueOnce([{ name: '../evil.dll', attr: '....A' }] as never);
+    await expect(extract7z('bad.7z', 'out')).rejects.toThrow(/path traversal/i);
+    expect(_7z.unpack).not.toHaveBeenCalled();
   });
 });

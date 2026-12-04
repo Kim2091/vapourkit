@@ -5,6 +5,7 @@
 
 import * as path from 'path';
 import * as fs from 'fs-extra';
+import { HOST } from './platform/host';
 
 export type AuthorizedPathScope =
   | 'lut-read'
@@ -23,7 +24,7 @@ const authorizedPaths: Record<AuthorizedPathScope, Set<string>> = {
 
 function normalizeKey(filePath: string): string {
   const resolved = path.resolve(filePath);
-  return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+  return HOST === 'win32' ? resolved.toLowerCase() : resolved;
 }
 
 /** Record a path explicitly chosen by the user in a main-process dialog or render output. */
@@ -86,8 +87,8 @@ export async function isPathInside(rootDir: string, targetPath: string): Promise
   const canonicalRoot = await canonicalizeExistingOrParent(rootDir);
   const canonicalTarget = await canonicalizeExistingOrParent(targetPath);
   const rel = path.relative(
-    process.platform === 'win32' ? canonicalRoot.toLowerCase() : canonicalRoot,
-    process.platform === 'win32' ? canonicalTarget.toLowerCase() : canonicalTarget,
+    HOST === 'win32' ? canonicalRoot.toLowerCase() : canonicalRoot,
+    HOST === 'win32' ? canonicalTarget.toLowerCase() : canonicalTarget,
   );
   return rel !== '' && !rel.startsWith('..') && !path.isAbsolute(rel);
 }

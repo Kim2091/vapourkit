@@ -25,7 +25,7 @@ import * as os from 'os';
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import { app } from 'electron';
-import * as _7z from '7zip-min';
+import { extract7z } from './archive';
 import { PATHS } from './constants';
 import { downloadToFile } from './download';
 import { readLedger, writeLedger } from './installLedger';
@@ -171,6 +171,11 @@ export async function syncScriptSources(options: ScriptSyncOptions): Promise<Scr
         for (const file of plan.write) {
           const from = sourceFiles.get(file);
           if (!from) throw new Error(`${source} does not contain ${file}`);
+          const expectedDigest = shipped.files[file];
+          const actualDigest = await sha256File(from);
+          if (expectedDigest && actualDigest !== expectedDigest) {
+            throw new Error(`SHA-256 mismatch for ${file} from ${source} (expected ${expectedDigest}, got ${actualDigest})`);
+          }
           const target = path.join(options.scriptsDir, ...file.split('/'));
           const current = installed.get(file);
           if (current !== undefined && current !== entry?.files[file]) {
@@ -179,8 +184,7 @@ export async function syncScriptSources(options: ScriptSyncOptions): Promise<Scr
             await fs.copy(target, path.join(options.backupDir, ...file.split('/')), { overwrite: true });
           }
           await fs.copy(from, target, { overwrite: true });
-          // The bytes actually written, in case the source drifted from the manifest.
-          plan.files[file] = await sha256File(target);
+          plan.files[file] = actualDigest;
           result.updated.push(file);
         }
         for (const file of plan.remove) {
@@ -239,7 +243,7 @@ export async function syncInstalledScripts(
     mode,
     ledger: ledger.scripts,
     download: (url, dest) => downloadToFile(url, dest, { label: 'VapourSynth scripts', minBytes: 1024 }),
-    unpack: async (archive, into) => { await _7z.unpack(archive, into); },
+    unpack: async (archive, into) => { await extract7z(archive, into); },
     onProgress,
   });
   await writeLedger(ledger);

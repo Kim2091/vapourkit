@@ -10,7 +10,7 @@
 
 import * as path from 'path';
 import * as fs from 'fs-extra';
-import * as _7z from '7zip-min';
+import { extract7z } from './archive';
 import { downloadToFile } from './download';
 import { logger } from './logger';
 import { PATHS } from './constants';
@@ -145,7 +145,7 @@ export class VsMlrtModelsManager {
         progressCallback?.(`Extracting ${label} models...`);
         await fs.remove(extractPath);
         await fs.ensureDir(extractPath);
-        await _7z.unpack(archivePath, extractPath);
+        await extract7z(archivePath, extractPath);
 
         // One archive can hold several family folders; install each missing one
         for (const family of missing) {

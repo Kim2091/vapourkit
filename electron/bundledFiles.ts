@@ -20,7 +20,7 @@ import { configManager } from './configManager';
 import { LINUX_PLUGIN_FILTER_CATALOG_REVISION } from './pluginFilterCatalog';
 import { reconcileTemplates } from './templateInstaller';
 import { readLedger, writeLedger, type UpdateReportDraft } from './installLedger';
-import * as _7z from '7zip-min';
+import { extract7z } from './archive';
 import type { SetupReporter } from './setupReporter';
 import { HOST } from './platform/host';
 
@@ -78,7 +78,7 @@ async function refreshAppOwnedPlugins(reporter: SetupReporter, bundledBasePath: 
 
     const staging = await fs.mkdtemp(path.join(os.tmpdir(), 'vk-plugin-'));
     try {
-      await _7z.unpack(archivePath, staging);
+      await extract7z(archivePath, staging);
       const files = await fs.readdir(staging);
       for (const file of files) {
         const source = path.join(staging, file);

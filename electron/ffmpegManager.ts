@@ -94,7 +94,7 @@ export class FFmpegManager {
     const extractPath = path.join(PATHS.APP_DATA, 'temp', 'ffmpeg-extract');
 
     try {
-      const _7z = (await import('7zip-min')).default;
+      const { extract7z } = await import('./archive');
 
       await FFmpegManager.removeStaleExtractions();
 
@@ -125,21 +125,13 @@ export class FFmpegManager {
       // up as a sharing violation and clears within a second or two; a
       // "Can not open the file as archive" now means the file is bad, and
       // retrying it would only hide that.
-      const maxAttempts = 3;
-      for (let attempt = 1; ; attempt++) {
-        try {
-          await _7z.unpack(archivePath, extractPath);
-          break;
-        } catch (err) {
-          const errorMessage = err instanceof Error ? err.message : String(err);
-          const inUse = errorMessage.includes('being used by another process');
-          if (!inUse || attempt >= maxAttempts) {
-            throw err;
-          }
-          logger.dependency(`FFmpeg archive in use during extraction (attempt ${attempt}/${maxAttempts}), retrying...`);
-          await new Promise(resolve => setTimeout(resolve, 1500));
-        }
-      }
+      await extract7z(archivePath, extractPath, {
+        attempts: 3,
+        retryDelayMs: 1500,
+        onLockedRetry: (attempt, attempts) => {
+          logger.dependency(`FFmpeg archive in use during extraction (attempt ${attempt}/${attempts}), retrying...`);
+        },
+      });
 
       // The archive holds one versioned folder (ffmpeg-<date>-git-<sha>-full_build);
       // it is recognised by what it contains rather than by its name.
