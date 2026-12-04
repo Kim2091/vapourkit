@@ -2,6 +2,9 @@ import * as fs from 'fs-extra';
 import { logger } from './logger';
 import { encodingFrom, resolveEncodingArgs, type EncodingSettings } from './encodingSettings';
 import { handleContract } from './ipc/handle';
+import { isAuthorizedPath } from './pathSecurity';
+
+const MAX_WORKFLOW_BYTES = 4 * 1024 * 1024; // 4 MiB cap on imported .vkworkflow TOML
 
 /**
  * Registers all workflow-related IPC handlers
@@ -13,6 +16,9 @@ export function registerWorkflowHandlers() {
     const workflow: any = exported;
     logger.info(`Exporting workflow to: ${filePath}`);
     try {
+      if (!isAuthorizedPath('workflow-write', filePath)) {
+        return { success: false, error: 'Refused to export workflow to a path not selected via Save dialog.' };
+      }
       const toml = require('@iarna/toml');
       
       // Convert workflow to TOML format
@@ -109,6 +115,16 @@ export function registerWorkflowHandlers() {
   handleContract('importWorkflow', async ([filePath]) => {
     logger.info(`Importing workflow from: ${filePath}`);
     try {
+      if (!isAuthorizedPath('workflow-read', filePath)) {
+        return { success: false, error: 'Refused to import workflow from a path not selected via Open dialog.' };
+      }
+      const stats = await fs.stat(filePath);
+      if (!stats.isFile()) {
+        return { success: false, error: 'Selected workflow path is not a file.' };
+      }
+      if (stats.size > MAX_WORKFLOW_BYTES) {
+        return { success: false, error: `Workflow file is too large (${(stats.size / 1024 / 1024).toFixed(1)} MB; max 4 MB).` };
+      }
       const toml = require('@iarna/toml');
       
       const content = await fs.readFile(filePath, 'utf-8');

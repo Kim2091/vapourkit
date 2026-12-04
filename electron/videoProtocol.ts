@@ -15,6 +15,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { Readable } from 'stream';
+import { isAuthorizedPath } from './pathSecurity';
 
 export const VIDEO_SCHEME = 'video';
 const HOST = 'file';
@@ -75,14 +76,19 @@ const CONTENT_TYPES: Record<string, string> = {
   '.avi': 'video/x-msvideo',
 };
 
-function contentType(filePath: string): string {
-  return CONTENT_TYPES[path.extname(filePath).toLowerCase()] ?? 'application/octet-stream';
+function contentType(filePath: string): string | null {
+  return CONTENT_TYPES[path.extname(filePath).toLowerCase()] ?? null;
 }
 
-/** Answers one video: request. */
+/** Answers one video: request for an explicitly authorized video file. */
 export async function handleVideoRequest(request: Request): Promise<Response> {
   const filePath = videoPathFromUrl(request.url);
   if (!filePath) return new Response('Bad video URL', { status: 400 });
+
+  const mime = contentType(filePath);
+  if (!mime || !isAuthorizedPath('video-playback', filePath)) {
+    return new Response('Forbidden', { status: 403 });
+  }
 
   let size: number;
   try {
@@ -95,7 +101,7 @@ export async function handleVideoRequest(request: Request): Promise<Response> {
 
   const headers = new Headers({
     'Accept-Ranges': 'bytes',
-    'Content-Type': contentType(filePath),
+    'Content-Type': mime,
     'Cache-Control': 'no-store',
   });
   const range = parseRange(request.headers.get('Range'), size);

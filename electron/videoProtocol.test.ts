@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { handleVideoRequest, parseRange, videoPathFromUrl, videoUrlFor } from './videoProtocol';
+import { authorizePath, clearAuthorizedPaths } from './pathSecurity';
 
 describe('video URLs', () => {
   it.each([
@@ -55,8 +56,12 @@ describe('handleVideoRequest', () => {
   beforeAll(() => {
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(file, data);
+    authorizePath('video-playback', file);
   });
-  afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
+  afterAll(() => {
+    clearAuthorizedPaths('video-playback');
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
 
   const get = (filePath: string, headers: Record<string, string> = {}, method = 'GET') =>
     handleVideoRequest(new Request(videoUrlFor(filePath), { method, headers }));
@@ -68,6 +73,17 @@ describe('handleVideoRequest', () => {
     expect(response.headers.get('Accept-Ranges')).toBe('bytes');
     expect(response.headers.get('Content-Length')).toBe('1000');
     expect(Buffer.from(await response.arrayBuffer())).toEqual(data);
+  });
+
+  it('rejects unauthorized paths and non-video extensions with 403', async () => {
+    const secret = path.join(dir, 'secret.txt');
+    const otherVideo = path.join(dir, 'other.mkv');
+    fs.writeFileSync(secret, 'top-secret');
+    fs.writeFileSync(otherVideo, data);
+    authorizePath('video-playback', secret);
+
+    expect((await get(otherVideo)).status).toBe(403);
+    expect((await get(secret)).status).toBe(403);
   });
 
   it('sends the requested range for seeking', async () => {
@@ -91,9 +107,14 @@ describe('handleVideoRequest', () => {
     expect(response.body).toBeNull();
   });
 
-  it('404s a missing file or a directory', async () => {
-    expect((await get(path.join(dir, 'missing.mkv'))).status).toBe(404);
-    expect((await get(dir)).status).toBe(404);
+  it('404s an authorized missing file or directory', async () => {
+    const missing = path.join(dir, 'missing.mkv');
+    const folderNamedMkv = path.join(dir, 'folder.mkv');
+    fs.mkdirSync(folderNamedMkv, { recursive: true });
+    authorizePath('video-playback', missing);
+    authorizePath('video-playback', folderNamedMkv);
+    expect((await get(missing)).status).toBe(404);
+    expect((await get(folderNamedMkv)).status).toBe(404);
   });
 
   it('400s a URL that is not ours', async () => {

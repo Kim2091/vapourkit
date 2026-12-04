@@ -3,6 +3,7 @@ import { handleContract } from './ipc/handle';
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
+import { authorizePath } from './pathSecurity';
 import { PATHS } from './constants';
 import { handleDialogResult } from './ipcUtilities';
 import { configManager } from './configManager';
@@ -172,7 +173,9 @@ export function registerDialogHandlers() {
             { name: 'All Files', extensions: ['*'] }
           ]
         });
-        return result.canceled ? null : result.filePaths[0];
+        const chosen = result.canceled ? null : result.filePaths[0];
+        if (chosen) authorizePath('workflow-read', chosen);
+        return chosen;
       } else {
         const result = await dialog.showSaveDialog({
           filters: [
@@ -181,7 +184,12 @@ export function registerDialogHandlers() {
           ],
           defaultPath: 'My Workflow.vkworkflow'
         });
-        return result.canceled ? null : result.filePath ?? null;
+        const chosen = result.canceled ? null : result.filePath ?? null;
+        if (chosen) {
+          authorizePath('workflow-write', chosen);
+          authorizePath('workflow-read', chosen);
+        }
+        return chosen;
       }
     } catch (error) {
       logger.error('Error selecting workflow file:', error);

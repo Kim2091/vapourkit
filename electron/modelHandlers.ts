@@ -7,6 +7,7 @@ import { BrowserWindow } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
+import { assertFileInsideDir, assertSafeBasename } from './pathSecurity';
 import { PATHS } from './constants';
 import { configManager } from './configManager';
 import { withLogSeparator } from './utils';
@@ -198,6 +199,12 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
       logger.model(`Model type: ${params.modelType || 'image'}`);
       
       try {
+        await assertFileInsideDir(PATHS.MODELS, params.onnxPath, ['.onnx'], {
+          mustBeExistingFile: true,
+          label: 'ONNX model',
+        });
+        assertSafeBasename(params.modelName, 'model name');
+
         // Model initialization is an engine build — only backends that
         // pre-build models offer it (TensorRT today). resolveProvider maps an
         // unset backend to the TensorRT default.
@@ -473,12 +480,16 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
   handleContract('deleteModel', async ([modelPath, modelId]) => {
     logger.info(`Deleting model: ${modelPath} (id: ${modelId})`);
     try {
-      // Delete only the specific file being requested
-      await fs.remove(modelPath);
-      logger.info(`Deleted file: ${modelPath}`);
+      const safePath = await assertFileInsideDir(PATHS.MODELS, modelPath, ['.onnx', '.engine'], {
+        mustBeExistingFile: true,
+        label: 'model',
+      });
+      // Delete only the validated regular model file (never recursive fs.remove).
+      await fs.unlink(safePath);
+      logger.info(`Deleted file: ${safePath}`);
 
       // Delete metadata only for this specific model ID
-      await configManager.deleteModelMetadata(modelMetadataKey(modelPath, PATHS.MODELS));
+      await configManager.deleteModelMetadata(modelMetadataKey(safePath, PATHS.MODELS));
       logger.info(`Deleted metadata for model: ${modelId}`);
 
       return { success: true };
@@ -495,25 +506,31 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
   handleContract('renameModel', async ([modelPath, modelId, newName]) => {
     logger.info(`Renaming model: ${modelId} -> ${newName}`);
     try {
-      const ext = path.extname(modelPath);
-      const dir = path.dirname(modelPath);
-      const newPath = path.join(dir, `${newName}${ext}`);
+      assertSafeBasename(newName, 'model name');
+      const safeSource = await assertFileInsideDir(PATHS.MODELS, modelPath, ['.onnx', '.engine'], {
+        mustBeExistingFile: true,
+        label: 'model',
+      });
+      const ext = path.extname(safeSource);
+      const dir = path.dirname(safeSource);
+      const newPath = await assertFileInsideDir(PATHS.MODELS, path.join(dir, `${newName}${ext}`), ['.onnx', '.engine'], {
+        label: 'model',
+      });
 
       // Check if target already exists
       if (await fs.pathExists(newPath)) {
         return { success: false, error: `A model named "${newName}${ext}" already exists` };
       }
 
-      if (path.basename(newName) !== newName || path.win32.basename(newName) !== newName || newName === '.' || newName === '..') throw new Error('Choose a name without path separators.');
       // Rename the file
-      await fs.rename(modelPath, newPath);
+      await fs.rename(safeSource, newPath);
       for (const suffix of ['.json', '.contract.json']) {
-        if (await fs.pathExists(modelPath + suffix)) await fs.rename(modelPath + suffix, newPath + suffix);
+        if (await fs.pathExists(safeSource + suffix)) await fs.rename(safeSource + suffix, newPath + suffix);
       }
-      logger.info(`Renamed file: ${modelPath} -> ${newPath}`);
+      logger.info(`Renamed file: ${safeSource} -> ${newPath}`);
 
       // Migrate metadata from old key to new key
-      const oldMetadata = configManager.getModelMetadata(modelMetadataKey(modelPath, PATHS.MODELS));
+      const oldMetadata = configManager.getModelMetadata(modelMetadataKey(safeSource, PATHS.MODELS));
       if (oldMetadata) {
         await configManager.setModelMetadata(
           modelMetadataKey(newPath, PATHS.MODELS),
@@ -528,7 +545,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
         if (oldMetadata.category) {
           await configManager.updateModelMetadata(modelMetadataKey(newPath, PATHS.MODELS), { category: oldMetadata.category });
         }
-        await configManager.deleteModelMetadata(modelMetadataKey(modelPath, PATHS.MODELS));
+        await configManager.deleteModelMetadata(modelMetadataKey(safeSource, PATHS.MODELS));
         logger.info(`Migrated metadata: ${modelId} -> ${newName}`);
       }
 

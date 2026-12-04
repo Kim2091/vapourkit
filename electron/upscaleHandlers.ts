@@ -10,6 +10,7 @@ import { nvencEncoderOf } from './encodingSupport';
 import { BrowserWindow, dialog } from 'electron';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
+import { authorizePath } from './pathSecurity';
 import { PATHS } from './constants';
 import { configManager } from './configManager';
 import { withLogSeparator } from './utils';
@@ -276,6 +277,9 @@ export function registerUpscaleHandlers(
     const filters = stepObjects as any[] | undefined;
     return await withLogSeparator(async () => {
       const isUpscaling = upscalingEnabled !== false; // Default to true for backward compatibility
+      if (!benchmarkMode && outputPath) {
+        authorizePath('video-playback', outputPath);
+      }
       
       // Create per-item log file for this processing run
       const videoName = videoPath.split(/[\\/]/).pop() || 'unknown';

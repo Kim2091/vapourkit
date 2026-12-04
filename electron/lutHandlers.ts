@@ -12,6 +12,7 @@ import * as fs from 'fs-extra';
 import * as path from 'path';
 import { PATHS } from './constants';
 import { logger } from './logger';
+import { authorizePath, isAuthorizedPath, isPathInside } from './pathSecurity';
 
 /** Refuse anything that cannot plausibly be a text LUT before reading it. */
 const MAX_LUT_BYTES = 96 * 1024 * 1024;
@@ -32,14 +33,21 @@ export function registerLutHandlers() {
           properties: ['openFile'],
           filters: FILTERS,
         });
-        return result.canceled ? null : result.filePaths[0];
+        const chosen = result.canceled ? null : result.filePaths[0];
+        if (chosen) authorizePath('lut-read', chosen);
+        return chosen;
       }
       const result = await dialog.showSaveDialog({
         title: 'Export a LUT',
         filters: FILTERS,
         defaultPath: defaultName || 'Grade.cube',
       });
-      return result.canceled || !result.filePath ? null : result.filePath;
+      const chosen = result.canceled || !result.filePath ? null : result.filePath;
+      if (chosen) {
+        authorizePath('lut-write', chosen);
+        authorizePath('lut-read', chosen);
+      }
+      return chosen;
     } catch (error) {
       logger.error('Error selecting LUT file:', error);
       return null;
@@ -49,6 +57,11 @@ export function registerLutHandlers() {
   handleContract('writeLutFile', async ([filePath, text]) => {
     logger.info(`Writing LUT to: ${filePath}`);
     try {
+      const lutsDir = path.join(PATHS.APP_DATA, 'luts');
+      const allowed = isAuthorizedPath('lut-write', filePath) || await isPathInside(lutsDir, filePath);
+      if (!allowed) {
+        return { success: false as const, error: 'Refused to write a LUT to a path not selected via Save dialog.' };
+      }
       await fs.ensureDir(path.dirname(filePath));
       await fs.writeFile(filePath, text, 'utf8');
       return { success: true as const, path: filePath };
@@ -96,6 +109,11 @@ export function registerLutHandlers() {
   handleContract('readLutFile', async ([filePath]) => {
     logger.info(`Reading LUT from: ${filePath}`);
     try {
+      const lutsDir = path.join(PATHS.APP_DATA, 'luts');
+      const allowed = isAuthorizedPath('lut-read', filePath) || await isPathInside(lutsDir, filePath);
+      if (!allowed) {
+        return { success: false as const, error: 'Refused to read a LUT from an unauthorized path.' };
+      }
       const stats = await fs.stat(filePath);
       if (!stats.isFile()) {
         return { success: false as const, error: 'That path is not a file.' };

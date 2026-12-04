@@ -11,6 +11,7 @@ vi.mock('electron', () => ({
 vi.mock('./logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() } }));
 
 import { registerWorkflowHandlers } from './workflowHandlers';
+import { authorizePath } from './pathSecurity';
 
 const file = path.join(os.tmpdir(), `vk-workflow-test-${process.pid}.vkworkflow`);
 const invoke = (channel: string, ...args: any[]) => handlers.get(channel)!({}, ...args);
@@ -25,7 +26,11 @@ const encodingSettings = {
 };
 
 describe('workflow encoding settings', () => {
-  beforeAll(() => registerWorkflowHandlers());
+  beforeAll(() => {
+    registerWorkflowHandlers();
+    authorizePath('workflow-write', file);
+    authorizePath('workflow-read', file);
+  });
   afterEach(async () => { await fs.remove(file); });
 
   it('carries the default backend through export and import', async () => {

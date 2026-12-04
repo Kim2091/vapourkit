@@ -29,8 +29,9 @@ if (app.isPackaged && HOST === 'win32') {
 
 // The completed-video player's scheme. `stream` lets <video> seek through
 // range requests; it must be declared before the app is ready.
+// Deliberately omits `supportFetchAPI` so renderer JS cannot fetch arbitrary paths.
 protocol.registerSchemesAsPrivileged([
-  { scheme: VIDEO_SCHEME, privileges: { stream: true, supportFetchAPI: true } },
+  { scheme: VIDEO_SCHEME, privileges: { stream: true } },
 ]);
 
 // Load config

@@ -3,6 +3,7 @@ import { logger } from './logger';
 import { PATHS } from './constants';
 import { JsonFileWriter, readJsonOrSetAside } from './jsonFile';
 import { handleContract, handleContractSync } from './ipc/handle';
+import { authorizePath } from './pathSecurity';
 import type { ContractResult } from './ipc/contract';
 
 const QUEUE_FILE = 'queue.json';
@@ -31,6 +32,11 @@ export function registerQueueHandlers() {
       case 'ok':
         if (Array.isArray(read.value)) {
           queueWriter.unblock();
+          for (const item of read.value as Array<{ outputPath?: unknown }>) {
+            if (typeof item?.outputPath === 'string' && item.outputPath) {
+              authorizePath('video-playback', item.outputPath);
+            }
+          }
           logger.info(`Loaded ${read.value.length} queue items`);
           return read.value as ContractResult<'getQueue'>;
         }
