@@ -54,7 +54,7 @@ import type { TemplateDecision } from '../templateReconcile';
 import type { ContainerTrack, ExternalTrackProbed } from '../mediaTracks';
 import type { SideChainAlignment } from '../chainGraph';
 import type { RepositoryEntry } from '../filterRepositoryTypes';
-import type { AvsPluginsState } from '../avsPluginsTypes';
+import type { AvsImportResult, AvsPluginsState } from '../avsPluginsTypes';
 import type { ComponentSnapshot } from '../componentCatalog';
 
 type Args = z.ZodTuple<readonly z.ZodTypeAny[], null>;
@@ -304,7 +304,8 @@ export const ipcContract = {
   // AviSynth plugins, Windows only (avsPluginHandlers.ts)
   listAvsPlugins: def('avs-plugins-list', none)<AvsPluginsState>(),
   pickAvsPluginDll: def('avs-plugins-pick-dll', none)<string | null>(),
-  importAvsPlugin: def('avs-plugins-import', z.tuple([z.string().min(1).max(1024)]))<{ filename: string; functions: number; templates: string[]; message: string }>(),
+  importAvsPlugin: def('avs-plugins-import', z.tuple([z.string().min(1).max(1024)]))<AvsImportResult>(),
+  scanAvsPlugin: def('avs-plugins-scan', z.tuple([z.string().min(1).max(260)]))<AvsImportResult>(),
   removeAvsPlugin: def('avs-plugins-remove', z.tuple([z.string().min(1).max(260)]))<{ message: string }>(),
   openAvsPluginsFolder: def('avs-plugins-open-folder', none)<string>(),
 

@@ -81,6 +81,12 @@ jobs:
         env:
           VS_BRIDGE_BUILD_DIR: ${{ github.workspace }}/native/vs_api3_bridge/build/tests
         run: python tests/test_conformance.py -v
+      # The same pip VapourSynth runs the AviSynth format fallback for real;
+      # a stand-in plays core.avs, which only Windows has.
+      - name: Test the vk_runtime AviSynth helpers
+        run: |
+          python -m unittest scripts/tests/test_vk_runtime_avs_formats.py -v
+          python -m unittest scripts/tests/test_vk_runtime_avs.py -v
 
   package-linux:
     name: Package Linux AppImage

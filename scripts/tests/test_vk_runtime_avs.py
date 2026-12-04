@@ -20,6 +20,8 @@ class FakeFormat:
         self.bits_per_sample = bits
         self.subsampling_w = 1
         self.subsampling_h = 1
+        self.sample_type = 0
+        self.name = f"FAKE{bits}"
 
 
 class FakeClip:
@@ -41,7 +43,7 @@ class FakePlugin:
 
 
 class FakeResize:
-    def Point(self, clip, format):
+    def Point(self, clip, format, **kwargs):
         bits = 8 if format == 8 else 16
         return FakeClip(format, bits)
 
@@ -57,6 +59,10 @@ class FakeCore:
 
 vs_stub.Error = FakeError
 vs_stub.INTEGER = 0
+vs_stub.FLOAT = 1
+vs_stub.GRAY = 1
+vs_stub.RGB = 2
+vs_stub.YUV = 3
 vs_stub.core = FakeCore()
 sys.modules["vapoursynth"] = vs_stub
 

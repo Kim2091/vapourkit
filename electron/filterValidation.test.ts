@@ -55,6 +55,9 @@ describe('imported filters', () => {
     expect(filterFailureHint('No attribute with the name mv exists')).toContain('VS Plugins');
     expect(filterFailureHint('ImportError: DLL load failed')).toContain('operating system');
     expect(filterFailureHint('SyntaxError: invalid syntax')).toContain('Edit the filter');
+    expect(filterFailureHint('vapoursynth.Error: AviSynth plugin DLL not found: C:\\vk\\avs-plugins\\DeSpot.dll. Import DeSpot.dll')).toContain('Make templates');
+    expect(filterFailureHint('vapoursynth.Error: AviSynth plugin support (core.avs) is only available on Windows with avscompat')).toContain('only run on Windows');
+    expect(filterFailureHint('vapoursynth.Error: AviSynth DeSpot failed in every format tried (YUV420P10, YUV420P8).')).toContain('pixel format');
     expect(filterFailureHint('Unrelated warning')).toBeNull();
   });
 

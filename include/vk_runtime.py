@@ -562,6 +562,40 @@ def vk_timeline(clip, settings, items, width, height, fps, edl=None):
 
 
 _VK_AVS_LOADED = set()
+_VK_AVS_DLL_DIRS = {}
+
+_VK_AVS_UNAVAILABLE = (
+    "AviSynth plugin support (core.avs) is only available on Windows with "
+    "VapourSynth's avscompat plugin. This step cannot run on this system."
+)
+
+
+def _vk_avs_namespace(core):
+    """The core.avs namespace. Tests replace this to stand in for avscompat."""
+    if not hasattr(core, "avs"):
+        raise vs.Error(_VK_AVS_UNAVAILABLE)
+    return core.avs
+
+
+def _vk_avs_search_path(folder):
+    """
+    Lets a plugin find the DLLs it loads at run time (FFTW, for example) in
+    its own folder. Imports in the plugin's import table already resolve
+    there, but LoadLibrary calls made later by the plugin search PATH.
+    """
+    key = os.path.normcase(os.path.abspath(folder))
+    if key in _VK_AVS_DLL_DIRS:
+        return
+    entries = os.environ.get("PATH", "").split(os.pathsep)
+    if key not in (os.path.normcase(e) for e in entries if e):
+        os.environ["PATH"] = folder + os.pathsep + os.environ.get("PATH", "")
+    handle = None
+    if hasattr(os, "add_dll_directory"):
+        try:
+            handle = os.add_dll_directory(folder)
+        except OSError:
+            handle = None
+    _VK_AVS_DLL_DIRS[key] = handle
 
 
 def vk_avs_load(plugin, plugins_dir=None):
@@ -570,8 +604,7 @@ def vk_avs_load(plugin, plugins_dir=None):
     core.avs compatibility layer (Windows only). Idempotent per environment and canonical path.
     """
     core = vs.core
-    if not hasattr(core, "avs"):
-        raise vs.Error("AviSynth plugin support (core.avs) is only available on Windows with VapourSynth's avscompat plugin.")
+    avs = _vk_avs_namespace(core)
     if os.path.isabs(plugin):
         resolved = plugin
     else:
@@ -586,36 +619,146 @@ def vk_avs_load(plugin, plugins_dir=None):
     if cache_key in _VK_AVS_LOADED:
         return
     if not os.path.isfile(resolved):
-        raise vs.Error(f"AviSynth plugin DLL not found: {resolved}")
-    core.avs.LoadPlugin(path=resolved)
+        raise vs.Error(
+            f"AviSynth plugin DLL not found: {resolved}. Import {os.path.basename(resolved)} "
+            "in Plugins > AviSynth plugins on this computer, then validate again."
+        )
+    _vk_avs_search_path(os.path.dirname(os.path.abspath(resolved)))
+    avs.LoadPlugin(path=resolved)
     _VK_AVS_LOADED.add(cache_key)
 
 
-def vk_avs_call(clip, func_name, *args, plugin=None, depth=None, compatpack=False, **kwargs):
+def _vk_avs_formats(core, fmt):
+    """
+    The formats to offer an AviSynth function, best first.
+
+    The clip's own format goes first: AviSynth+ plugins often take high bit
+    depth and planar RGB. Then 16-bit, then 8-bit, which every AviSynth
+    plugin takes. RGB falls back to 8-bit 4:4:4 YUV last, for plugins that
+    only take YUV.
+    """
+    q = core.query_video_format
+    out = [fmt]
+    if fmt.color_family == vs.RGB:
+        out += [q(vs.RGB, vs.INTEGER, 16, 0, 0), q(vs.RGB, vs.INTEGER, 8, 0, 0), q(vs.YUV, vs.INTEGER, 8, 0, 0)]
+    else:
+        ssw, ssh = fmt.subsampling_w, fmt.subsampling_h
+        out += [q(fmt.color_family, vs.INTEGER, 16, ssw, ssh), q(fmt.color_family, vs.INTEGER, 8, ssw, ssh)]
+        if fmt.color_family == vs.YUV and (ssw, ssh) not in ((0, 0), (1, 0), (1, 1), (2, 0)):
+            out.append(q(vs.YUV, vs.INTEGER, 8, 1, 1))
+    seen, unique = set(), []
+    for f in out:
+        if f.id not in seen:
+            seen.add(f.id)
+            unique.append(f)
+    return unique
+
+
+def _vk_avs_convert(core, clip, fmt):
+    """Converts between formats, carrying the matrix across RGB and YUV."""
+    if clip.format.id == fmt.id:
+        return clip
+    kwargs = {"format": fmt.id}
+    if fmt.bits_per_sample < clip.format.bits_per_sample or fmt.sample_type != clip.format.sample_type:
+        kwargs["dither_type"] = "error_diffusion"
+    if (clip.format.color_family == vs.RGB) != (fmt.color_family == vs.RGB):
+        if fmt.color_family == vs.YUV:
+            kwargs["matrix_s"] = "709"
+        else:
+            kwargs["matrix_in_s"] = "709"
+    src = clip.format
+    if (src.subsampling_w, src.subsampling_h) != (fmt.subsampling_w, fmt.subsampling_h) or src.color_family != fmt.color_family:
+        return core.resize.Spline36(clip, **kwargs)
+    return core.resize.Point(clip, **kwargs)
+
+
+def vk_avs_args(spec=None, /, **more):
+    """
+    Turns template settings into AviSynth arguments.
+
+    Takes a dict (generated templates use one, since an AviSynth argument may
+    be named like a Python keyword) or keyword arguments. Each value is
+    (type, text) as the generated template writes it, where type is the
+    core.avs signature type (int, float or data). Empty text means the
+    plugin's own default, so the argument is left out.
+    """
+    out = {}
+    for name, item in {**(spec or {}), **more}.items():
+        kind, raw = item if isinstance(item, tuple) else (None, item)
+        if raw is None or (isinstance(raw, str) and not raw.strip()):
+            continue
+        if not isinstance(raw, str):
+            out[name] = int(raw) if isinstance(raw, bool) else raw
+            continue
+        text = raw.strip()
+        try:
+            if kind == "int":
+                lowered = text.lower()
+                if lowered in ("true", "yes", "on"):
+                    value = 1
+                elif lowered in ("false", "no", "off"):
+                    value = 0
+                else:
+                    number = float(text)
+                    if not number.is_integer():
+                        raise ValueError(text)
+                    value = int(number)
+            elif kind == "float":
+                value = float(text)
+            else:
+                value = raw
+        except ValueError:
+            wanted = "a whole number (or true/false)" if kind == "int" else "a number"
+            raise vs.Error(f'AviSynth argument "{name}" needs {wanted}, not "{text}".') from None
+        out[name] = value
+    return out
+
+
+def vk_avs_call(clip, func_name, *args, plugin=None, depth=None, compatpack=False, avs_args=None, **kwargs):
     """
     Invokes a function registered under core.avs, optionally loading `plugin`
-    first and temporarily converting to 8-bit (`depth=8`) for legacy 8-bit
-    AviSynth filters before restoring the clip's original format.
+    first.
+
+    The clip goes in its own format when the function takes it, and otherwise
+    in the closest format it does take (see _vk_avs_formats); the result is
+    converted back. `depth` forces one integer bit depth instead, as before.
+    `avs_args` holds AviSynth arguments whose names could clash with these
+    parameters (a plugin may well have a "depth" argument).
     """
     core = vs.core
     if plugin:
         vk_avs_load(plugin)
-    if not hasattr(core, "avs"):
-        raise vs.Error("AviSynth plugin support (core.avs) is only available on Windows with VapourSynth's avscompat plugin.")
-    fn = getattr(core.avs, func_name)
-
-    orig_format = clip.format
-    work = clip
-    if depth is not None and orig_format.bits_per_sample != depth:
-        target_fmt = core.query_video_format(
-            orig_format.color_family, vs.INTEGER, depth,
-            orig_format.subsampling_w, orig_format.subsampling_h,
-        )
-        work = core.resize.Point(work, format=target_fmt.id)
-
+    fn = getattr(_vk_avs_namespace(core), func_name)
+    if avs_args:
+        kwargs.update(avs_args)
     if compatpack:
         kwargs["compatpack"] = True
-    out = fn(work, *args, **kwargs)
-    if depth is not None and out.format.id != orig_format.id:
-        out = core.resize.Point(out, format=orig_format.id)
-    return out
+
+    orig_format = clip.format
+    if depth is not None:
+        candidates = [orig_format] if orig_format.bits_per_sample == depth else [core.query_video_format(
+            orig_format.color_family, vs.INTEGER, depth,
+            orig_format.subsampling_w, orig_format.subsampling_h,
+        )]
+    else:
+        candidates = _vk_avs_formats(core, orig_format)
+
+    errors = []
+    for fmt in candidates:
+        work = _vk_avs_convert(core, clip, fmt)
+        try:
+            out = fn(work, *args, **kwargs)
+        except vs.Error as error:
+            if depth is not None:
+                raise
+            errors.append((fmt, error))
+            continue
+        if fmt.id != orig_format.id:
+            sys.stderr.write(f"[vk] AviSynth {func_name}: ran in {fmt.name}, converted from and back to {orig_format.name}.\n")
+        if out.format is not None and out.format.id != orig_format.id:
+            out = _vk_avs_convert(core, out, orig_format)
+        return out
+
+    first_fmt, first_error = errors[0]
+    tried = ", ".join(f.name for f, _ in errors)
+    raise vs.Error(f"AviSynth {func_name} failed in every format tried ({tried}). In {first_fmt.name}: {first_error}")

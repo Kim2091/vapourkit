@@ -1,10 +1,11 @@
 import { dialog } from 'electron';
 import { handleContract } from './ipc/handle';
-import { importAvsPlugin, listAvsPlugins, openAvsPluginsFolder, removeAvsPlugin } from './avsPlugins';
+import { importAvsPlugin, listAvsPlugins, openAvsPluginsFolder, removeAvsPlugin, scanAvsPlugin } from './avsPlugins';
 
 export function registerAvsPluginHandlers(): void {
   handleContract('listAvsPlugins', () => listAvsPlugins());
   handleContract('importAvsPlugin', ([dllPath]) => importAvsPlugin(dllPath));
+  handleContract('scanAvsPlugin', ([filename]) => scanAvsPlugin(filename));
   handleContract('removeAvsPlugin', ([filename]) => removeAvsPlugin(filename));
   handleContract('openAvsPluginsFolder', () => openAvsPluginsFolder());
   handleContract('pickAvsPluginDll', async () => {

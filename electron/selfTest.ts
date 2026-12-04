@@ -9,7 +9,9 @@
 //   2. a 10-frame synthetic clip made with FFmpeg;
 //   3. a script from the real generator with CPU-only filters;
 //   4. the real UpscaleExecutor, vspipe into FFmpeg (the default libx264);
-//   5. ffprobe counts the output's frames.
+//   5. ffprobe counts the output's frames;
+//   6. on Windows, that VapourSynth still has core.avs, which AviSynth
+//      plugin support depends on.
 //
 // The data folder defaults to <tmp>/vapourkit-self-test and is kept between
 // runs, so CI can cache it; it never touches the user's own install
@@ -30,6 +32,8 @@ import { FFmpegManager } from './ffmpegManager';
 import { VapourSynthScriptGenerator, type Filter } from './scriptGenerator';
 import { UpscaleExecutor } from './upscaleExecutor';
 import { probeVideo } from './videoUtils';
+import { setupVSEnvironment } from './utils';
+import { HOST } from './platform/host';
 
 const FRAMES = 10;
 
@@ -116,6 +120,18 @@ export async function runSelfTest(): Promise<number> {
   if (frames !== FRAMES) {
     console.error(`[self-test] FAIL: expected ${FRAMES} frames in the output, ffprobe read ${counted.stdout.trim() || 'none'}\n${counted.stderr}`);
     return 1;
+  }
+
+  if (HOST === 'win32') {
+    step('checking AviSynth plugin support (core.avs)');
+    const avs = spawnSync(PATHS.PYTHON, ['-I', '-c',
+      "import vapoursynth as vs\nc = vs.core\nassert hasattr(c, 'avs'), 'core.avs (avscompat) is missing'\nassert hasattr(c.avs, 'LoadPlugin'), 'core.avs has no LoadPlugin'\nprint(len(list(c.avs.functions())))",
+    ], { encoding: 'utf8', env: setupVSEnvironment(PATHS.PYTHON), windowsHide: true, timeout: 60000 });
+    if (avs.status !== 0) {
+      console.error(`[self-test] FAIL: AviSynth plugins would not load on this VapourSynth\n${avs.stderr || avs.error?.message || ''}`);
+      return 1;
+    }
+    step(`core.avs present (${avs.stdout.trim()} function(s))`);
   }
 
   step(`PASS: ${frames} frames rendered in ${((Date.now() - started) / 1000).toFixed(1)} s`);

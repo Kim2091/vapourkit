@@ -202,6 +202,23 @@ export const PluginsModal = memo<PluginsModalProps>(({ show, onClose, onInstalla
     }
   };
 
+  const handleScanAvs = async (filename: string) => {
+    if (avsBusy) return;
+    setAvsBusy(true);
+    setAvsMessage(null);
+    try {
+      const res = await window.electronAPI.scanAvsPlugin(filename);
+      setAvsMessage({ text: res.message, tone: 'info' });
+      await refreshAvsPlugins();
+      onInstallationComplete?.();
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      setAvsMessage({ text: msg.replace(/^Error invoking remote method '[^']*': /, ''), tone: 'error' });
+    } finally {
+      setAvsBusy(false);
+    }
+  };
+
   const handleRemoveAvs = async (filename: string) => {
     if (avsBusy) return;
     if (!(await ask({
@@ -411,8 +428,27 @@ export const PluginsModal = memo<PluginsModalProps>(({ show, onClose, onInstalla
                 <ul className="divide-y divide-ink-900 border border-ink-850 rounded bg-ink-950/60">
                   {avsState.plugins.map(plugin => (
                     <li key={plugin.filename} className="flex items-center gap-2 px-3 py-1.5 text-[11.5px]">
-                      <span className="font-mono text-ink-200 truncate flex-1">{plugin.filename}</span>
+                      <span className="flex-1 min-w-0">
+                        <span className="block font-mono text-ink-200 truncate">{plugin.filename}</span>
+                        <span className="block text-[10.5px] text-ink-500 truncate">
+                          {!plugin.tracked
+                            ? 'Added by hand: no templates yet'
+                            : `${plugin.templates.length} template${plugin.templates.length === 1 ? '' : 's'}`}
+                          {plugin.companions.length > 0 && ` · with ${plugin.companions.join(', ')}`}
+                        </span>
+                      </span>
                       <span className="text-[10.5px] text-ink-500 tabular-nums">{(plugin.sizeBytes / 1024).toFixed(0)} KB</span>
+                      {!plugin.tracked && (
+                        <button
+                          type="button"
+                          onClick={() => void handleScanAvs(plugin.filename)}
+                          disabled={avsBusy}
+                          title={`Load ${plugin.filename} and make filter templates for its functions`}
+                          className="px-2 py-0.5 rounded border border-ink-700 text-[10.5px] text-ink-200 hover:bg-ink-800 disabled:opacity-40"
+                        >
+                          Make templates
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => void handleRemoveAvs(plugin.filename)}
