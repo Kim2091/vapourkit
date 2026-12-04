@@ -11,7 +11,29 @@ bottom = {{crop_bottom}}
 
 
 if any((left, right, top, bottom)):
-    clip = core.std.Crop(clip, left=left, right=right, top=top, bottom=bottom)
+    step_w = 1 << clip.format.subsampling_w
+    step_h = 1 << clip.format.subsampling_h
+    if left % step_w == 0 and right % step_w == 0 and top % step_h == 0 and bottom % step_h == 0:
+        clip = core.std.Crop(clip, left=left, right=right, top=top, bottom=bottom)
+    else:
+        out_w = clip.width - left - right
+        out_h = clip.height - top - bottom
+        if out_w <= 0 or out_h <= 0:
+            raise ValueError(f"Crop removes the entire frame ({clip.width}x{clip.height}).")
+        if out_w % step_w != 0 or out_h % step_h != 0:
+            raise ValueError(
+                f"Crop output {out_w}x{out_h} must be divisible by {step_w}x{step_h} "
+                f"for {clip.format.name}. Adjust left/right or top/bottom by 1 px, or enable Mod 2 snap."
+            )
+        clip = core.resize.Spline36(
+            clip,
+            width=out_w,
+            height=out_h,
+            src_left=left,
+            src_top=top,
+            src_width=out_w,
+            src_height=out_h,
+        )
 else:
     # Nothing set by hand, so take off whatever Pad or Modulus put on above,
     # rescaled if the clip was resized in between. The props only exist when

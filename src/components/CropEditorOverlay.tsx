@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check } from 'lucide-react';
+import { Check, AlertTriangle } from 'lucide-react';
 import type { CropFilterEditor, FilterParameterValues } from '../electron.d';
 
 interface CropValues {
@@ -28,6 +28,7 @@ interface CropEditorOverlayProps {
 }
 
 const clamp = (value: number, minimum: number, maximum: number) => Math.min(Math.max(value, minimum), maximum);
+const snapEven = (value: number) => Math.round(value / 2) * 2;
 
 function cropFromParameters(
   editor: CropFilterEditor,
@@ -79,6 +80,7 @@ export function CropEditorOverlay({
   const rootRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragState | null>(null);
   const [bounds, setBounds] = useState({ width: 0, height: 0 });
+  const [mod2, setMod2] = useState(true);
   const [crop, setCrop] = useState<CropValues>(() => cropFromParameters(editor, parameters, sourceSize));
 
   const syncCrop = useCallback(() => setCrop(cropFromParameters(editor, parameters, sourceSize)), [editor, parameters, sourceSize]);
@@ -111,12 +113,18 @@ export function CropEditorOverlay({
     };
   }, [bounds, sourceSize]);
 
-  const clampCrop = useCallback((next: CropValues): CropValues => {
+  const clampCrop = useCallback((next: CropValues, forceMod2 = false): CropValues => {
     if (!sourceSize) return next;
-    const left = clamp(Math.round(next.left), 0, sourceSize.width - 1);
-    const right = clamp(Math.round(next.right), 0, sourceSize.width - 1 - left);
-    const top = clamp(Math.round(next.top), 0, sourceSize.height - 1);
-    const bottom = clamp(Math.round(next.bottom), 0, sourceSize.height - 1 - top);
+    const round = (v: number) => (forceMod2 ? snapEven(v) : Math.round(v));
+    const minSpan = forceMod2 ? 2 : 1;
+    const maxW = Math.max(0, sourceSize.width - minSpan);
+    const maxH = Math.max(0, sourceSize.height - minSpan);
+    const left = clamp(round(next.left), 0, forceMod2 ? Math.floor(maxW / 2) * 2 : maxW);
+    const maxRight = Math.max(0, sourceSize.width - minSpan - left);
+    const right = clamp(round(next.right), 0, forceMod2 ? Math.floor(maxRight / 2) * 2 : maxRight);
+    const top = clamp(round(next.top), 0, forceMod2 ? Math.floor(maxH / 2) * 2 : maxH);
+    const maxBottom = Math.max(0, sourceSize.height - minSpan - top);
+    const bottom = clamp(round(next.bottom), 0, forceMod2 ? Math.floor(maxBottom / 2) * 2 : maxBottom);
     return { left, right, top, bottom };
   }, [sourceSize]);
 
@@ -155,8 +163,10 @@ export function CropEditorOverlay({
       if (drag.mode.includes('s')) next.bottom = clamp(sourceSize.height - point.y, 0, sourceSize.height - drag.origin.top - 1);
     }
 
-    return clampCrop(next);
-  }, [clampCrop, pointFromEvent, sourceSize]);
+    // Hold Alt to temporarily disable Mod-2 snapping for 1px fine adjustments.
+    const useMod2 = mod2 && !event.altKey;
+    return clampCrop(next, useMod2);
+  }, [clampCrop, mod2, pointFromEvent, sourceSize]);
 
   const startDrag = useCallback((event: React.PointerEvent, mode: DragMode) => {
     if (disabled) return;
@@ -192,6 +202,13 @@ export function CropEditorOverlay({
   } : null;
   const outputWidth = sourceSize.width - crop.left - crop.right;
   const outputHeight = sourceSize.height - crop.top - crop.bottom;
+  const hasOddEdge = (crop.left % 2 !== 0) || (crop.right % 2 !== 0) || (crop.top % 2 !== 0) || (crop.bottom % 2 !== 0)
+    || (outputWidth % 2 !== 0) || (outputHeight % 2 !== 0);
+  const snapAllToMod2 = () => {
+    const snapped = clampCrop(crop, true);
+    setCrop(snapped);
+    onCommit(cropToParameters(editor, snapped, parameters));
+  };
   const handles: { mode: DragMode; className: string; cursor: string }[] = [
     { mode: 'nw', className: '-left-1.5 -top-1.5', cursor: 'nwse-resize' },
     { mode: 'ne', className: '-right-1.5 -top-1.5', cursor: 'nesw-resize' },
@@ -242,8 +259,40 @@ export function CropEditorOverlay({
               />
             ))}
           </div>
-          <div className="pointer-events-none absolute left-3 top-3 rounded bg-black/75 px-2 py-1 text-[10px] tabular-nums text-ink-100 shadow">
-            L {crop.left} / R {crop.right} / T {crop.top} / B {crop.bottom}
+          <div className="absolute left-3 top-3 z-10 flex items-center gap-1.5 flex-wrap">
+            <div className="pointer-events-none rounded bg-black/80 border border-ink-800 px-2 py-1 text-[10.5px] font-mono tabular-nums text-ink-100 shadow">
+              L {crop.left} / R {crop.right} / T {crop.top} / B {crop.bottom}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                const nextMod2 = !mod2;
+                setMod2(nextMod2);
+                if (nextMod2 && hasOddEdge) snapAllToMod2();
+              }}
+              aria-pressed={mod2}
+              title={mod2
+                ? 'Mod 2 snap is on (recommended for YUV420). Click to turn off or hold Alt while dragging for 1 px.'
+                : 'Mod 2 snap is off (1 px precision). Click to snap to even pixels.'}
+              className={`h-6 px-2 rounded border text-[10.5px] font-medium transition-colors shadow ${
+                mod2
+                  ? 'bg-accent-500/20 border-accent-500/60 text-accent-200'
+                  : 'bg-black/80 border-ink-700 text-ink-400 hover:text-ink-200'
+              }`}
+            >
+              Mod 2
+            </button>
+            {hasOddEdge && (
+              <button
+                type="button"
+                onClick={snapAllToMod2}
+                title="Odd crop values can fail on YUV420 chroma subsampling — click to snap all edges to multiples of 2"
+                className="h-6 px-2 rounded border border-warn-500/55 bg-warn-950/90 text-warn-300 hover:bg-warn-900/90 inline-flex items-center gap-1 text-[10.5px] font-medium shadow transition-colors"
+              >
+                <AlertTriangle className="w-3 h-3 text-warn-400 flex-shrink-0" />
+                Odd px · Snap Mod 2
+              </button>
+            )}
           </div>
         </>
       )}
