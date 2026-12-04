@@ -67,6 +67,14 @@ export function useVideoProcessing({
   // Guard so a failure reported over both the progress channel and the
   // startUpscale return/reject path only pops one toast per run.
   const errorNotifiedForRunRef = useRef(false);
+  const partialLoadTimerRef = useRef<number | null>(null);
+  const clearPartialLoadTimer = useCallback(() => {
+    if (partialLoadTimerRef.current !== null) {
+      window.clearTimeout(partialLoadTimerRef.current);
+      partialLoadTimerRef.current = null;
+    }
+  }, []);
+  useEffect(() => clearPartialLoadTimer, [clearPartialLoadTimer]);
 
   // Keep refs in sync
   useEffect(() => {
@@ -207,6 +215,7 @@ export function useVideoProcessing({
 
   /** Load a video into the window, its output named automatically. Resolves to the video's info. */
   const loadVideoInfo = useCallback(async (filePath: string): Promise<VideoInfo> => {
+    clearPartialLoadTimer();
     onLog(`Selected video: ${filePath}`);
     setIndexingProgress(0);
     let info: VideoInfo;
@@ -279,6 +288,7 @@ export function useVideoProcessing({
     }
 
     benchmarkModeRef.current = benchmarkMode;
+    clearPartialLoadTimer();
     const request = ++renderRequestRef.current;
     errorNotifiedForRunRef.current = false;
     renderOutputRef.current = benchmarkMode ? null : outputPath;
@@ -305,6 +315,7 @@ export function useVideoProcessing({
 
     try {
       await whenConfigSaved();
+      if (request !== renderRequestRef.current) return;
       const result = await window.electronAPI.startUpscale(
         timelineSource ?? videoInfo.path,
         selectedModel,
@@ -359,13 +370,20 @@ export function useVideoProcessing({
 
     // Only a render started here has a partial file worth showing; a queue
     // item's belongs to the queue, not to the video in the window.
+    const cancelRequest = renderRequestRef.current;
+    clearPartialLoadTimer();
     const partial = renderOutputRef.current;
     renderOutputRef.current = null;
     if (partial) {
-      setTimeout(async () => {
+      partialLoadTimerRef.current = window.setTimeout(async () => {
+        partialLoadTimerRef.current = null;
+        if (renderRequestRef.current !== cancelRequest) return;
         try {
           onLog('Checking for partial output file...');
+          const exists = await window.electronAPI.fileExists(partial);
+          if (!exists || renderRequestRef.current !== cancelRequest) return;
           await loadCompletedVideo(partial);
+          if (renderRequestRef.current !== cancelRequest) return;
           setCompletedVideoPath(partial);
           onLog('Partial output file loaded successfully');
         } catch (error) {

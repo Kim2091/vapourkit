@@ -307,6 +307,10 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
   /** For callbacks that must not be rebuilt every time the step changes. */
   const selectedRef = useRef(0);
   selectedRef.current = selected;
+  /** Which output index the backend preview server currently has selected. */
+  const serverSelectedRef = useRef<number | null>(null);
+  const isStaleRef = useRef(false);
+  isStaleRef.current = isStale;
   const [frame, setFrame] = useState<ChainPreviewFrame | null>(null);
   const [reference, setReferenceState] = useState<number | null>(null);
   const [referenceFrame, setReferenceFrame] = useState<ChainPreviewFrame | null>(null);
@@ -381,14 +385,20 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
 
   const labels = useMemo(() => stepLabels(filters), [filters]);
 
+  const allCustomTimeline = useMemo(() => {
+    if (!options.timeline) return false;
+    const clips = options.timeline.items.filter(item => item.path !== null);
+    return clips.length > 0 && clips.every(item => Boolean(item.workflow));
+  }, [options.timeline]);
+
   const steps = useMemo<ChainPreviewStep[]>(
     // A grade input is a picture from inside a step, not a step of its own,
     // so it never becomes a tab (GRADE_INPUT_OUTPUT_BASE).
     () => outputs.filter(output => output.index < GRADE_INPUT_OUTPUT_BASE).map(output => ({
       ...output,
-      label: outputLabel(filters, labels, output.index),
+      label: allCustomTimeline && output.index === 1 ? 'Timeline' : outputLabel(filters, labels, output.index),
     })),
-    [outputs, labels, filters],
+    [outputs, labels, filters, allCustomTimeline],
   );
 
   /** The grade-input outputs this session has, by index. */
@@ -412,7 +422,7 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
   }, []);
 
   const pump = useCallback(async () => {
-    if (inFlight.current) return;
+    if (inFlight.current || isStaleRef.current) return;
     const next = queued.current;
     if (!next) return;
     queued.current = null;
@@ -420,6 +430,14 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
     setIsRendering(true);
 
     try {
+      if (serverSelectedRef.current !== next.index) {
+        const picked = await window.electronAPI.previewSelect(next.index);
+        if (!picked.success) {
+          fail(picked.error ?? 'Could not select that step', 'select');
+          return;
+        }
+        serverSelectedRef.current = next.index;
+      }
       const result = await window.electronAPI.previewFrame(
         frameFor(next.index, next.n),
         previewWidth,
@@ -456,6 +474,7 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
       } else if (referenceHeld.current !== wanted) {
         const picked = await window.electronAPI.previewSelect(ref!);
         if (picked.success) {
+          serverSelectedRef.current = ref!;
           // Mapped for the reference's own clip, not the selected one: a
           // step either side of a deinterlacer counts frames differently, and
           // a comparison of two different moments is not a comparison.
@@ -476,9 +495,11 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
             });
           }
         }
-        // Put the selection back whatever happened, or every later frame
-        // would come from the reference step.
-        await window.electronAPI.previewSelect(next.index);
+        // Put the selection back to the latest selected tab (not stale next.index),
+        // or a tab switch during the reference fetch would be clobbered.
+        const restoreIndex = selectedRef.current;
+        const restored = await window.electronAPI.previewSelect(restoreIndex);
+        if (restored.success) serverSelectedRef.current = restoreIndex;
       }
     } catch (caught) {
       fail(caught instanceof Error ? caught.message : String(caught), 'render');
@@ -701,7 +722,8 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
 
       warnApi3Plugins(result.api3Plugins);
       const tabs = result.outputs.filter(output => output.index < GRADE_INPUT_OUTPUT_BASE);
-      const last = tabs[tabs.length - 1] ?? result.outputs[result.outputs.length - 1];
+      const mainTabs = tabs.filter(output => output.index < SIDE_CHAIN_OUTPUT_BASE);
+      const last = mainTabs[mainTabs.length - 1] ?? tabs[tabs.length - 1] ?? result.outputs[result.outputs.length - 1];
       // Before the request below, which runs ahead of the render that would
       // otherwise put these in the ref.
       outputsRef.current = result.outputs;
@@ -730,11 +752,15 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
         }
       }
       setSelected(last.index);
+      selectedRef.current = last.index;
       setIsOpen(true);
+      isStaleRef.current = false;
       setIsStale(false);
       openKey.current = key;
 
       await window.electronAPI.previewSelect(last.index);
+      if (token !== openToken.current) return;
+      serverSelectedRef.current = last.index;
       request(playhead.current, last.index);
     } catch (caught) {
       if (token === openToken.current) {
@@ -784,25 +810,28 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
   }, [teardownPlayback]);
 
   const select = useCallback((index: number) => {
-    if (!isOpen) return;
+    if (!isOpen || isStaleRef.current) return;
     setSelected(index);
-    void window.electronAPI
-      .previewSelect(index)
-      .then(result => {
-        if (!result.success) {
-          fail(result.error ?? 'Could not select that step', 'select');
-          return;
-        }
-        if (isPlayingRef.current) {
+    selectedRef.current = index;
+    if (isPlayingRef.current) {
+      void window.electronAPI
+        .previewSelect(index)
+        .then(result => {
+          if (isStaleRef.current) return;
+          if (!result.success) {
+            fail(result.error ?? 'Could not select that step', 'select');
+            return;
+          }
+          serverSelectedRef.current = index;
           // Carry on from the same moment, not the same frame number: the
           // new step may count frames at twice the rate. The float timeline
           // is what makes the wall-clock position survive the switch.
           void startStream(index, timeline.current);
-          return;
-        }
-        request(playhead.current, index);
-      })
-      .catch(caught => fail(caught instanceof Error ? caught.message : String(caught), 'select'));
+        })
+        .catch(caught => fail(caught instanceof Error ? caught.message : String(caught), 'select'));
+      return;
+    }
+    request(playhead.current, index);
   }, [isOpen, request, fail, startStream]);
 
   /**
@@ -827,7 +856,7 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
     targetIndex: number,
     frameNumbers: number[],
   ): Promise<StepSample[]> => {
-    if (!isOpen) throw new Error('The preview is not open, so there is nothing to measure.');
+    if (!isOpen || isStaleRef.current) throw new Error('The preview is not open, so there is nothing to measure.');
     if (correctedIndex === targetIndex) throw new Error('Those are the same step.');
 
     // Measuring needs the chain still: the two grabs must be the same moment,
@@ -880,7 +909,8 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
     } finally {
       // Put the selection back whatever happened, or every later frame would
       // come from whichever step was sampled last.
-      await window.electronAPI.previewSelect(selectedRef.current).catch(() => {});
+      const restore = selectedRef.current;
+      await window.electronAPI.previewSelect(restore).then(r => { if (r.success) serverSelectedRef.current = restore; }).catch(() => {});
       inFlight.current = false;
       setIsRendering(false);
       if (queued.current) void pump();
@@ -899,13 +929,13 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
     // a moving picture compares two different moments, so the canvas is shown
     // none until the pause fetch brings one back.
     referenceHeld.current = null;
-    if (isOpen && !isPlayingRef.current) request(playhead.current, selectedRef.current);
+    if (isOpen && !isStaleRef.current && !isPlayingRef.current) request(playhead.current, selectedRef.current);
   }, [isOpen, request]);
 
   const seek = useCallback((n: number) => {
     playhead.current = n;
     timeline.current = n;
-    if (!isOpen) return;
+    if (!isOpen || isStaleRef.current) return;
     // Seeking while playing keeps playing, from there.
     if (isPlayingRef.current) void startStream(selected, n);
     else request(n, selected);
@@ -915,6 +945,8 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
   // frames from a script that no longer describes the filter list.
   useEffect(() => {
     if (!isOpen || openKey.current === null || openKey.current === key) return;
+    isStaleRef.current = true;
+    serverSelectedRef.current = null;
     setIsStale(true);
     queued.current = null;
     teardownPlayback();

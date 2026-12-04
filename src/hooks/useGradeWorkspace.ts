@@ -12,7 +12,7 @@ import { solveBlackPoint, solveWhitePoint, solveNeutral, autoBalance } from '../
 import { getPortableModelName } from '../utils/modelUtils';
 import { notify } from '../utils/notifications';
 import { useColorGrade } from './useColorGrade';
-import { GRADE_INPUT_OUTPUT_BASE } from '../../electron/chainGraph';
+import { GRADE_INPUT_OUTPUT_BASE, SIDE_CHAIN_OUTPUT_BASE, isMainChainStep } from '../../electron/chainGraph';
 import type { useChainPreview } from './useChainPreview';
 
 interface UseGradeWorkspaceOptions {
@@ -180,7 +180,9 @@ export function useGradeWorkspace({
 
   const gradeStepLabel = useMemo(() => {
     if (!colorGrade.editor || !activeFilterEditor) return '';
-    const enabled = filters.filter(filter => filter.enabled);
+    const enabled = filters
+      .filter(filter => filter.enabled && isMainChainStep(filter))
+      .sort((a, b) => a.order - b.order);
     const position = enabled.findIndex(filter => filter.id === activeFilterEditor.id);
     const previous = position > 0 ? enabled[position - 1] : null;
     const previousName = previous?.preset
@@ -350,11 +352,13 @@ export function useGradeWorkspace({
     canPick: toolsAvailable.canPick,
   }), [pickMode, toolsAvailable.canPick]);
 
-  // The grade step's own output: output 0 is the source, so the filter at
-  // position p produces output p + 1.
+  // The grade step's own output: output 0 is the source, so the main-chain
+  // filter at position p produces output p + 1 (side chains sit at 1000+).
   const gradeStepOutput = useMemo(() => {
     if (!colorGrade.editor || !activeFilterEditor) return null;
-    const enabled = filters.filter(filter => filter.enabled).sort((a, b) => a.order - b.order);
+    const enabled = filters
+      .filter(filter => filter.enabled && isMainChainStep(filter))
+      .sort((a, b) => a.order - b.order);
     const position = enabled.findIndex(filter => filter.id === activeFilterEditor.id);
     return position < 0 ? null : position + 1;
   }, [colorGrade.editor, activeFilterEditor, filters]);
@@ -372,9 +376,12 @@ export function useGradeWorkspace({
     return matching && chainPreview.gradeInputs.has(gradeInput) ? gradeInput : gradeStepOutput - 1;
   }, [gradeStepOutput, matching, chainPreview.gradeInputs]);
 
-  const lastChainStep = chainPreview.steps.length
-    ? chainPreview.steps[chainPreview.steps.length - 1].index
-    : null;
+  const mainChainSteps = chainPreview.steps.filter(step => step.index < SIDE_CHAIN_OUTPUT_BASE);
+  const lastChainStep = mainChainSteps.length
+    ? mainChainSteps[mainChainSteps.length - 1].index
+    : chainPreview.steps.length
+      ? chainPreview.steps[chainPreview.steps.length - 1].index
+      : null;
 
   // Park once per open editor, rather than on a transition.
   //
@@ -412,10 +419,23 @@ export function useGradeWorkspace({
     selectChainStep(gradeUpstreamOutput!);
   }, [chainPreviewOpen, parkKey, gradeUpstreamOutput, lastChainStep, selectChainStep]);
 
+  const pickModeRef = useRef(pickMode);
+  pickModeRef.current = pickMode;
+
   useEffect(() => {
     if (!activeFilterEditorId) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setActiveFilterEditorId(null);
+      if (event.key === 'Escape') {
+        if (event.defaultPrevented) return;
+        if (document.querySelector('[role="dialog"], [aria-modal="true"]')) return;
+        if (pickModeRef.current !== null) {
+          event.preventDefault();
+          setPickMode(null);
+          return;
+        }
+        setActiveFilterEditorId(null);
+        return;
+      }
       // Hold to see the frame entering this step. Ignored while typing, so a
       // "b" in the code editor or a filename never flickers the preview.
       const target = event.target as HTMLElement | null;

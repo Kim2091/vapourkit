@@ -191,10 +191,15 @@ export const SettingsModal = memo<SettingsModalProps>(({
     }
   };
 
+  const compareFlagRegex = (flag: string) =>
+    new RegExp(`(^|\\s)${flag.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=\\s|$)`);
+
+  const hasCompareFlag = (args: string, flag: string) => compareFlagRegex(flag).test(args);
+
   const toggleCompareFlag = (flag: string) => {
     const trimmed = videoCompareArgs.trim();
-    const next = trimmed.includes(flag)
-      ? trimmed.replace(flag, '').replace(/\s+/g, ' ').trim()
+    const next = hasCompareFlag(trimmed, flag)
+      ? trimmed.replace(compareFlagRegex(flag), '$1').replace(/\s+/g, ' ').trim()
       : `${trimmed ? `${trimmed} ` : ''}${flag}`;
     onUpdateVideoCompareArgs(next);
     flashSaved();
@@ -560,7 +565,7 @@ export const SettingsModal = memo<SettingsModalProps>(({
               />
               <div className="flex flex-wrap gap-1.5">
                 {COMPARE_FLAG_CHIPS.map(chip => {
-                  const active = videoCompareArgs.includes(chip.flag);
+                  const active = hasCompareFlag(videoCompareArgs, chip.flag);
                   return (
                     <button
                       key={chip.flag}

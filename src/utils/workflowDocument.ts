@@ -97,6 +97,7 @@ function patchSettings(settings: WorkflowSettings, patch: Partial<WorkflowSettin
 export function workflowDocumentReducer(state: WorkflowDocumentState, action: WorkflowDocumentAction): WorkflowDocumentState {
   switch (action.type) {
     case 'patch': {
+      if (state.target.kind === 'item' && !state.target.editable) return state;
       const view = viewOf(state);
       const { filters, ...rest } = action.patch;
       let history = state.history;
@@ -119,6 +120,7 @@ export function workflowDocumentReducer(state: WorkflowDocumentState, action: Wo
 
     case 'undo':
     case 'redo': {
+      if (state.target.kind === 'item' && !state.target.editable) return state;
       const history = action.type === 'undo' ? undoFilters(state.history) : redoFilters(state.history);
       if (history === state.history) return state;
       return withView(state, { ...viewOf(state), filters: history.present }, history);

@@ -66,6 +66,7 @@ export function useQueueProcessing(options: UseQueueProcessingOptions) {
     void (async () => {
       try {
         await beginItemRender(nextItem.workflow);
+        if (runStatusRef.current !== 'running') return;
         onLog(`Output will be: ${nextItem.outputPath}`);
         onLog(`Processing queue item: ${nextItem.videoName}`);
         if (nextItem.workflow.segment?.enabled) {

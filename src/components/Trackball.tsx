@@ -167,6 +167,7 @@ export const Trackball = memo<TrackballProps>(({
     };
     if (event.key === 'Escape' || event.key === 'Delete' || event.key === 'Backspace') {
       event.preventDefault();
+      event.stopPropagation();
       resetAll();
       return;
     }

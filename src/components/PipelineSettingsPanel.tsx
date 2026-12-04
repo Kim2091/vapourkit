@@ -3,13 +3,20 @@ import { DEFAULT_PIPELINE_SETTINGS, type PipelineSettings } from '../../electron
 
 export function PipelineSettingsPanel({ onChanged }: { onChanged?: (msg?: string) => void } = {}) {
   const [settings, setSettings] = useState<PipelineSettings>(DEFAULT_PIPELINE_SETTINGS);
+  const [fpsDraft, setFpsDraft] = useState<string>(String(DEFAULT_PIPELINE_SETTINGS.previewFps));
   const [ready, setReady] = useState(false);
   const [message, setMessage] = useState('');
 
   useEffect(() => {
     let active = true;
     window.electronAPI.getPipelineSettings()
-      .then(value => { if (active) { setSettings(value); setReady(true); } })
+      .then(value => {
+        if (active) {
+          setSettings(value);
+          setFpsDraft(String(value.previewFps));
+          setReady(true);
+        }
+      })
       .catch(error => setMessage(String(error)));
     return () => { active = false; };
   }, []);
@@ -66,15 +73,30 @@ export function PipelineSettingsPanel({ onChanged }: { onChanged?: (msg?: string
             <input
               id="encoding-preview-fps"
               aria-label="Encoding preview frames per second"
-              type="number"
+              type="text"
+              inputMode="decimal"
               className="w-16 h-7 px-2 rounded bg-ink-950 border border-ink-750 text-[12px] font-mono tabular-nums text-right text-ink-200 focus:outline-none focus:border-accent-500"
-              min="0.1"
-              max="5"
-              step="0.1"
-              value={settings.previewFps}
+              value={fpsDraft}
               onChange={e => {
-                const v = Number(e.target.value);
-                if (Number.isFinite(v) && v >= 0.1 && v <= 5) void persist({ ...settings, previewFps: v });
+                const raw = e.target.value;
+                setFpsDraft(raw);
+                const v = Number(raw);
+                if (raw.trim() !== '' && Number.isFinite(v) && v >= 0.1 && v <= 5) {
+                  void persist({ ...settings, previewFps: v });
+                }
+              }}
+              onBlur={() => {
+                const v = Number(fpsDraft);
+                if (fpsDraft.trim() !== '' && Number.isFinite(v)) {
+                  const clamped = Math.round(Math.min(5, Math.max(0.1, v)) * 10) / 10;
+                  setFpsDraft(String(clamped));
+                  if (clamped !== settings.previewFps) void persist({ ...settings, previewFps: clamped });
+                } else {
+                  setFpsDraft(String(settings.previewFps));
+                }
+              }}
+              onKeyDown={e => {
+                if (e.key === 'Enter') e.currentTarget.blur();
               }}
             />
             <span className="text-[11px] text-ink-500">fps</span>

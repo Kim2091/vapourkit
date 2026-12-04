@@ -7,6 +7,7 @@
 
 import { memo, useEffect, useState } from 'react';
 import { Loader2, RefreshCw, Layers, AlertTriangle, Ban, ChevronDown, Pin } from 'lucide-react';
+import { SIDE_CHAIN_OUTPUT_BASE } from '../../electron/chainGraph';
 import type { ChainPreviewFrame, ChainPreviewStep } from '../hooks/useChainPreview';
 import type { CompareMode } from './ColorGradeOverlay';
 
@@ -247,7 +248,7 @@ export const PreviewStepRail = memo<PreviewStepRailProps>(({
       const position = event.key === '0' ? 9 : Number(event.key) - 1;
       const step = steps[position];
       if (!step) return;
-      if (bakedFromStep !== null && step.index >= bakedFromStep) return;
+      if (bakedFromStep !== null && step.index < SIDE_CHAIN_OUTPUT_BASE && step.index >= bakedFromStep) return;
 
       event.preventDefault();
       onSelect(step.index);
@@ -308,7 +309,7 @@ Source: ${frame.source.format ?? 'unknown format'}, range ${
       <div className="flex items-stretch min-w-0 flex-1 overflow-x-auto">
         {steps.map((step, position) => {
           const isSelected = step.index === selected;
-          const isBaked = bakedFromStep !== null && step.index >= bakedFromStep;
+          const isBaked = bakedFromStep !== null && step.index < SIDE_CHAIN_OUTPUT_BASE && step.index >= bakedFromStep;
           return (
             <button
               key={step.index}

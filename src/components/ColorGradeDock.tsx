@@ -279,9 +279,14 @@ const ToneSlider = memo<{
     return Math.min(spec.max, Math.max(spec.min, stepped));
   }, [spec.step, spec.min, spec.max]);
 
+  const cancelledRef = useRef(false);
+  const dragCleanupRef = useRef<(() => void) | null>(null);
+  useEffect(() => () => { dragCleanupRef.current?.(); }, []);
+
   const begin = (event: React.MouseEvent) => {
     if (disabled) return;
     event.preventDefault();
+    dragCleanupRef.current?.();
 
     const rect = () => trackRef.current?.getBoundingClientRect() ?? null;
     const valueAt = (clientX: number, box: DOMRect) =>
@@ -319,16 +324,26 @@ const ToneSlider = memo<{
       onChange(current);
     };
 
-    const onUp = () => {
+    const detach = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
+      dragCleanupRef.current = null;
+    };
+    const onUp = () => {
+      detach();
       onCommit();
     };
+    dragCleanupRef.current = detach;
     window.addEventListener('mousemove', onMove);
     window.addEventListener('mouseup', onUp);
   };
 
   const commitDraft = () => {
+    if (cancelledRef.current) {
+      cancelledRef.current = false;
+      setDraft(null);
+      return;
+    }
     if (draft === null) return;
     // Tolerate what the readout shows being typed back: a sign, a suffix.
     const parsed = parseFloat(draft.replace(/[^0-9.+-]/g, ''));
@@ -418,6 +433,7 @@ const ToneSlider = memo<{
           event.stopPropagation();
           if (event.key === 'Enter') event.currentTarget.blur();
           if (event.key === 'Escape') {
+            cancelledRef.current = true;
             setDraft(null);
             event.currentTarget.blur();
           }
@@ -601,7 +617,7 @@ export const ColorGradeDock = memo<ColorGradeDockProps>(({
           {overflowOpen && (
             <div
               role="menu"
-              className="absolute right-0 bottom-full mb-1 w-44 rounded-md border border-ink-700 bg-ink-850 shadow-xl py-1 z-50"
+              className={`absolute ${orientation === 'column' ? 'left-0' : 'right-0'} bottom-full mb-1 w-44 rounded-md border border-ink-700 bg-ink-850 shadow-xl py-1 z-50`}
             >
               {onImportLut && (
                 <button
