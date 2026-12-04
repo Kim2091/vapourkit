@@ -99,6 +99,40 @@ describe('retimeSubtitles', () => {
     expect(out).toContain('Dialogue: 0,0:00:00.50,0:00:01.50,Default,,0,0,0,,Hello, world');
   });
 
+  it('matches Windows paths regardless of slash direction', () => {
+    const winEdl: TimelineEdl = {
+      fps: [24, 1],
+      frames: 120,
+      items: [{ path: 'C:/videos/Movie.mkv', start: 0, duration: 5 }],
+    };
+    const out = retimeSubtitles('1\n00:00:01,000 --> 00:00:02,000\nWin cue\n', 'srt', winEdl, 'C:\\videos\\Movie.mkv');
+    expect(out).toContain('00:00:01,000 --> 00:00:02,000\nWin cue');
+  });
+
+  it('emits silence instead of negative -t when positive delay exceeds cut duration and when a source lacks the audio ordinal', () => {
+    const multiEdl: TimelineEdl = {
+      fps: [24, 1],
+      frames: 120,
+      items: [
+        { path: '/a.mkv', start: 0, duration: 2 },
+        { path: '/b.mkv', start: 0, duration: 3 },
+      ],
+    };
+    const out = timelineTracksFor({
+      edl: multiEdl,
+      sourceOf: p => (p === '/a.mkv'
+        ? { hasAudio: true, audioStreams: 2, formatStart: 0 }
+        : { hasAudio: true, audioStreams: 1, formatStart: 0 }),
+      audio: [lane({ token: 'src:1', ordinal: 1, delayMs: 2500, isDefault: true })],
+      subtitles: [],
+      fallback: { codec: 'aac', bitrateKbps: 192, channels: 2, sampleRate: 48000 },
+      outputPath: '/out.mp4',
+    });
+    expect(out.inputArgs).toEqual([]);
+    expect(out.filterComplex).toContain('anullsrc=r=48000:cl=stereo,atrim=end=2.000000[vk0p0]');
+    expect(out.filterComplex).toContain('anullsrc=r=48000:cl=stereo,atrim=end=3.000000[vk0p1]');
+  });
+
   it('knows text subtitles from pictures', () => {
     expect(isTextSubtitle('subrip')).toBe(true);
     expect(isTextSubtitle('ass')).toBe(true);

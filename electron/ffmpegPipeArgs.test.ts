@@ -239,6 +239,16 @@ describe('a timeline run', () => {
     expect(valueOf(args, '-map_chapters')).toBe('-1');
   });
 
+  it('strips -map_metadata 1 from videoArgs on silent timelines so ffmpeg never asks for input 1', () => {
+    const args = build({
+      timelineAudio: null,
+      ffmpegConfig: { videoArgs: ['-c:v', 'libx264', '-map_metadata', '1'] },
+    });
+    expect(args).not.toContain('-map_metadata');
+    expect(args).toContain('-an');
+    expect(args.slice(0, args.indexOf('C:/out.mp4')).filter(arg => arg === '-i')).toHaveLength(1);
+  });
+
   it('writes no audio track when the timeline has none', () => {
     const args = build({ timelineAudio: null });
     expect(args).toContain('-an');

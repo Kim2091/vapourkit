@@ -12,6 +12,7 @@
 // out by the caller, which says so.
 
 import * as path from 'path';
+import { samePath } from './chainGraph';
 import type { ResolvedAudioLane, ResolvedSubtitleLane, TrackAudioCodec } from './mediaTracks';
 import { LOSSY_TRACK_AUDIO_CODECS } from './mediaTracks';
 import type { TimelineAudio, TimelineAudioEncoding, TimelineAudioSource, TimelineCut, TimelineEdl } from './timelinePlan';
@@ -82,13 +83,17 @@ export function timelineTracksFor(params: {
       const length = cut.duration.toFixed(6);
       const file = cut.path === null ? null : external ?? cut.path;
       const source = cut.path === null ? undefined : external ? { hasAudio: true, formatStart: 0 } : sourceOf(cut.path);
-      if (file === null || !source?.hasAudio) {
+      const missingStream = !external && source?.audioStreams !== undefined && ordinal >= source.audioStreams;
+      // A delay moves the sound later: it is read from earlier in the file.
+      const start = cut.start - delay;
+      const seek = start - (source?.formatStart ?? 0);
+      const lead = seek < 0 ? -seek : 0;
+      if (file === null || !source?.hasAudio || missingStream || cut.duration - lead <= MIN_SEEK) {
         chains.push(`anullsrc=r=${rate}:cl=${layout},atrim=end=${length}${label}`);
         pieces.push(label);
         return;
       }
-      // A delay moves the sound later: it is read from earlier in the file.
-      const { index, lead } = inputFor(file, cut.start - delay, cut.duration, source.formatStart ?? 0);
+      const { index } = inputFor(file, start, cut.duration, source.formatStart ?? 0);
       chains.push(
         `[${index}:a:${ordinal}]aresample=${rate}:async=1:first_pts=0,`
         + `aformat=sample_fmts=fltp:channel_layouts=${layout},`
@@ -175,7 +180,7 @@ function placeCue(a: number, b: number, edl: TimelineEdl, sourcePath: string): [
   const placed: [number, number][] = [];
   let at = 0;
   for (const cut of edl.items) {
-    if (cut.path === sourcePath) {
+    if (cut.path !== null && samePath(cut.path, sourcePath)) {
       const start = Math.max(a, cut.start);
       const end = Math.min(b, cut.start + cut.duration);
       if (end > start) {

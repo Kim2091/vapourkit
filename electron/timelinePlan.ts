@@ -114,6 +114,8 @@ export function parseTimelineEdl(text: string): TimelineEdl | null {
 /** What the audio cut needs to know about one source file. */
 export interface TimelineAudioSource {
   hasAudio: boolean;
+  /** Number of audio streams in the source file, when known. */
+  audioStreams?: number;
   /** The file's start time (ffmpeg's "start:"), which an input -ss counts from. */
   formatStart: number | null;
 }

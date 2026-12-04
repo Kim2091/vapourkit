@@ -73,18 +73,32 @@ const GLOBAL_AUDIO_VALUE_FLAGS = new Set([
   '-c:a', '-codec:a', '-acodec', '-b:a', '-ab', '-ac', '-ar', '-af', '-filter:a',
 ]);
 
-function stripGlobalAudioArgs(args: string[]): string[] {
+const TIMELINE_DISALLOWED_VALUE_FLAGS = new Set([
+  ...GLOBAL_AUDIO_VALUE_FLAGS,
+  '-map_metadata',
+  '-map_chapters',
+]);
+
+function stripFlagArgs(args: string[], valueFlags: ReadonlySet<string>): string[] {
   const cleaned: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const token = args[i];
     if (token === '-an') continue;
-    if (GLOBAL_AUDIO_VALUE_FLAGS.has(token)) {
+    if (valueFlags.has(token)) {
       if (i + 1 < args.length) i++;
       continue;
     }
     cleaned.push(token);
   }
   return cleaned;
+}
+
+function stripGlobalAudioArgs(args: string[]): string[] {
+  return stripFlagArgs(args, GLOBAL_AUDIO_VALUE_FLAGS);
+}
+
+function stripTimelineDisallowedArgs(args: string[]): string[] {
+  return stripFlagArgs(args, TIMELINE_DISALLOWED_VALUE_FLAGS);
 }
 
 function ffmpegAudioCodecName(codec: TrackAudioCodec): string {
@@ -143,8 +157,9 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
     ffmpegArgs.push('-map', burn?.kind === 'text' ? '[vkburn]' : '0:v:0');
     for (const map of timelineAudio?.maps ?? []) ffmpegArgs.push('-map', map);
     // The tracks are made here, so arguments that choose them for the
-    // one-video case (a copy, most of all) are left out.
-    ffmpegArgs.push(...stripGlobalAudioArgs(ffmpegConfig.videoArgs ?? []));
+    // one-video case (a copy, or -map_metadata 1 pointing at the source video)
+    // are left out.
+    ffmpegArgs.push(...stripTimelineDisallowedArgs(ffmpegConfig.videoArgs ?? []));
     ffmpegArgs.push(...(timelineAudio ? timelineAudio.codecArgs : ['-an', '-sn']), '-map_chapters', '-1');
   } else if (!hasCustomTrackConfig(ffmpegConfig)) {
     // Main output: video from the pipe, audio and subtitles from the source

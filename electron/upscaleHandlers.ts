@@ -31,6 +31,7 @@ import {
 } from './videoCompare';
 import { buildScriptConfig, drainingUpscales, infoJob, upscaleJob, type ScriptEvaluator } from './videoJobs';
 import { parseTimelineEdl, timelineAudioEncoding, timelineEdlPathFor, type TimelineAudio } from './timelinePlan';
+import { samePath } from './chainGraph';
 import { cutSubtitlePathFor, isTextSubtitle, retimeSubtitles, subtitleExtractFormat, timelineTracksFor, type CutSubtitle } from './timelineTracks';
 import { resolveAudioTrackPlan, resolveSubtitleTrackPlan, type ResolvedSubtitleLane } from './mediaTracks';
 import { burnInPathFor, type BurnIn } from './subtitleBurnIn';
@@ -69,10 +70,10 @@ function runSubtitleLanes(ffmpegConfig: FFmpegConfig, sourceProbe: VideoProbe): 
   }).filter(lane => lane.enabled);
 }
 
-/** A lane's codec: the source stream's, or an added file's extension. */
+/** A lane's codec: the source stream's, the probed external codec, or the file extension. */
 function laneCodec(lane: ResolvedSubtitleLane): string | undefined {
   const external = lane.origin === 'external' && lane.external ? lane.external.path : null;
-  return external ? external.split('.').pop() : lane.sourceTrack?.codec;
+  return external ? (lane.external?.probed?.codec || external.split('.').pop()) : lane.sourceTrack?.codec;
 }
 
 /** Refuses a burn-in this ffmpeg cannot draw, before the run starts. */
@@ -137,9 +138,11 @@ async function planTimelineTracks(
   if (!edl) {
     throw new Error('The timeline could not be read back from the script, so its audio cannot be cut. If the VapourSynth template was customised, restore the stock one.');
   }
-  const probes = new Map<string, VideoProbe['streams']>([[sourcePath, sourceProbe.streams]]);
+  const probes: Array<{ path: string; streams: VideoProbe['streams'] }> = [{ path: sourcePath, streams: sourceProbe.streams }];
+  const findProbe = (candidate: string): VideoProbe['streams'] | undefined =>
+    probes.find(entry => samePath(entry.path, candidate))?.streams;
   for (const cut of edl.items) {
-    if (cut.path !== null && !probes.has(cut.path)) probes.set(cut.path, (await probeVideo(cut.path)).streams);
+    if (cut.path !== null && !findProbe(cut.path)) probes.push({ path: cut.path, streams: (await probeVideo(cut.path)).streams });
   }
   const ffmpegConfig = await FFmpegSettingsManager.loadFFmpegConfig(configManager);
   const videoArgs = ffmpegConfig.videoArgs ?? [];
@@ -163,7 +166,7 @@ async function planTimelineTracks(
     const external = lane.origin === 'external' && lane.external ? lane.external.path : null;
     const codec = laneCodec(lane);
     const name = lane.title || lane.language || `subtitle ${subtitles.length + 1}`;
-    if (!external && !isTextSubtitle(codec)) {
+    if (!isTextSubtitle(codec)) {
       log(`Timeline: subtitles "${name}" are pictures (${codec ?? 'unknown'}), which cannot be cut with the edit yet, so they are left out${lane.burnIn ? ' and not burned in' : ''}`);
       continue;
     }
@@ -186,9 +189,9 @@ async function planTimelineTracks(
 
   const tracks = timelineTracksFor({
     edl,
-    sourceOf: path => {
-      const probe = probes.get(path);
-      return probe ? { hasAudio: probe.hasAudio, formatStart: probe.startTime } : undefined;
+    sourceOf: cutPath => {
+      const probe = findProbe(cutPath);
+      return probe ? { hasAudio: probe.hasAudio, audioStreams: probe.audioStreams, formatStart: probe.startTime } : undefined;
     },
     audio,
     subtitles,
