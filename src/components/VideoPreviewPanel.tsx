@@ -1,5 +1,6 @@
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Video, Loader2, XCircle, FolderOpen, GitCompare, Crop, X, Palette, AlertTriangle } from 'lucide-react';
+import { Video, Loader2, XCircle, FolderOpen, GitCompare, Crop, X, Palette, AlertTriangle, Terminal } from 'lucide-react';
+import { splitNotificationMessage } from '../utils/notifications';
 import { PrivacyVeil } from './PrivacyVeil';
 import { CropEditorOverlay } from './CropEditorOverlay';
 import { ColorGradeOverlay, type CompareMode, type PickMode } from './ColorGradeOverlay';
@@ -109,6 +110,9 @@ interface VideoPreviewPanelProps {
   onCloseGap?: (id: string) => void;
   /** Playhead is on a different clip than the clip whose workflow is being edited. */
   scopeMismatch?: { viewingClip: number; editingClip: number; onJump: () => void } | null;
+  /** Last chain preview error (e.g. invalid crop dimensions or VapourSynth step failure). */
+  previewError?: string | null;
+  onOpenConsole?: () => void;
 }
 
 /** The step rail takes these unconditionally; with no session there is
@@ -141,6 +145,8 @@ export const VideoPreviewPanel = memo<VideoPreviewPanelProps>(({
   gapInfo = null,
   onCloseGap,
   scopeMismatch = null,
+  previewError = null,
+  onOpenConsole,
 }: VideoPreviewPanelProps) => {
   const videoPlayerRef = useRef<HTMLVideoElement | null>(null);
   const bindVideoPlayer = useCallback((video: HTMLVideoElement | null) => {
@@ -155,6 +161,9 @@ export const VideoPreviewPanel = memo<VideoPreviewPanelProps>(({
   const previewImageRef = useRef<HTMLImageElement>(null);
   const [previewImageSize, setPreviewImageSize] = useState<{ width: number; height: number } | null>(null);
   const [resizingScopes, setResizingScopes] = useState(false);
+  const [dismissedPreviewError, setDismissedPreviewError] = useState<string | null>(null);
+  const showPreviewError = previewError ? previewError !== dismissedPreviewError : false;
+  const parsedPreviewError = showPreviewError && previewError ? splitNotificationMessage(previewError) : null;
   const showClipping = gradePreview?.showClipping ?? false;
   const picking = gradePreview?.pickMode != null;
   useToolShortcuts(gradePreview?.toolRail ?? null);
@@ -330,6 +339,35 @@ export const VideoPreviewPanel = memo<VideoPreviewPanelProps>(({
           onSelect={chainPreview?.onSelect ?? noop}
           onReload={chainPreview?.onReload ?? noop}
         />
+      )}
+      {parsedPreviewError && (
+        <div
+          role="alert"
+          className="px-3 py-1.5 bg-red-500/10 border-b border-red-500/25 flex items-center gap-2 text-xs text-red-200 flex-shrink-0"
+        >
+          <XCircle className="w-3.5 h-3.5 text-red-400 flex-shrink-0" />
+          <span className="flex-1 min-w-0 truncate" title={parsedPreviewError.details ?? parsedPreviewError.summary}>
+            {parsedPreviewError.summary}
+          </span>
+          {onOpenConsole && (
+            <button
+              type="button"
+              onClick={onOpenConsole}
+              className="flex items-center gap-1 px-1.5 py-0.5 rounded bg-red-500/15 hover:bg-red-500/25 text-[11px] font-medium text-red-100 border border-red-500/30 transition-colors flex-shrink-0"
+            >
+              <Terminal className="w-3 h-3" />
+              <span>Console</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setDismissedPreviewError(previewError)}
+            className="p-0.5 rounded text-red-300/70 hover:text-red-100 transition-colors flex-shrink-0"
+            aria-label="Dismiss preview error"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       )}
       <div className="flex-1 flex min-h-0 min-w-0">
       <div className="flex-1 flex flex-col min-h-0 min-w-0">

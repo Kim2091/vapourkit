@@ -64,6 +64,9 @@ export function useVideoProcessing({
   // The file the running render writes, fixed when it starts.
   const renderOutputRef = useRef<string | null>(null);
   const renderRequestRef = useRef(0);
+  // Guard so a failure reported over both the progress channel and the
+  // startUpscale return/reject path only pops one toast per run.
+  const errorNotifiedForRunRef = useRef(false);
 
   // Keep refs in sync
   useEffect(() => {
@@ -186,6 +189,7 @@ export function useVideoProcessing({
           // the message there strands a failure in a one-line truncated pill
           // that nothing ever clears. The toast is what carries it.
           setUpscaleProgress(null);
+          errorNotifiedForRunRef.current = true;
           notify.error('Processing failed', progress.message);
         }
       }
@@ -276,6 +280,7 @@ export function useVideoProcessing({
 
     benchmarkModeRef.current = benchmarkMode;
     const request = ++renderRequestRef.current;
+    errorNotifiedForRunRef.current = false;
     renderOutputRef.current = benchmarkMode ? null : outputPath;
     setIsProcessing(true);
     setIsStopping(false);
@@ -315,16 +320,29 @@ export function useVideoProcessing({
       );
       if (request !== renderRequestRef.current) return;
       if (!result.success) {
-        onLog(result.error === 'Canceled' ? 'Processing cancelled' : `Error: ${result.error}`);
+        const isCanceled = result.error === 'Canceled';
+        onLog(isCanceled ? 'Processing cancelled' : `Error: ${result.error}`);
         renderOutputRef.current = null;
         setIsProcessing(false);
         setIsStopping(false);
+        setUpscaleProgress(null);
+        if (!isCanceled && !errorNotifiedForRunRef.current) {
+          errorNotifiedForRunRef.current = true;
+          notify.error('Processing failed', result.error || 'An unknown error occurred during processing.');
+        }
       }
     } catch (error) {
       if (request !== renderRequestRef.current) return;
-      onLog(`Error: ${getErrorMessage(error)}`);
+      const message = getErrorMessage(error);
+      onLog(`Error: ${message}`);
       renderOutputRef.current = null;
       setIsProcessing(false);
+      setIsStopping(false);
+      setUpscaleProgress(null);
+      if (!errorNotifiedForRunRef.current) {
+        errorNotifiedForRunRef.current = true;
+        notify.error('Processing failed', message);
+      }
     }
   };
 

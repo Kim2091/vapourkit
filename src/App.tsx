@@ -887,9 +887,11 @@ function App() {
     liveParameterFilterId: activeFilterEditorId,
     onError: (message, phase) => {
       addConsoleLog(`Preview: ${message}`);
-      // An open that fails leaves nothing on screen to carry the reason, so
-      // it gets the toast. The console keeps every phase.
-      if (phase === 'open') notify.error('Inspect could not open', message);
+      if (phase === 'open') {
+        notify.error('Inspect could not open', message);
+      } else if (phase === 'render' || phase === 'select') {
+        notify.error('Preview error', message);
+      }
     },
     // Throttled inside the hook, so this is a few updates a second rather
     // than one per frame.
@@ -1621,6 +1623,8 @@ function App() {
                       editingClip: scopeMismatchInfo.editingClip,
                       onJump: () => handleTimelineSeek(scopeMismatchInfo.targetFrame),
                     } : null}
+                    previewError={chainPreview.error}
+                    onOpenConsole={() => setShowConsole(true)}
                     chainPreview={chainPreview.isOpen ? {
                       steps: chainPreview.steps,
                       selected: chainPreview.selected,
