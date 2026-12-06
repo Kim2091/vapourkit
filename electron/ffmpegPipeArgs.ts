@@ -48,11 +48,37 @@ export function profileWindow(input: { offset: number; length: number; outputFra
 }
 
 /**
- * vspipe for a profile run: the frames go nowhere (no pipe to slow it), the
- * per-node timings go to `graphPath`, and progress goes to stderr.
+ * Where the user is, as profileWindow takes it: the playhead counted from the
+ * start of what the script reads, and how many frames that is. A timeline
+ * counts in its own frames; a segment (which a timeline ignores) from its
+ * start, with a playhead outside it starting the run at the segment's start.
  */
-export function vspipeProfileArgs(scriptPath: string, graphPath: string, window: ProfileWindow): string[] {
-  return ['-p', '--outputindex', '0', '--start', String(window.start), '--end', String(window.end), '--filter-time-graph', graphPath, scriptPath, '--'];
+export function profileOffset(input: {
+  playhead: number;
+  sourceFrames: number;
+  segment?: { enabled: boolean; startFrame: number; endFrame: number };
+  timelineFrames?: number;
+}): { offset: number; inputFrames: number } {
+  const playhead = Math.max(0, Math.trunc(input.playhead));
+  if (input.timelineFrames !== undefined) return { offset: playhead, inputFrames: input.timelineFrames };
+  const segment = input.segment;
+  if (segment?.enabled) {
+    const end = segment.endFrame === -1 ? input.sourceFrames : segment.endFrame;
+    const inputFrames = Math.max(0, end - segment.startFrame);
+    const offset = playhead >= segment.startFrame && playhead < end ? playhead - segment.startFrame : 0;
+    return { offset, inputFrames };
+  }
+  return { offset: playhead, inputFrames: input.sourceFrames };
+}
+
+/**
+ * vspipe for a profile run: the per-node timings go to `graphPath` and
+ * progress to stderr. With no encoder the frames go nowhere (no pipe to slow
+ * it); with one they go to stdout in Matroska, as a render's do.
+ */
+export function vspipeProfileArgs(scriptPath: string, graphPath: string, window: ProfileWindow, toEncoder = false): string[] {
+  const range = ['--outputindex', '0', '--start', String(window.start), '--end', String(window.end), '--filter-time-graph', graphPath];
+  return toEncoder ? ['-c', 'mkv', '-p', ...range, scriptPath, '-'] : ['-p', ...range, scriptPath, '--'];
 }
 
 export function isRgbFormat(pixelFormat: string | null | undefined): boolean {
@@ -442,4 +468,47 @@ export function movflagsFor(outputPath: string, ffmpegConfig: Partial<FFmpegConf
     movflags.push('+faststart');
   }
   return movflags;
+}
+
+/** Bare flags a profile's encoder run drops: it has no audio, subtitles or file. */
+const PROFILE_DROPPED_FLAGS = new Set(['-an', '-sn', '-dn', '-y', '-n']);
+/** Flags with a value that are about tracks, the container or the file, not the video encode. */
+const PROFILE_DROPPED_VALUE_FLAGS = new Set([
+  ...GLOBAL_AUDIO_VALUE_FLAGS,
+  '-movflags', '-map', '-map_metadata', '-map_chapters', '-f', '-c:s', '-scodec', '-metadata', '-disposition',
+  '-fps_mode', '-enc_time_base', '-video_track_timescale',
+]);
+/** The same for one stream: `-c:a:0 aac`, `-metadata:s:a:1 language=eng`, `-disposition:s:0 default`. */
+const PROFILE_DROPPED_STREAM_FLAG = /^-(?:c|codec|b|ab|ac|ar|af|filter|q|metadata|disposition)(?::s)?:[as](?::\d+)?$/;
+
+/**
+ * The user's video encoding arguments for a profile's encoder run, with
+ * everything about audio, subtitles, the container and the file taken out.
+ * In both encoding modes: renders strip audio flags in simple mode only.
+ */
+export function profileVideoArgs(videoArgs: string[]): string[] {
+  const kept: string[] = [];
+  for (let i = 0; i < videoArgs.length; i++) {
+    const token = videoArgs[i];
+    if (PROFILE_DROPPED_FLAGS.has(token)) continue;
+    if (PROFILE_DROPPED_VALUE_FLAGS.has(token) || PROFILE_DROPPED_STREAM_FLAG.test(token) || /^-fps_mode:v/.test(token) || /^-enc_time_base:v/.test(token)) {
+      i++;
+      continue;
+    }
+    kept.push(token);
+  }
+  return kept;
+}
+
+/**
+ * ffmpeg for a profile's encoder run: the Matroska stream from vspipe, the
+ * user's video encode, no audio or subtitles, into the null muxer. No
+ * preview. The timestamps pass through as in a render.
+ */
+export function profileEncoderArgs(outputInfo: OutputInfo, videoArgs: string[]): string[] {
+  return [
+    '-hide_banner', '-nostats', '-loglevel', 'warning', ...pipeInputArgs(outputInfo),
+    '-map', '0:v:0', ...profileVideoArgs(videoArgs), '-fps_mode:v:0', 'passthrough',
+    '-an', '-sn', '-f', 'null', '-',
+  ];
 }

@@ -6,7 +6,8 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { describe, expect, it } from 'vitest';
-import { buildProfileReport, formatProfileReport, parseTimingGraph, parseVspipeTiming, type ProfileInput, type ProfileReport, type StageTiming } from './profileReport';
+import { buildProfileReport, ceilingText, formatProfileReport, modelEngine, parseTimingGraph, parseVspipeTiming, type ProfileInput, type ProfileMeasurements, type ProfileReport, type StageTiming } from './profileReport';
+import type { GpuFigures } from './gpuSampler';
 import type { ProfileStage } from './scriptRenderer';
 
 const dir = path.join(__dirname, '__fixtures__', 'profile');
@@ -232,5 +233,79 @@ describe('formatProfileReport', () => {
   it('names a stage by its side chain, and lists what the graph did not have', () => {
     expect(formatProfileReport(fixture('side-chain'))).toContain('Side chain A, Box Blur');
     expect(formatProfileReport(fixture('cpu-chain'))).toContain('Side chain A, Behind a bare FrameEval: not in the graph');
+  });
+});
+
+const gpuFigures = (overrides: Partial<GpuFigures> = {}): GpuFigures => ({
+  samples: 4, utilisation: 97, memoryActivity: 40, encoder: 0, decoder: 0, memoryUsedMiB: 7800, memoryTotalMiB: 16303, ...overrides,
+});
+const measured = (overrides: Partial<ProfileMeasurements> = {}): ProfileMeasurements => ({
+  gpu: { device: 'GPU-1', steady: gpuFigures(), startup: gpuFigures({ samples: 2, utilisation: 15 }), before: gpuFigures({ samples: 1, utilisation: 2 }) },
+  processes: [{ name: 'vspipe', threads: 2.4 }],
+  startupSeconds: 1.25,
+  ...overrides,
+});
+
+describe('measurements', () => {
+  it('reads the GPU from the steady-state samples when no figure is given', () => {
+    expect(fixture('model-chain', { measurements: measured() }).verdict.kind).toBe('gpu');
+    const idle = measured({ gpu: { device: 'GPU-1', steady: gpuFigures({ utilisation: 30 }), startup: gpuFigures(), before: gpuFigures({ utilisation: 0 }) } });
+    expect(fixture('model-chain', { measurements: idle }).verdict.kind).toBe('model-not-gpu');
+  });
+
+  it('says why the GPU is not known, and still names the model', () => {
+    const verdict = fixture('model-chain', { measurements: measured({ gpu: null, gpuNote: 'GPU utilisation is unavailable on this GPU' }) }).verdict;
+    expect(verdict.kind).toBe('model-queue');
+    expect(verdict.text).toContain('threads are queueing on the model. GPU utilisation is unavailable on this GPU');
+  });
+
+  it('gives what the encoder side was doing when the run waits on it, without a threshold', () => {
+    const report = fixture('slow-consumer', {
+      hasConsumer: true,
+      measurements: measured({
+        gpu: { device: 'GPU-1', steady: gpuFigures({ encoder: 47 }), startup: gpuFigures(), before: gpuFigures({ utilisation: 0 }) },
+        processes: [{ name: 'vspipe', threads: 2.6 }, { name: 'ffmpeg', threads: 3.9 }],
+      }),
+    });
+    expect(report.verdict.kind).toBe('consumer');
+    expect(report.verdict.text).toContain('ffmpeg kept 3.9 CPU threads busy; the GPU\'s video encoder was 47% busy');
+    expect(report.encoder).toBe(true);
+  });
+
+  it('prints the GPU, startup and per-process lines', () => {
+    const text = formatProfileReport(fixture('model-chain', { measurements: measured() }));
+    expect(text).toContain('GPU 97% busy, VRAM 7.6 of 15.9 GB, memory controller 40% (4 samples from the first frame on)');
+    expect(text).toContain('Startup: 1.25 s to the first frame, GPU 15% busy meanwhile');
+    expect(text).toContain('CPU threads busy per process: vspipe 2.4');
+    expect(formatProfileReport(fixture('model-chain', { measurements: measured({ gpu: null, gpuNote: 'GPU stats unavailable' }) }))).toContain('GPU: GPU stats unavailable');
+    expect(text).not.toContain('before the run');
+  });
+
+  it('says when another program was already busy on the GPU', () => {
+    const busy = measured({ gpu: { device: 'GPU-1', steady: gpuFigures(), startup: gpuFigures(), before: gpuFigures({ utilisation: 99 }) } });
+    expect(formatProfileReport(fixture('model-chain', { measurements: busy }))).toContain('The GPU was already 99% busy before the run: another program is using it');
+  });
+});
+
+describe('model engines', () => {
+  it('reads the engine, input size and streams of a trt.Model call', () => {
+    expect(modelEngine({ call: 'trt.Model', args: ['clips=[RGBH:640x360], [RGBH:640x360], <5>', 'engine_path=/models/a b.engine', 'num_streams=2'] }))
+      .toEqual({ path: '/models/a b.engine', width: 640, height: 360, format: 'RGBH', streams: 2 });
+    expect(modelEngine({ call: 'ort.Model', args: ['clips=[RGBH:640x360]', 'engine_path=/x'] })).toBeUndefined();
+    expect(modelEngine({ call: 'trt.Model', args: ['clips=[RGBH:640x360]'] })).toBeUndefined();
+  });
+
+  it('puts the engine on the model stage of a recorded graph', () => {
+    const model = stage(fixture('model-chain'), 'temporalfix', 'model');
+    expect(model.engine).toEqual({ path: '/models/temporalfix_s2_v1_h360_w640_fp16_gpu0.engine', width: 640, height: 360, format: 'RGBH', streams: 2 });
+    expect(stage(fixture('model-chain'), 'temporalfix', 'to-rgb').engine).toBeUndefined();
+  });
+
+  it('prints the inference-only figure against the run', () => {
+    expect(ceilingText({ fps: 501.2, msPerInference: 2.08, streams: 2 }, 451.86)).toBe('Model alone: 501.2 fps, 2.08 ms per frame on one stream (2 streams, inference only, no copies). The run reached 90% of that.');
+    expect(ceilingText({ fps: 0, msPerInference: 0, streams: 1, error: 'out of memory' }, 10)).toBe('Model alone: not measured (out of memory)');
+    const report = fixture('model-chain');
+    stage(report, 'temporalfix', 'model').ceiling = { fps: 501.2, msPerInference: 2.08, streams: 2 };
+    expect(formatProfileReport(report)).toContain('Model alone: 501.2 fps');
   });
 });

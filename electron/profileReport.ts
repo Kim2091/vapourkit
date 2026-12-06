@@ -19,6 +19,8 @@
 // the thread pool for everything else.
 
 import type { ProfileStage } from './scriptRenderer';
+import type { GpuSummary } from './gpuSampler';
+import type { ProcessCpu } from './processCpu';
 
 export interface TimingNode {
   id: string;
@@ -113,6 +115,25 @@ export interface StageNodes {
   kind: 'model' | 'serial' | 'cpu';
 }
 
+/** The TensorRT engine a model stage runs, read from the call in the graph. */
+export interface ModelEngine {
+  path: string;
+  /** The model's input clips' size and format, e.g. 640x360 RGBH. */
+  width: number;
+  height: number;
+  format: string;
+  streams: number;
+}
+
+/** How fast the engine runs alone: inference on device buffers, no copies (include/vk_profile.py trt). */
+export interface InferenceCeiling {
+  fps: number;
+  msPerInference: number;
+  streams: number;
+  /** Set instead of the figures when the measurement failed. */
+  error?: string;
+}
+
 export interface StageTiming {
   /** The marker's key, or what the nodes are when no marker owns them. */
   key: number | 'output' | 'unattributed';
@@ -127,6 +148,10 @@ export interface StageTiming {
   msPerFrame: number;
   /** A model stage's streams. */
   streams?: number;
+  /** A TensorRT model stage's engine, when the graph names one. */
+  engine?: ModelEngine;
+  /** Added after the run when the inference-only measurement was asked for. */
+  ceiling?: InferenceCeiling;
   nodes: StageNodes[];
 }
 
@@ -153,6 +178,17 @@ export interface ProfileVerdict {
   stage?: number | 'output' | 'unattributed';
 }
 
+/** What was measured around the run, outside the script. */
+export interface ProfileMeasurements {
+  /** Null when the GPU gives no figures; gpuNote says why. */
+  gpu: GpuSummary | null;
+  gpuNote?: string;
+  /** CPU of vspipe, and of ffmpeg in an encoder run. */
+  processes: ProcessCpu[];
+  /** From starting vspipe to its first frame: script evaluation, engine loading and the first frame. */
+  startupSeconds: number | null;
+}
+
 export interface ProfileReport {
   frames: number;
   wallSeconds: number;
@@ -167,6 +203,9 @@ export interface ProfileReport {
   /** Average threads in the whole graph. */
   totalInside: number;
   verdict: ProfileVerdict;
+  /** True when the run went through the user's encoder, not to nowhere. */
+  encoder: boolean;
+  measurements?: ProfileMeasurements;
 }
 
 export interface ProfileInput {
@@ -182,6 +221,8 @@ export interface ProfileInput {
   gpuUtilisation?: number | null;
   /** True when an encoder read the output; false when it went nowhere. */
   hasConsumer?: boolean;
+  /** GPU and process figures; their steady GPU utilisation is used when gpuUtilisation is not given. */
+  measurements?: ProfileMeasurements;
 }
 
 /** Filters whose frames come from a Python callback: one runs at a time, whatever mode they report. */
@@ -203,6 +244,17 @@ function markerKey(node: TimingNode): number | null {
   if (node.name !== 'SetFrameProps') return null;
   const value = node.args.find(arg => arg.startsWith('_vk_stage='))?.slice('_vk_stage='.length);
   return value !== undefined && /^\d+$/.test(value) ? Number.parseInt(value, 10) : null;
+}
+
+/** `engine_path=...`, the clips' `[RGBH:640x360]` and `num_streams=2` of a `trt.Model` call. */
+export function modelEngine(node: Pick<TimingNode, 'call' | 'args'>): ModelEngine | undefined {
+  if (node.call !== 'trt.Model') return undefined;
+  const arg = (key: string) => node.args.find(entry => entry.startsWith(`${key}=`))?.slice(key.length + 1);
+  const path = arg('engine_path');
+  const clip = /\[([A-Za-z0-9]+):(\d+)x(\d+)\]/.exec(arg('clips') ?? '');
+  if (!path || !clip) return undefined;
+  const streams = Number.parseInt(arg('num_streams') ?? '1', 10);
+  return { path, format: clip[1], width: Number.parseInt(clip[2], 10), height: Number.parseInt(clip[3], 10), streams: Number.isFinite(streams) && streams > 0 ? streams : 1 };
 }
 
 /**
@@ -268,7 +320,7 @@ function attribute(graph: TimingGraph): { owner: Map<string, number | 'output' |
   return { owner, markers };
 }
 
-function verdictFor(report: Omit<ProfileReport, 'verdict'>, input: ProfileInput): ProfileVerdict {
+function verdictFor(report: Omit<ProfileReport, 'verdict' | 'encoder' | 'measurements'>, input: ProfileInput): ProfileVerdict {
   const named = (stage: StageTiming) => (stage.where ? `${stage.where}, ${stage.label}` : stage.label);
   const count = (value: number) => value.toFixed(1);
 
@@ -280,9 +332,10 @@ function verdictFor(report: Omit<ProfileReport, 'verdict'>, input: ProfileInput)
   }
   if (queued) {
     const waiting = `${count(queued.inside)} threads are inside the model ${named(queued.stage)}, which has ${queued.streams} ${queued.streams === 1 ? 'stream' : 'streams'}`;
-    const gpu = input.gpuUtilisation;
-    if (gpu === undefined || gpu === null) {
-      return { kind: 'model-queue', stage: queued.stage.key, text: `${waiting}: the run waits on the model. GPU utilisation was not measured, so this does not say whether the GPU or the copies to and from it are the limit.` };
+    const gpu = input.gpuUtilisation ?? input.measurements?.gpu?.steady.utilisation ?? null;
+    if (gpu === null) {
+      const why = input.measurements?.gpuNote ?? 'GPU utilisation was not measured';
+      return { kind: 'model-queue', stage: queued.stage.key, text: `${waiting}: threads are queueing on the model. ${why}, so this does not say whether the GPU or the copies to and from it are the limit.` };
     }
     return gpu >= GPU_BUSY
       ? { kind: 'gpu', stage: queued.stage.key, text: `${waiting}, and the GPU is ${Math.round(gpu)}% busy: the GPU is the limit.` }
@@ -315,8 +368,18 @@ function verdictFor(report: Omit<ProfileReport, 'verdict'>, input: ProfileInput)
     return { kind: 'cpu', stage: top?.key, text: `${count(report.cpuInside)} of ${report.threads} threads are busy on the CPU: the CPU is the limit${top ? `, most of it in ${named(top)}` : ''}.` };
   }
   return input.hasConsumer
-    ? { kind: 'consumer', text: `Only ${count(report.totalInside)} of ${report.threads} threads are busy and no stage is full: the run waits on the encoder or the pipe to it.` }
+    ? { kind: 'consumer', text: `Only ${count(report.totalInside)} of ${report.threads} threads are busy and no stage is full: the run waits on the encoder or the pipe to it${consumerDetail(input.measurements)}.` }
     : { kind: 'idle', text: `Only ${count(report.totalInside)} of ${report.threads} threads are busy and no stage is full. Nothing in the graph stands out as the limit.` };
+}
+
+/** What the encoder side was doing, as far as it was measured. No threshold: one saturated NVENC session reads 45 to 50%. */
+function consumerDetail(measurements: ProfileMeasurements | undefined): string {
+  const parts: string[] = [];
+  const ffmpeg = measurements?.processes.find(process => process.name === 'ffmpeg')?.threads;
+  if (ffmpeg !== undefined && ffmpeg !== null) parts.push(`ffmpeg kept ${ffmpeg.toFixed(1)} CPU threads busy`);
+  const nvenc = measurements?.gpu?.steady.encoder;
+  if (nvenc !== undefined && nvenc !== null && nvenc > 0) parts.push(`the GPU's video encoder was ${Math.round(nvenc)}% busy`);
+  return parts.length > 0 ? ` (${parts.join('; ')})` : '';
 }
 
 const cpuOf = (stage: StageTiming) => stage.nodes.filter(nodes => nodes.kind !== 'model').reduce((sum, nodes) => sum + nodes.inside, 0);
@@ -350,6 +413,7 @@ export function buildProfileReport(input: ProfileInput): ProfileReport {
     for (const entry of nodes) entry.inside = entry.seconds / wall;
     const seconds = nodes.reduce((sum, entry) => sum + entry.seconds, 0);
     const stage = typeof key === 'number' ? declared.get(key) : undefined;
+    const engine = members.map(modelEngine).find(found => found !== undefined);
     return {
       key,
       label: stage?.label ?? (key === 'output' ? 'Output conversion' : key === 'unattributed' ? 'Not attributed' : `Stage ${key}`),
@@ -360,6 +424,7 @@ export function buildProfileReport(input: ProfileInput): ProfileReport {
       inside: seconds / wall,
       msPerFrame: (seconds * 1000) / frames,
       ...(stage?.streams === undefined ? {} : { streams: stage.streams }),
+      ...(engine ? { engine } : {}),
       nodes,
     };
   });
@@ -377,7 +442,12 @@ export function buildProfileReport(input: ProfileInput): ProfileReport {
     cpuInside,
     totalInside,
   };
-  return { ...report, verdict: verdictFor(report, input) };
+  return {
+    ...report,
+    verdict: verdictFor(report, input),
+    encoder: input.hasConsumer === true,
+    ...(input.measurements ? { measurements: input.measurements } : {}),
+  };
 }
 
 const PART_NAME: Record<StageTiming['part'], string> = {
@@ -392,6 +462,47 @@ const PART_NAME: Record<StageTiming['part'], string> = {
   unattributed: '',
 };
 
+/** GPU utilisation before the run above which something else is said to be using it. */
+export const OTHERS_BUSY = 30;
+
+const percent = (value: number | null | undefined) => (value === null || value === undefined ? null : `${Math.round(value)}%`);
+
+/** The GPU, startup and process lines of the report. */
+export function measurementLines(report: ProfileReport): string[] {
+  const measured = report.measurements;
+  if (!measured) return [];
+  const lines: string[] = [];
+  const gpu = measured.gpu?.steady;
+  if (gpu && gpu.samples > 0) {
+    const parts = [`GPU ${percent(gpu.utilisation) ?? '-'} busy`];
+    if (gpu.memoryUsedMiB !== null && gpu.memoryTotalMiB !== null) parts.push(`VRAM ${(gpu.memoryUsedMiB / 1024).toFixed(1)} of ${(gpu.memoryTotalMiB / 1024).toFixed(1)} GB`);
+    if (gpu.memoryActivity !== null) parts.push(`memory controller ${percent(gpu.memoryActivity)}`);
+    if (report.encoder && gpu.encoder !== null) parts.push(`video encoder ${percent(gpu.encoder)}`);
+    lines.push(`${parts.join(', ')} (${gpu.samples} ${gpu.samples === 1 ? 'sample' : 'samples'} from the first frame on)`);
+  } else {
+    lines.push(`GPU: ${measured.gpuNote ?? 'no figures'}`);
+  }
+  const before = measured.gpu?.before;
+  if (before && before.utilisation !== null && before.utilisation >= OTHERS_BUSY) {
+    lines.push(`The GPU was already ${percent(before.utilisation)} busy before the run: another program is using it, so these figures are not this workflow's alone.`);
+  }
+  if (measured.startupSeconds !== null) {
+    const startupGpu = measured.gpu?.startup;
+    const busy = startupGpu && startupGpu.samples > 0 && startupGpu.utilisation !== null ? `, GPU ${percent(startupGpu.utilisation)} busy meanwhile` : '';
+    lines.push(`Startup: ${measured.startupSeconds.toFixed(2)} s to the first frame${busy}`);
+  }
+  const cpu = measured.processes.map(process => `${process.name} ${process.threads === null ? '-' : process.threads.toFixed(1)}`);
+  if (cpu.length > 0) lines.push(`CPU threads busy per process: ${cpu.join(', ')}`);
+  return lines;
+}
+
+/** A model stage's inference-only figure, against what the run reached. */
+export function ceilingText(ceiling: InferenceCeiling, runFps: number): string {
+  if (ceiling.error) return `Model alone: not measured (${ceiling.error})`;
+  const share = ceiling.fps > 0 ? ` The run reached ${Math.round((runFps / ceiling.fps) * 100)}% of that.` : '';
+  return `Model alone: ${ceiling.fps.toFixed(1)} fps, ${ceiling.msPerInference.toFixed(2)} ms per frame on one stream (${ceiling.streams} ${ceiling.streams === 1 ? 'stream' : 'streams'}, inference only, no copies).${share}`;
+}
+
 /** The report as text, for the log and for copying. */
 export function formatProfileReport(report: ProfileReport): string {
   const lines: string[] = [];
@@ -400,6 +511,7 @@ export function formatProfileReport(report: ProfileReport): string {
   const startup = report.evaluationSeconds === null ? '' : `, ${report.evaluationSeconds.toFixed(2)} s to load the script`;
   lines.push(`${report.frames} frames in ${report.wallSeconds.toFixed(2)} s (${report.fps.toFixed(2)} fps)${startup}`);
   lines.push(`Threads busy: ${report.totalInside.toFixed(1)} in the graph, ${report.cpuInside.toFixed(1)} of ${report.threads} outside models`);
+  lines.push(...measurementLines(report));
   lines.push('');
   lines.push('Threads inside   ms/frame  Stage');
   for (const stage of report.stages) {
@@ -408,6 +520,7 @@ export function formatProfileReport(report: ProfileReport): string {
     const part = PART_NAME[stage.part];
     const name = [stage.where, stage.label, part].filter(Boolean).join(', ');
     lines.push(`${(stage.inside.toFixed(2) + capacity).padStart(14)} ${stage.msPerFrame.toFixed(2).padStart(10)}  ${name}`);
+    if (stage.ceiling) lines.push(`${''.padStart(25)}    ${ceilingText(stage.ceiling, report.fps)}`);
     for (const nodes of stage.nodes) {
       if (nodes.seconds === 0 && stage.nodes.length > 1) continue;
       const times = nodes.count > 1 ? ` x${nodes.count}` : '';

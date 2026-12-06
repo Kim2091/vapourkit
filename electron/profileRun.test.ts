@@ -8,7 +8,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('./logger', () => ({ logger: new Proxy({}, { get: () => vi.fn() }) }));
 
-import { profileWindow, vspipeProfileArgs } from './ffmpegPipeArgs';
+import { profileEncoderArgs, profileOffset, profileVideoArgs, profileWindow, vspipeProfileArgs } from './ffmpegPipeArgs';
+import type { ProfileMonitor, ProfileRunTimes } from './profileRun';
 import { profileGraphPathFor, runProfile } from './profileRun';
 
 const vsRoot = path.resolve(__dirname, '..', 'data', 'vapoursynth-portable');
@@ -60,10 +61,54 @@ describe('profileWindow', () => {
   });
 });
 
+describe('profileOffset', () => {
+  it('counts from the source\'s start with no segment', () => {
+    expect(profileOffset({ playhead: 240, sourceFrames: 1000 })).toEqual({ offset: 240, inputFrames: 1000 });
+  });
+
+  it('counts from a segment\'s start, and starts there when the playhead is outside it', () => {
+    const segment = { enabled: true, startFrame: 500, endFrame: 800 };
+    expect(profileOffset({ playhead: 540, sourceFrames: 1000, segment })).toEqual({ offset: 40, inputFrames: 300 });
+    expect(profileOffset({ playhead: 100, sourceFrames: 1000, segment })).toEqual({ offset: 0, inputFrames: 300 });
+    expect(profileOffset({ playhead: 900, sourceFrames: 1000, segment: { ...segment, endFrame: -1 } })).toEqual({ offset: 400, inputFrames: 500 });
+    expect(profileOffset({ playhead: 540, sourceFrames: 1000, segment: { ...segment, enabled: false } })).toEqual({ offset: 540, inputFrames: 1000 });
+  });
+
+  it('counts a timeline in its own frames, ignoring the segment', () => {
+    expect(profileOffset({ playhead: 70, sourceFrames: 1000, timelineFrames: 300, segment: { enabled: true, startFrame: 500, endFrame: 800 } })).toEqual({ offset: 70, inputFrames: 300 });
+  });
+});
+
 describe('vspipeProfileArgs', () => {
   it('renders the window to nowhere and asks for the timing graph', () => {
     expect(vspipeProfileArgs('/tmp/s.vpy', '/tmp/s.vpy.profile.dot', { start: 10, end: 159 }))
       .toEqual(['-p', '--outputindex', '0', '--start', '10', '--end', '159', '--filter-time-graph', '/tmp/s.vpy.profile.dot', '/tmp/s.vpy', '--']);
+  });
+
+  it('writes Matroska to stdout for an encoder run', () => {
+    expect(vspipeProfileArgs('/tmp/s.vpy', '/tmp/s.dot', { start: 0, end: 59 }, true))
+      .toEqual(['-c', 'mkv', '-p', '--outputindex', '0', '--start', '0', '--end', '59', '--filter-time-graph', '/tmp/s.dot', '/tmp/s.vpy', '-']);
+  });
+});
+
+describe('profileVideoArgs', () => {
+  it('keeps the video encode and drops audio, subtitles, the container and the file, in either mode', () => {
+    expect(profileVideoArgs([
+      '-c:v', 'hevc_nvenc', '-preset', 'p5', '-cq', '20', '-pix_fmt', 'p010le', '-vf', 'scale=1280:-2',
+      '-c:a', 'aac', '-b:a', '192k', '-ac', '2', '-c:a:1', 'libopus', '-b:a:1', '96k', '-filter:a:0', 'volume=2',
+      '-movflags', '+faststart', '-map', '0:v', '-map_metadata', '1', '-metadata:s:a:0', 'language=eng', '-disposition:s:0', 'default',
+      '-c:s', 'copy', '-an', '-sn', '-y', '-f', 'mp4', '-fps_mode:v:0', 'cfr', '-q:v', '3', '-b:v', '8M',
+    ])).toEqual(['-c:v', 'hevc_nvenc', '-preset', 'p5', '-cq', '20', '-pix_fmt', 'p010le', '-vf', 'scale=1280:-2', '-q:v', '3', '-b:v', '8M']);
+  });
+});
+
+describe('profileEncoderArgs', () => {
+  it('reads the pipe, encodes the video and writes nothing', () => {
+    const args = profileEncoderArgs({ resolution: '640x360', fps: 24, fpsString: '24/1', frames: 100, pixelFormat: 'YUV420P10' } as never, ['-c:v', 'libx264', '-crf', '18', '-c:a', 'aac']);
+    expect(args.slice(0, 4)).toEqual(['-hide_banner', '-nostats', '-loglevel', 'warning']);
+    expect(args).toContain('pipe:0');
+    expect(args.join(' ')).toContain('-map 0:v:0 -c:v libx264 -crf 18 -fps_mode:v:0 passthrough -an -sn -f null -');
+    expect(args).not.toContain('aac');
   });
 });
 
@@ -118,5 +163,62 @@ describe('runProfile', () => {
     stop.abort();
     await expect(runProfile({ vspipePath: vspipe, scriptPath, window: { start: 0, end: 99 }, signal: stop.signal })).rejects.toThrow(/stopped/);
     expect(fs.existsSync(profileGraphPathFor(scriptPath))).toBe(false);
+  });
+
+  it.skipIf(!installed)('runs the window through ffmpeg when asked, through the Matroska pipe', async () => {
+    const scriptPath = path.join(dir, 'p.vpy');
+    fs.writeFileSync(scriptPath, SCRIPT);
+    const { report, text } = await runProfile({
+      vspipePath: vspipe, scriptPath, window: { start: 0, end: 59 }, threads: 8,
+      encoder: { ffmpegPath: 'ffmpeg', args: profileEncoderArgs({ resolution: '320x180', fps: 24, fpsString: '24/1', frames: 120, pixelFormat: 'YUV444P8' } as never, ['-c:v', 'libx264', '-preset', 'ultrafast']) },
+    });
+    expect(report.frames).toBe(60);
+    expect(report.encoder).toBe(true);
+    expect(text).toContain('60 frames in');
+    expect(fs.existsSync(profileGraphPathFor(scriptPath))).toBe(false);
+  });
+
+  it.skipIf(!installed)('reports ffmpeg\'s error when the encoder fails', async () => {
+    const scriptPath = path.join(dir, 'p.vpy');
+    fs.writeFileSync(scriptPath, SCRIPT);
+    await expect(runProfile({
+      vspipePath: vspipe, scriptPath, window: { start: 0, end: 59 },
+      encoder: { ffmpegPath: 'ffmpeg', args: ['-hide_banner', '-f', 'matroska', '-i', 'pipe:0', '-c:v', 'no_such_encoder', '-f', 'null', '-'] },
+    })).rejects.toThrow(/ffmpeg exited with code/);
+    expect(fs.existsSync(profileGraphPathFor(scriptPath))).toBe(false);
+  });
+
+  it.skipIf(!installed)('tells a monitor when the run starts, reaches its first frame and ends', async () => {
+    const scriptPath = path.join(dir, 'p.vpy');
+    fs.writeFileSync(scriptPath, SCRIPT);
+    const events: string[] = [];
+    let seen: ProfileRunTimes | undefined;
+    const monitor: ProfileMonitor = {
+      started: pids => events.push(`started ${typeof pids.vspipe} ${typeof pids.ffmpeg}`),
+      firstFrame: () => events.push('first'),
+      lastFrame: () => events.push('last'),
+      finish: times => { seen = times; return { gpu: null, gpuNote: 'GPU utilisation is unavailable on this GPU (NVIDIA only)', processes: [{ name: 'vspipe', threads: null }], startupSeconds: 0.5 }; },
+      abandon: () => events.push('abandoned'),
+    };
+    const { report } = await runProfile({ vspipePath: vspipe, scriptPath, window: { start: 0, end: 99 }, monitor });
+    expect(events[0]).toBe('started number undefined');
+    expect(events.filter(event => event === 'first')).toHaveLength(1);
+    expect(events).toContain('last');
+    expect(events).not.toContain('abandoned');
+    expect(seen!.firstFrameAt).not.toBeNull();
+    expect(seen!.endedAt).toBeGreaterThanOrEqual(seen!.firstFrameAt!);
+    expect(report.measurements?.gpuNote).toContain('NVIDIA only');
+  });
+
+  it.skipIf(!installed)('abandons the monitor when the run fails', async () => {
+    const scriptPath = path.join(dir, 'bad.vpy');
+    fs.writeFileSync(scriptPath, SCRIPT.replace('hradius=2', 'no_such_argument=2'));
+    const events: string[] = [];
+    const monitor: ProfileMonitor = {
+      started: () => events.push('started'), firstFrame: () => {}, lastFrame: () => {},
+      finish: () => { throw new Error('not expected'); }, abandon: () => events.push('abandoned'),
+    };
+    await expect(runProfile({ vspipePath: vspipe, scriptPath, window: { start: 0, end: 9 }, monitor })).rejects.toThrow(/vspipe exited/);
+    expect(events).toEqual(['started', 'abandoned']);
   });
 });
