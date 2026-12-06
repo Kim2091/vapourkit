@@ -87,6 +87,10 @@ jobs:
         run: |
           python -m unittest scripts/tests/test_vk_runtime_avs_formats.py -v
           python -m unittest scripts/tests/test_vk_runtime_avs.py -v
+      # And the clips vk_runtime reads through FrameEval, which have to be in
+      # the filter graph for a profile run to see them.
+      - name: Test the vk_runtime FrameEval helpers
+        run: python -m unittest scripts/tests/test_vk_runtime_frameeval.py -v
 
   package-linux:
     name: Package Linux AppImage

@@ -186,7 +186,9 @@ def vk_paired_by_time(ref, like, first=0, offset=0, *, source):
             return offset + first + n
     timing = {"fpsnum": like.fps_num, "fpsden": like.fps_den} if like.fps_num else {}
     base = core.std.BlankClip(ref, length=like.num_frames, **timing)
-    return core.std.FrameEval(base, lambda n: ref[min(max(_at(n), 0), last)])
+    # clip_src names the clip the function reads, so the graph has the branch
+    # behind it: without it a profile of the run cannot see that branch at all.
+    return core.std.FrameEval(base, lambda n: ref[min(max(_at(n), 0), last)], clip_src=[ref])
 
 
 def vk_reference_video(path, offset, like, first=0, *, source):
@@ -261,7 +263,8 @@ def vk_conform(ref, source, speed, sections, framing=()):
         return picture[min(max(int((speed * t + offset) * ref_fps + 0.5), 0), last)]
 
     base = core.std.BlankClip(ref, length=source.num_frames, fpsnum=source.fps_num, fpsden=source.fps_den)
-    return core.std.FrameEval(base, _pick)
+    # Every clip _pick can return, so each section's framing is in the graph.
+    return core.std.FrameEval(base, _pick, clip_src=[c for _, c in framed])
 
 
 def vk_stage_missing(message):
@@ -544,7 +547,7 @@ def vk_timeline(clip, settings, items, width, height, fps, edl=None):
                 def _at(n, first=first, end=end, length=length):
                     return min(first + (n * (end - first)) // length, end - 1)
             base = core.std.BlankClip(src, length=length)
-            piece = core.std.FrameEval(base, lambda n, src=src, _at=_at: src[_at(n)])
+            piece = core.std.FrameEval(base, lambda n, src=src, _at=_at: src[_at(n)], clip_src=[src])
         pieces.append(core.std.AssumeFPS(_timeline_fit(piece, like, width, height), fpsnum=num, fpsden=den))
         if len(times) > first:
             start = times[first] / 1000.0
