@@ -69,6 +69,21 @@ const CASES: Case[] = [
     }),
   },
   {
+    // Two models in a row stay in RGB between them; the fp16 one feeding the
+    // fp32 one, with a tab on each and a filter after.
+    name: 'ai-model-chain',
+    config: ({ video, models }) => ({
+      inputVideo: video,
+      defaultBackend: 'tensorrt',
+      generatePreviewOutputs: true,
+      filters: [
+        model(0, `${models}1x_clean_fp16.engine`),
+        model(1, `${models}2x_model_fp32.engine`),
+        custom(2, 'Box Blur', 'clip = core.std.BoxBlur(clip)'),
+      ],
+    }),
+  },
+  {
     name: 'segment',
     config: ({ video }) => ({
       inputVideo: video,

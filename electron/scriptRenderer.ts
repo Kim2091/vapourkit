@@ -49,6 +49,24 @@ const STAGE_REFERENCE = /\{\{\s*stage\s*:\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}/g;
 
 /** The dict a referenced step's picture is written into, as the script runs. */
 const STAGES = 'VK_STAGES';
+/** A model's RGB output as the YUV every other step is handed. */
+const MODEL_OUTPUT_YUV = 'core.resize.Point(clip, format=vs.YUV444P16, matrix_s="709", primaries_s="709", transfer_s="709")';
+
+type StepLike = Pick<Filter, 'filterType' | 'modelPath' | 'code'>;
+
+/** Whether a step writes any code: a model with no file and an empty custom filter write none. */
+export function emitsCode(filter: StepLike): boolean {
+  return filter.filterType === 'aiModel' ? !!filter.modelPath : filter.filterType === 'custom' && !!filter.code.trim();
+}
+
+/**
+ * Whether a step is a model whose output the next running step of its chain,
+ * also a model, takes as it is. Converting to YUV between the two would be
+ * undone by the second model's own conversion to RGB, on the CPU, every frame.
+ */
+export function modelFeedsModel(filter: StepLike, next: StepLike | undefined): boolean {
+  return filter.filterType === 'aiModel' && emitsCode(filter) && next?.filterType === 'aiModel' && emitsCode(next);
+}
 
 /** The shared runtime every generated script imports (include/, copied to data/config/). */
 export const RUNTIME_FILES = ['vk_runtime.py', 'vk_gpus.py'];
@@ -528,13 +546,19 @@ export class ScriptRenderer {
     interface StepScope { chain: Filter[]; wanted: Set<string>; emitted: Set<string> }
     const mainScope: StepScope = { chain: filters, wanted: wantedStages, emitted: emittedStages };
 
+    // A model hands back RGB. The step after it gets YUV, as every step has,
+    // unless that step is another model, which would only turn it back: the
+    // chain then stays RGB between the two, and a preview tab or a kept
+    // picture of the first is converted on its own branch, off the chain.
     const emitStep = (
       filter: Filter,
       first: number,
       outputIndex: number | null = null,
       scope: StepScope = mainScope,
+      next: Filter | undefined = undefined,
     ): string | null => {
       let stageLabel: string | null = null;
+      const staysRgb = modelFeedsModel(filter, next);
 
       if (filter.filterType === 'aiModel' && filter.modelPath) {
         // Generate AI model upscaling code with this filter's effective backend
@@ -548,7 +572,7 @@ export class ScriptRenderer {
         const filterUseFp32 = model.fp32;
         const filterModelType = model.type;
         const filterTemporalFrames = model.temporalFrames;
-        filterCode += this.generateAIModelCode(filter, provider, filterUseFp32, filterModelType, defaultMatrix, defaultPrimaries, defaultTransfer, filter.numStreams ?? config.numStreams, filterTemporalFrames);
+        filterCode += this.generateAIModelCode(filter, provider, filterUseFp32, filterModelType, defaultMatrix, defaultPrimaries, defaultTransfer, filter.numStreams ?? config.numStreams, filterTemporalFrames, !staysRgb);
         stageLabel = this.basename(filter.modelPath).replace(/\.(onnx|engine)$/i, '');
       } else if (filter.filterType === 'custom' && filter.code.trim()) {
         // Insert custom filter code
@@ -569,10 +593,15 @@ export class ScriptRenderer {
       // what lets a step further down resolve on having actually seen the line
       // rather than on a second opinion about whether it would be emitted.
       if (stageLabel !== null && scope.wanted.has(filter.id)) {
-        filterCode += `${STAGES}[${pyString(filter.id)}] = clip\n\n`;
+        filterCode += `${STAGES}[${pyString(filter.id)}] = ${staysRgb ? MODEL_OUTPUT_YUV : 'clip'}\n\n`;
         scope.emitted.add(filter.id);
       }
       return stageLabel;
+    };
+    /** Each step of a chain with the step that runs after it. */
+    const withNext = (chain: Filter[]): Array<[Filter, Filter | undefined]> => {
+      const running = chain.filter(emitsCode);
+      return running.map((filter, at) => [filter, running[at + 1]]);
     };
 
     // Side chains run first, in the order their Load Videos sit, so anything
@@ -600,20 +629,22 @@ export class ScriptRenderer {
           : `clip = vk_conform(clip, vk_source, ${speed}, [${sections}])\n`;
       }
       filterCode += 'original_clip = clip\n\n';
-      for (const filter of chain.steps.filter(f => f.enabled)) emitStep(filter, 0);
+      for (const [filter, next] of withNext(chain.steps.filter(f => f.enabled))) emitStep(filter, 0, null, mainScope, next);
       filterCode += `${STAGES}[${pyString(head.id)}] = clip\n`;
       filterCode += 'clip, original_clip = _vk_main\n\n';
       emittedStages.add(head.id);
     }
 
     let lastOutputLabel = 'Source';
-    for (const filter of enabledMain) {
-      const stageLabel = emitStep(filter, mainFirst, previewOutputIndex + 1);
+    for (const [filter, next] of withNext(enabledMain)) {
+      const stageLabel = emitStep(filter, mainFirst, previewOutputIndex + 1, mainScope, next);
       // Register an output after each stage that actually emitted code
       if (config.generatePreviewOutputs && stageLabel !== null) {
         previewOutputIndex++;
         lastOutputLabel = `${previewOutputIndex}. ${stageLabel}`;
-        filterCode += `_vk_set_output(clip, ${previewOutputIndex}, ${pyString(lastOutputLabel)})\n\n`;
+        // A tab shows YUV whichever way the chain went on.
+        const shown = modelFeedsModel(filter, next) ? MODEL_OUTPUT_YUV : 'clip';
+        filterCode += `_vk_set_output(${shown}, ${previewOutputIndex}, ${pyString(lastOutputLabel)})\n\n`;
       }
     }
 
@@ -633,7 +664,7 @@ export class ScriptRenderer {
         filterCode += `# Clip ${custom.number}: its own workflow\n`;
         filterCode += `clip = _vk_timeline_clip[${custom.start}:${custom.end}] if ${custom.start} < _vk_timeline_clip.num_frames else _vk_timeline_clip[-1:]\n`;
         filterCode += 'original_clip = clip\n\n';
-        for (const filter of chain) emitStep(filter, mainFirst, null, scope);
+        for (const [filter, next] of withNext(chain)) emitStep(filter, mainFirst, null, scope, next);
         filterCode += `_vk_pieces.append((${custom.start}, ${custom.end}, clip, ${pyString(`Clip ${custom.number}`)}))\n\n`;
       }
       filterCode += 'clip, original_clip = _vk_whole\n';
@@ -702,8 +733,9 @@ export class ScriptRenderer {
    * Generate VapourSynth code for an AI model filter. The clip preparation
    * (RGB conversion, temporal frame shifting, YUV restore) is backend-agnostic;
    * the model invocation itself comes from the filter's inference provider.
+   * `toYuv` is off only for a model whose output goes straight into another.
    */
-  private generateAIModelCode(filter: Filter, provider: InferenceProvider, useFp32: boolean, modelType: ModelType, defaultMatrix: string, defaultPrimaries: string, defaultTransfer: string, numStreams?: number, temporalFrames?: number): string {
+  private generateAIModelCode(filter: Filter, provider: InferenceProvider, useFp32: boolean, modelType: ModelType, defaultMatrix: string, defaultPrimaries: string, defaultTransfer: string, numStreams?: number, temporalFrames?: number, toYuv = true): string {
     if (!filter.modelPath) return '';
 
     // Constant for the VapourSynth clip variable name
@@ -745,9 +777,12 @@ export class ScriptRenderer {
       code += '\n';
     }
 
-    // Convert to YUV for filter compatibility
-    code += '# Convert to YUV for filter compatibility\n';
-    code += `${CLIP} = core.resize.Point(${CLIP}, format=vs.YUV444P16, matrix_s="709", primaries_s="709", transfer_s="709")\n\n`;
+    if (toYuv) {
+      code += '# Convert to YUV for filter compatibility\n';
+      code += `${CLIP} = ${MODEL_OUTPUT_YUV}\n\n`;
+    } else {
+      code += '# Left in RGB: the next step is a model too\n\n';
+    }
 
     return code;
   }

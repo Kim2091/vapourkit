@@ -36,6 +36,9 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - The source frame under the playhead is shown full size and lossless (it was a 640 px JPEG).
 - The bottom-bar Preview button is now **Open in vs-view**, so it isn't confused with the Preview panel or Inspect.
 
+### Performance
+- Two AI models in a row pass the picture between them in RGB. It used to be converted to YUV and straight back on the CPU, about 2 ms a frame at 1080p and 8 ms at 4K. A filter after a model, a preview tab and the end of the chain get YUV as before.
+
 ### Security
 - A strict content security policy, a sandboxed renderer and navigation guards.
 - File access from the window is limited to the paths you picked. Generated scripts reject values that could inject Python. Archives are checked for path traversal and links before extraction, and synced scripts are verified by SHA-256.
