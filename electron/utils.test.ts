@@ -38,7 +38,9 @@ import {
   resolveSupportedPythonCommand,
   runCommand,
   CommandError,
+  parseGpuStats,
 } from './utils';
+import type { GpuChoice } from './gpuSelection';
 
 const mockSpawn = vi.mocked(spawn);
 const mockSpawnSync = vi.mocked(spawnSync);
@@ -251,5 +253,39 @@ describe('Python host resolution', () => {
     proc.emit('close', 0);
 
     await expect(version).resolves.toBe('3.14');
+  });
+});
+
+// nvidia-smi --query-gpu=uuid,pci.bus_id,memory.used,memory.total,utilization.gpu --format=csv,noheader,nounits
+const TWO_GPUS = 'GPU-aaaa-0001, 00000000:01:00.0, 5838, 16303, 14\n'
+  + 'GPU-bbbb-0002, 00000000:41:00.0, 1200, 24564, 97\n';
+
+const nvidia = (extra: Partial<GpuChoice>): GpuChoice => ({ name: 'GPU', vendorId: 0x10de, deviceId: 1, ordinal: 0, ...extra });
+
+describe('parseGpuStats', () => {
+  it('reads the first GPU when none is chosen', () => {
+    expect(parseGpuStats(TWO_GPUS, undefined)).toEqual({ gpuMemoryUsed: 5838, gpuMemoryTotal: 16303, gpuUtilization: 14 });
+  });
+
+  it('reads the chosen GPU by CUDA UUID, not GPU 0', () => {
+    expect(parseGpuStats(TWO_GPUS, nvidia({ cudaUuid: 'GPU-BBBB-0002' }))).toEqual({ gpuMemoryUsed: 1200, gpuMemoryTotal: 24564, gpuUtilization: 97 });
+  });
+
+  it('falls back to the PCI location in vk_gpus form', () => {
+    expect(parseGpuStats(TWO_GPUS, nvidia({ pci: '0000:41:00.0' }))?.gpuUtilization).toBe(97);
+  });
+
+  it('has no stats for a chosen GPU nvidia-smi does not list', () => {
+    expect(parseGpuStats(TWO_GPUS, nvidia({ cudaUuid: 'GPU-cccc', pci: '0000:02:00.0' }))).toBeNull();
+  });
+
+  it('has no stats when the chosen GPU is not NVIDIA', () => {
+    expect(parseGpuStats(TWO_GPUS, { name: 'Radeon', vendorId: 0x1002, deviceId: 2, ordinal: 0, pci: '0000:01:00.0' })).toBeNull();
+  });
+
+  it('copes with CRLF and blank output', () => {
+    expect(parseGpuStats(TWO_GPUS.replace(/\n/g, '\r\n'), nvidia({ cudaUuid: 'GPU-bbbb-0002' }))?.gpuMemoryUsed).toBe(1200);
+    expect(parseGpuStats('', undefined)).toBeNull();
+    expect(parseGpuStats('GPU-x, 00000000:01:00.0, [N/A], 16303, 3\n', undefined)).toBeNull();
   });
 });

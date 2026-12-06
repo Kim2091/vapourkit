@@ -9,7 +9,7 @@ import type { Platform } from './platform/types';
 import type { Paths } from './platform/paths';
 import { appendBounded, CommandError } from './installFlow';
 import { applyRocmEnvironment } from './rocmEnvironment';
-import { applyGpuEnvironment } from './gpuSelection';
+import { applyGpuEnvironment, getGpuChoice, type GpuChoice } from './gpuSelection';
 import { applyPipCudaLibraryPath } from './pipCudaLibraries';
 
 export { CommandError } from './installFlow';
@@ -211,14 +211,49 @@ export async function withLogSeparator<T>(
 import type { GpuStats } from './ipc/types';
 export type { GpuStats } from './ipc/types';
 
+const NVIDIA_VENDOR_ID = 0x10de;
+
+/** nvidia-smi's bus id (00000000:01:00.0) in vk_gpus.py's form (0000:01:00.0). */
+function normalizePci(text: string): string | undefined {
+  const match = /^([0-9a-f]+):([0-9a-f]+):([0-9a-f]+)\.([0-9a-f]+)$/i.exec(text.trim());
+  if (!match) return undefined;
+  const [domain, bus, device, fn] = match.slice(1).map(part => parseInt(part, 16));
+  const hex = (value: number, width: number) => value.toString(16).padStart(width, '0');
+  return `${hex(domain, 4)}:${hex(bus, 2)}:${hex(device, 2)}.${fn.toString(16)}`;
+}
+
 /**
- * Polls nvidia-smi for GPU memory and utilization stats.
- * Returns null if nvidia-smi is unavailable (non-NVIDIA systems).
+ * The stats of the GPU inference runs on, from nvidia-smi's one line per GPU
+ * (uuid, pci.bus_id, memory.used, memory.total, utilization.gpu). Matched by
+ * CUDA UUID, then PCI location. With no GPU chosen it is nvidia-smi's first.
+ * A chosen GPU that is not NVIDIA, or not listed, has no stats: another GPU's
+ * would be shown as its own.
+ */
+export function parseGpuStats(output: string, choice: GpuChoice | undefined): GpuStats | null {
+  const rows = output.split(/\r?\n/).map(line => line.split(',').map(part => part.trim())).filter(parts => parts.length >= 5);
+  let row: string[] | undefined;
+  if (!choice) row = rows[0];
+  else if (choice.vendorId !== NVIDIA_VENDOR_ID) return null;
+  else {
+    const uuid = choice.cudaUuid?.toLowerCase();
+    row = (uuid && rows.find(parts => parts[0].toLowerCase() === uuid))
+      || (choice.pci ? rows.find(parts => normalizePci(parts[1]) === choice.pci!.toLowerCase()) : undefined);
+  }
+  if (!row) return null;
+  const [used, total, utilization] = row.slice(2, 5).map(part => parseInt(part, 10));
+  if (![used, total, utilization].every(Number.isFinite)) return null;
+  return { gpuMemoryUsed: used, gpuMemoryTotal: total, gpuUtilization: utilization };
+}
+
+/**
+ * Polls nvidia-smi for the memory and utilization of the GPU chosen in
+ * Settings. Returns null if nvidia-smi is unavailable (non-NVIDIA systems)
+ * or the chosen GPU is not one it lists.
  */
 export async function pollGpuStats(): Promise<GpuStats | null> {
   try {
     const proc = spawn('nvidia-smi', [
-      '--query-gpu=memory.used,memory.total,utilization.gpu',
+      '--query-gpu=uuid,pci.bus_id,memory.used,memory.total,utilization.gpu',
       '--format=csv,noheader,nounits'
     ], {
       shell: false,
@@ -235,18 +270,7 @@ export async function pollGpuStats(): Promise<GpuStats | null> {
       }
 
       proc.on('close', (code) => {
-        if (code === 0 && output.trim()) {
-          const parts = output.trim().split(',').map(s => s.trim());
-          if (parts.length >= 3) {
-            resolve({
-              gpuMemoryUsed: parseInt(parts[0], 10),
-              gpuMemoryTotal: parseInt(parts[1], 10),
-              gpuUtilization: parseInt(parts[2], 10)
-            });
-            return;
-          }
-        }
-        resolve(null);
+        resolve(code === 0 ? parseGpuStats(output, getGpuChoice()) : null);
       });
 
       proc.on('error', () => resolve(null));

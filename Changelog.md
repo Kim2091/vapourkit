@@ -94,6 +94,7 @@ Settings → Inference Backend → GPU picks the GPU, and every backend uses it.
 - DirectML and NCNN are given the chosen GPU's number in their own API. Custom filters that call `vk_backend()` follow the setting as well
 - If a backend can't run on the chosen GPU (TensorRT on an AMD or Intel GPU, say), Settings says so and that backend keeps its default GPU
 - Automatic, the default, keeps the old behaviour
+- The GPU meter and the GPU figures in render logs show the chosen GPU. They always showed the first NVIDIA GPU, and with a non-NVIDIA GPU chosen they are now hidden rather than showing another GPU's numbers
 
 ## 2.1.0
 
