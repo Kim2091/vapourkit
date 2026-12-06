@@ -1,0 +1,19 @@
+{
+ "stderr": "Script evaluation done in 0.05 seconds\nFrame: 1/100\rFrame: 22/100\rFrame: 39/100\rFrame: 56/100\rFrame: 73/100\rFrame: 90/100\rOutput 100 frames in 3.14 seconds (31.88 fps)\n",
+ "stages": [
+  {
+   "key": 0,
+   "step": null,
+   "part": "source",
+   "label": "Source",
+   "where": ""
+  },
+  {
+   "key": 1,
+   "step": "f1",
+   "part": "filter",
+   "label": "Upscale and blur",
+   "where": ""
+  }
+ ]
+}

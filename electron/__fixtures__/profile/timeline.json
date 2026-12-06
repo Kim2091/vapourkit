@@ -1,0 +1,26 @@
+{
+ "stderr": "Script evaluation done in 0.07 seconds\nFrame: 1/490\rOutput 490 frames in 0.36 seconds (1348.25 fps)\n",
+ "stages": [
+  {
+   "key": 0,
+   "step": null,
+   "part": "source",
+   "label": "Source",
+   "where": ""
+  },
+  {
+   "key": 1,
+   "step": null,
+   "part": "timeline",
+   "label": "Timeline",
+   "where": ""
+  },
+  {
+   "key": 2,
+   "step": "f1",
+   "part": "filter",
+   "label": "Box Blur",
+   "where": ""
+  }
+ ]
+}

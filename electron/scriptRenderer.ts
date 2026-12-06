@@ -163,6 +163,42 @@ export interface ScriptConfig {
   validationMode?: boolean; // If true, only process first 5 seconds for validation
   sourceFps?: number; // Source video FPS for validation frame calculation
   generatePreviewOutputs?: boolean; // If true, add output nodes after each filter for vs-view
+  /**
+   * A profile run: a marker node after each stage, and the list of what the
+   * markers mean in the script's last line (profileStages reads it back).
+   * Off, the script is the one a render gets, to the byte.
+   */
+  profile?: boolean;
+}
+
+/** What one marker of a profile script stands for. */
+export interface ProfileStage {
+  /** The marker's `_vk_stage` value. */
+  key: number;
+  /** The step it closes, or null for the source and the timeline. */
+  step: string | null;
+  part: 'source' | 'timeline' | 'side-source' | 'to-rgb' | 'model' | 'to-yuv' | 'filter';
+  /** The step's name as the user sees it. */
+  label: string;
+  /** '' for the main chain, otherwise the side chain or clip it belongs to. */
+  where: string;
+  /** A model's num_streams: how many threads can be at work in it. */
+  streams?: number;
+}
+
+const PROFILE_STAGES_LINE = '# vk-profile-stages: ';
+
+/** The stages a profile script declared, or [] for a script that is not one. */
+export function profileStages(script: string): ProfileStage[] {
+  const at = script.lastIndexOf('\n' + PROFILE_STAGES_LINE);
+  if (at < 0) return [];
+  const line = script.slice(at + 1 + PROFILE_STAGES_LINE.length).split(/\r?\n/, 1)[0];
+  try {
+    const parsed: unknown = JSON.parse(line);
+    return Array.isArray(parsed) ? parsed as ProfileStage[] : [];
+  } catch {
+    return [];
+  }
 }
 
 const VALID_OUTPUT_FORMAT = /^vs\.[A-Za-z0-9_]+$/;
@@ -449,6 +485,19 @@ export class ScriptRenderer {
     const backendHelper = this.generateBackendHelper(defaultBackend);
     let filterCode = '';
 
+    // A profile run's markers. Each is a SetFrameProps, which copies no
+    // picture, and whatever was built since the marker before it is what
+    // vspipe's timing graph is read as that stage (profileReport.ts).
+    const stages: ProfileStage[] = [];
+    let profileWhere = '';
+    const mark = (part: ProfileStage['part'], label: string, step: string | null = null, streams?: number): string => {
+      if (!config.profile) return '';
+      const key = stages.length;
+      stages.push({ key, step, part, label, where: profileWhere, ...(streams === undefined ? {} : { streams }) });
+      return `clip = core.std.SetFrameProps(clip, _vk_stage="${key}")\n`;
+    };
+    filterCode += mark('source', 'Source');
+
     // An alignment is measured against one main video; against another (a
     // different file, a batch job) it says nothing, and the side chain is
     // paired by time like an unaligned one.
@@ -463,6 +512,7 @@ export class ScriptRenderer {
     if (config.timeline) {
       const edl = config.validationMode || config.generatePreviewOutputs ? null : timelineEdlPathFor(scriptPath);
       filterCode += timelineScriptCode(config.timeline, this.platform, edl);
+      filterCode += mark('timeline', 'Timeline');
     }
 
     if (sideChains.some(alignmentOf)) {
@@ -572,8 +622,11 @@ export class ScriptRenderer {
         const filterUseFp32 = model.fp32;
         const filterModelType = model.type;
         const filterTemporalFrames = model.temporalFrames;
-        filterCode += this.generateAIModelCode(filter, provider, filterUseFp32, filterModelType, defaultMatrix, defaultPrimaries, defaultTransfer, filter.numStreams ?? config.numStreams, filterTemporalFrames, !staysRgb);
-        stageLabel = this.basename(filter.modelPath).replace(/\.(onnx|engine)$/i, '');
+        const modelLabel = this.basename(filter.modelPath).replace(/\.(onnx|engine)$/i, '');
+        const streams = sanitizeNumStreams(filter.numStreams ?? config.numStreams);
+        filterCode += this.generateAIModelCode(filter, provider, filterUseFp32, filterModelType, defaultMatrix, defaultPrimaries, defaultTransfer, filter.numStreams ?? config.numStreams, filterTemporalFrames, !staysRgb,
+          part => mark(part, modelLabel, filter.id, part === 'model' ? streams : undefined));
+        stageLabel = modelLabel;
       } else if (filter.filterType === 'custom' && filter.code.trim()) {
         // Insert custom filter code
         filterCode += '# Custom Filter: ' + sanitizePyComment(filter.preset || 'Unnamed') + '\n';
@@ -586,6 +639,8 @@ export class ScriptRenderer {
             : '',
         ) + '\n\n';
         stageLabel = filter.preset || 'Custom Filter';
+        const marker = mark('filter', stageLabel, filter.id);
+        if (marker) filterCode = filterCode.replace(/\n\n$/, '\n') + marker + '\n';
       }
 
       // Kept after the step's own code, so what is stored is what the step
@@ -628,8 +683,11 @@ export class ScriptRenderer {
           ? `clip = vk_conform(clip, vk_source, ${speed}, [${sections}], [${framing}])\n`
           : `clip = vk_conform(clip, vk_source, ${speed}, [${sections}])\n`;
       }
+      profileWhere = `Side chain ${sideChainLetter(layout.side.indexOf(chain))}`;
+      filterCode += mark('side-source', sideChainLabel(chain), head.id);
       filterCode += 'original_clip = clip\n\n';
       for (const [filter, next] of withNext(chain.steps.filter(f => f.enabled))) emitStep(filter, 0, null, mainScope, next);
+      profileWhere = '';
       filterCode += `${STAGES}[${pyString(head.id)}] = clip\n`;
       filterCode += 'clip, original_clip = _vk_main\n\n';
       emittedStages.add(head.id);
@@ -664,7 +722,9 @@ export class ScriptRenderer {
         filterCode += `# Clip ${custom.number}: its own workflow\n`;
         filterCode += `clip = _vk_timeline_clip[${custom.start}:${custom.end}] if ${custom.start} < _vk_timeline_clip.num_frames else _vk_timeline_clip[-1:]\n`;
         filterCode += 'original_clip = clip\n\n';
+        profileWhere = `Clip ${custom.number}`;
         for (const [filter, next] of withNext(chain)) emitStep(filter, mainFirst, null, scope, next);
+        profileWhere = '';
         filterCode += `_vk_pieces.append((${custom.start}, ${custom.end}, clip, ${pyString(`Clip ${custom.number}`)}))\n\n`;
       }
       filterCode += 'clip, original_clip = _vk_whole\n';
@@ -690,6 +750,9 @@ export class ScriptRenderer {
       });
       if (sideChains.length > 0) filterCode += '\n';
     }
+
+    // One line, and JSON keeps it one: a name with a line break in it is escaped.
+    if (config.profile) filterCode += PROFILE_STAGES_LINE + JSON.stringify(stages) + '\n';
 
     // Replace all placeholders. Function replacements, so a `$&` or `$'` in a
     // file name or in filter code is inserted as written rather than read as
@@ -735,7 +798,7 @@ export class ScriptRenderer {
    * the model invocation itself comes from the filter's inference provider.
    * `toYuv` is off only for a model whose output goes straight into another.
    */
-  private generateAIModelCode(filter: Filter, provider: InferenceProvider, useFp32: boolean, modelType: ModelType, defaultMatrix: string, defaultPrimaries: string, defaultTransfer: string, numStreams?: number, temporalFrames?: number, toYuv = true): string {
+  private generateAIModelCode(filter: Filter, provider: InferenceProvider, useFp32: boolean, modelType: ModelType, defaultMatrix: string, defaultPrimaries: string, defaultTransfer: string, numStreams?: number, temporalFrames?: number, toYuv = true, mark: (part: 'to-rgb' | 'model' | 'to-yuv') => string = () => ''): string {
     if (!filter.modelPath) return '';
 
     // Constant for the VapourSynth clip variable name
@@ -755,6 +818,7 @@ export class ScriptRenderer {
     code += '    else:\n';
     code += `        ${CLIP} = core.resize.Bilinear(${CLIP}, format=${rgbFormat}, matrix_in_s=${pyString(defaultMatrix)}, primaries_in_s=${pyString(defaultPrimaries)}, transfer_in_s=${pyString(defaultTransfer)})\n`;
     code += `${CLIP} = core.std.Expr(${CLIP}, expr=['x 0 max 1 min'])\n`;
+    code += mark('to-rgb');
 
     // Determine num_streams value (default to 2 if not specified)
     const callOptions = { numStreams: sanitizeNumStreams(numStreams), useFp32, platform: this.platform };
@@ -770,16 +834,20 @@ export class ScriptRenderer {
       code += `_vk_centre = ${CLIP}\n`;
       code += provider.modelCallCode('_vk_window', modelFile, callOptions);
       code += `${CLIP} = core.std.CopyFrameProps(${CLIP}, _vk_centre)\n`;
+      code += mark('model');
       code += '\n';
     } else {
       code += '# Single-frame upscaling (non-temporal architecture)\n';
       code += provider.modelCallCode(CLIP, modelFile, callOptions);
+      code += mark('model');
       code += '\n';
     }
 
     if (toYuv) {
       code += '# Convert to YUV for filter compatibility\n';
-      code += `${CLIP} = ${MODEL_OUTPUT_YUV}\n\n`;
+      code += `${CLIP} = ${MODEL_OUTPUT_YUV}\n`;
+      code += mark('to-yuv');
+      code += '\n';
     } else {
       code += '# Left in RGB: the next step is a model too\n\n';
     }

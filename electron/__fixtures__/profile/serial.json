@@ -1,0 +1,26 @@
+{
+ "stderr": "Script evaluation done in 0.05 seconds\nFrame: 2/120\rFrame: 23/120\rFrame: 47/120\rFrame: 72/120\rFrame: 96/120\rOutput 120 frames in 2.52 seconds (47.71 fps)\n",
+ "stages": [
+  {
+   "key": 0,
+   "step": null,
+   "part": "source",
+   "label": "Source",
+   "where": ""
+  },
+  {
+   "key": 1,
+   "step": "f1",
+   "part": "filter",
+   "label": "Box Blur",
+   "where": ""
+  },
+  {
+   "key": 2,
+   "step": "f2",
+   "part": "filter",
+   "label": "Python step",
+   "where": ""
+  }
+ ]
+}

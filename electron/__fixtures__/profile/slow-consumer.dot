@@ -1,0 +1,93 @@
+digraph {
+  subgraph cluster_s809023120 {
+    label="std.BoxBlur\nclip=[YUV444P16:2560x1440]\nhradius=3"
+    n809840592 [label="BoxBlur\nMode: parallel\nTime (%): 16.04\nTime (s): 0.50", shape=oval]
+    n809842320 [label="BoxBlur\nMode: parallel\nTime (%): 13.76\nTime (s): 0.43", shape=oval]
+    n830424832 [label="BoxBlur\nMode: parallel\nTime (%): 15.77\nTime (s): 0.49", shape=oval]
+    n830426656 [label="BoxBlur\nMode: parallel\nTime (%): 13.88\nTime (s): 0.44", shape=oval]
+    n830430096 [label="BoxBlur\nMode: parallel\nTime (%): 16.14\nTime (s): 0.51", shape=oval]
+    n830431840 [label="BoxBlur\nMode: parallel\nTime (%): 12.55\nTime (s): 0.39", shape=oval]
+  }
+  subgraph cluster_s809461488 {
+    label="std.Transpose\nclip=[Gray16:1440x2560]"
+    n830422416 [label="Transpose\nMode: parallel\nTime (%): 10.27\nTime (s): 0.32", shape=oval]
+  }
+  subgraph cluster_s809838656 {
+    label="std.ShufflePlanes\nclips=[YUV444P16:2560x1440]\ncolorfamily=1\nplanes=0"
+    n809838912 [label="ShufflePlanes\nMode: parallel\nTime (%): 0.01\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s809841312 {
+    label="std.Transpose\nclip=[Gray16:2560x1440]"
+    n809841520 [label="Transpose\nMode: parallel\nTime (%): 13.66\nTime (s): 0.43", shape=oval]
+  }
+  subgraph cluster_s830207120 {
+    label="std.BlankClip\nformat=805830913\nheight=360\nkeep=0\nlength=100\nwidth=640"
+    n809832432 [label="BlankClip\nMode: parallel\nTime (%): 0.15\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s830335648 {
+    label="resize.Bicubic\nclip=[YUV420P8:640x360]\nformat=806354944\nheight=1440\nwidth=2560"
+    n809836448 [label="Bicubic\nMode: parallel\nTime (%): 29.84\nTime (s): 0.94", shape=oval]
+  }
+  subgraph cluster_s830355088 {
+    label="std.SetFrameProps\n_vk_stage=0\nclip=[YUV420P8:640x360]"
+    n809833184 [label="SetFrameProps\nMode: parallel\nTime (%): 0.01\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s830423904 {
+    label="std.ShufflePlanes\nclips=[YUV444P16:2560x1440]\ncolorfamily=1\nplanes=1"
+    n830424160 [label="ShufflePlanes\nMode: parallel\nTime (%): 0.01\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s830425552 {
+    label="std.Transpose\nclip=[Gray16:2560x1440]"
+    n830425856 [label="Transpose\nMode: parallel\nTime (%): 15.30\nTime (s): 0.48", shape=oval]
+  }
+  subgraph cluster_s830427344 {
+    label="std.Transpose\nclip=[Gray16:1440x2560]"
+    n830427648 [label="Transpose\nMode: parallel\nTime (%): 10.55\nTime (s): 0.33", shape=oval]
+  }
+  subgraph cluster_s830429056 {
+    label="std.ShufflePlanes\nclips=[YUV444P16:2560x1440]\ncolorfamily=1\nplanes=2"
+    n830429312 [label="ShufflePlanes\nMode: parallel\nTime (%): 0.01\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s830430672 {
+    label="std.SetFrameProps\n_vk_stage=1\nclip=[YUV444P16:2560x1440]"
+    n830435200 [label="SetFrameProps\nMode: parallel\nTime (%): 0.02\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s830430704 {
+    label="std.ShufflePlanes\nclips=[Gray16:2560x1440], [Gray16:2560x1440], [Gray16:2560x1440]\ncolorfamily=3\nplanes=0, 0, 0"
+    n830433952 [label="ShufflePlanes\nMode: parallel\nTime (%): 0.01\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s830430736 {
+    label="std.Transpose\nclip=[Gray16:2560x1440]"
+    n830431040 [label="Transpose\nMode: parallel\nTime (%): 13.36\nTime (s): 0.42", shape=oval]
+  }
+  subgraph cluster_s830432528 {
+    label="std.Transpose\nclip=[Gray16:1440x2560]"
+    n830432832 [label="Transpose\nMode: parallel\nTime (%): 9.42\nTime (s): 0.30", shape=oval]
+  }
+  subgraph cluster_s830436768 {
+    label="resize.Bilinear\nclip=[YUV444P16:2560x1440]\nformat=805830913\nheight=360\nwidth=640"
+    n830437008 [label="Bilinear\nMode: parallel\nTime (%): 19.34\nTime (s): 0.61", shape=oval]
+  }
+  n809832432 -> n809833184
+  n809833184 -> n809836448
+  n809836448 -> n809838912
+  n809836448 -> n830424160
+  n809836448 -> n830429312
+  n809838912 -> n809840592
+  n809840592 -> n809841520
+  n809841520 -> n809842320
+  n809842320 -> n830422416
+  n830422416 -> n830433952
+  n830424160 -> n830424832
+  n830424832 -> n830425856
+  n830425856 -> n830426656
+  n830426656 -> n830427648
+  n830427648 -> n830433952
+  n830429312 -> n830430096
+  n830430096 -> n830431040
+  n830431040 -> n830431840
+  n830431840 -> n830432832
+  n830432832 -> n830433952
+  n830433952 -> n830435200
+  n830435200 -> n830437008
+}

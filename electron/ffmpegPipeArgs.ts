@@ -24,6 +24,37 @@ export function vspipeArgs(scriptPath: string): string[] {
   return ['-c', 'mkv', '--outputindex', '0', scriptPath, '-'];
 }
 
+/** The output frames a profile run renders, first and last. */
+export interface ProfileWindow { start: number; end: number }
+
+/**
+ * Where a profile run starts and stops, in frames of the script's output.
+ *
+ * `offset` is where the user is, counted in the frames the script reads: from
+ * the start of the source, or from the start of the segment when the script
+ * trims to one (it has already cut there, so its output begins at the
+ * segment). A chain that changes the frame count moves that point with it.
+ * vspipe fails on a range past the end and leaves no timings, so the window
+ * is held inside the output.
+ */
+export function profileWindow(input: { offset: number; length: number; outputFrames: number; inputFrames: number }): ProfileWindow {
+  const outputFrames = Math.max(1, Math.trunc(input.outputFrames));
+  const scale = input.inputFrames > 0 ? outputFrames / input.inputFrames : 1;
+  const last = outputFrames - 1;
+  const length = Math.max(1, Math.trunc(input.length));
+  // A window that would run off the end is moved back, so it keeps its length when the clip has it.
+  const start = Math.min(Math.max(0, Math.round(Math.max(0, input.offset) * scale)), Math.max(0, outputFrames - length));
+  return { start, end: Math.min(last, start + length - 1) };
+}
+
+/**
+ * vspipe for a profile run: the frames go nowhere (no pipe to slow it), the
+ * per-node timings go to `graphPath`, and progress goes to stderr.
+ */
+export function vspipeProfileArgs(scriptPath: string, graphPath: string, window: ProfileWindow): string[] {
+  return ['-p', '--outputindex', '0', '--start', String(window.start), '--end', String(window.end), '--filter-time-graph', graphPath, scriptPath, '--'];
+}
+
 export function isRgbFormat(pixelFormat: string | null | undefined): boolean {
   if (!pixelFormat) return false;
   return pixelFormat.includes('RGB') || pixelFormat.includes('GBR');

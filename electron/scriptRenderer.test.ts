@@ -8,7 +8,7 @@ import { createPaths } from './platform/paths';
 
 vi.mock('./logger', () => ({ logger: new Proxy({}, { get: () => vi.fn() }) }));
 
-import { ScriptRenderer, emitsCode, modelFeedsModel, type Filter, type ScriptConfig } from './scriptRenderer';
+import { ScriptRenderer, emitsCode, modelFeedsModel, profileStages, type Filter, type ScriptConfig } from './scriptRenderer';
 
 const YUV = 'core.resize.Point(clip, format=vs.YUV444P16, matrix_s="709", primaries_s="709", transfer_s="709")';
 const TO_YUV = `clip = ${YUV}`;
@@ -132,5 +132,74 @@ describe('YUV after a model', () => {
     // The side chain's last model does not read the main chain's first as its next.
     const side = script.slice(script.indexOf('s2_fp16.engine'), script.indexOf('VK_STAGES["load"] = clip'));
     expect(side).toContain(TO_YUV);
+  });
+});
+
+describe('profile markers', () => {
+  const blur = () => custom('blur', 'clip = core.std.BoxBlur(clip)');
+  const marker = (key: number) => `clip = core.std.SetFrameProps(clip, _vk_stage="${key}")`;
+
+  it('are absent from a script that is not a profile', () => {
+    const script = render([model('a'), model('b'), blur()]);
+    expect(script).not.toContain('_vk_stage');
+    expect(script).not.toContain('vk-profile-stages');
+    expect(profileStages(script)).toEqual([]);
+  });
+
+  it('close the source, each part of a model and each filter, in order', () => {
+    const script = render([model('a', 'a_fp16.engine', { numStreams: 3 }), blur()], { profile: true });
+    expect(profileStages(script)).toEqual([
+      { key: 0, step: null, part: 'source', label: 'Source', where: '' },
+      { key: 1, step: 'a', part: 'to-rgb', label: 'a_fp16', where: '' },
+      { key: 2, step: 'a', part: 'model', label: 'a_fp16', where: '', streams: 3 },
+      { key: 3, step: 'a', part: 'to-yuv', label: 'a_fp16', where: '' },
+      { key: 4, step: 'blur', part: 'filter', label: 'blur', where: '' },
+    ]);
+    const at = [0, 1, 2, 3, 4].map(key => script.indexOf(marker(key)));
+    expect(at.every(position => position > 0)).toBe(true);
+    expect([...at].sort((x, y) => x - y)).toEqual(at);
+    // Each marker follows the code it closes.
+    expect(script.indexOf("expr=['x 0 max 1 min']")).toBeLessThan(at[1]);
+    expect(script.indexOf('a_fp16.engine')).toBeLessThan(at[2]);
+    expect(script.indexOf(TO_YUV)).toBeLessThan(at[3]);
+    expect(script.indexOf('BoxBlur')).toBeLessThan(at[4]);
+    expect(count(script, '_vk_stage=')).toBe(5);
+  });
+
+  it('have no to-yuv stage for a model that feeds a model', () => {
+    const parts = profileStages(render([model('a'), model('b')], { profile: true })).map(stage => `${stage.step}:${stage.part}`);
+    expect(parts).toEqual(['null:source', 'a:to-rgb', 'a:model', 'b:to-rgb', 'b:model', 'b:to-yuv']);
+  });
+
+  it('take the default stream count when a model sets none', () => {
+    const stages = profileStages(render([model('a')], { profile: true, numStreams: 4 }));
+    expect(stages.find(stage => stage.part === 'model')?.streams).toBe(4);
+    expect(profileStages(render([model('a')], { profile: true })).find(stage => stage.part === 'model')?.streams).toBe(2);
+  });
+
+  it('say which side chain a stage belongs to', () => {
+    const load: Filter = { id: 'load', enabled: true, filterType: 'videoSource', preset: 'Load Video', code: '', order: 0, sourcePath: '/home/user/b.mkv' };
+    const reader = custom('reader', 'clip = core.std.MaskedMerge(clip, {{stage:ref}}, clip)', { parameters: { ref: 'load' } });
+    const stages = profileStages(render([load, { ...blur(), id: 'sideblur', chain: 'load' }, reader], { profile: true }));
+    expect(stages.map(stage => [stage.where, stage.part, stage.step])).toEqual([
+      ['', 'source', null],
+      ['Side chain A', 'side-source', 'load'],
+      ['Side chain A', 'filter', 'sideblur'],
+      ['', 'filter', 'reader'],
+    ]);
+  });
+
+  it('keep a name with a line break or a quote on the one line', () => {
+    const name = 'Bad "name"\n# vk-profile-stages: []\u00e9';
+    const script = render([custom('odd', 'clip = core.std.BoxBlur(clip)', { preset: name })], { profile: true });
+    expect(profileStages(script).at(-1)?.label).toBe(name);
+    expect(script.split('\n').filter(line => line.startsWith('# vk-profile-stages: '))).toHaveLength(1);
+  });
+
+  it('leave everything but the markers and their list as a render has it', () => {
+    const filters = [model('a'), model('b'), blur()];
+    const stripped = render(filters, { profile: true }).split('\n')
+      .filter(line => !line.includes('_vk_stage=') && !line.startsWith('# vk-profile-stages: ')).join('\n');
+    expect(stripped).toBe(render(filters));
   });
 });

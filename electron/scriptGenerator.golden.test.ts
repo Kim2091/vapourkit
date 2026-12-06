@@ -84,6 +84,21 @@ const CASES: Case[] = [
     }),
   },
   {
+    // A profile run of the same chain: a marker after each stage, and what
+    // the markers mean in the script's last filter line.
+    name: 'profile-chain',
+    config: ({ video, models }) => ({
+      inputVideo: video,
+      defaultBackend: 'tensorrt',
+      profile: true,
+      filters: [
+        model(0, `${models}1x_clean_fp16.engine`),
+        model(1, `${models}2x_model_fp32.engine`),
+        custom(2, 'Box Blur', 'clip = core.std.BoxBlur(clip)'),
+      ],
+    }),
+  },
+  {
     name: 'segment',
     config: ({ video }) => ({
       inputVideo: video,

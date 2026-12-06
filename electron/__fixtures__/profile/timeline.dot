@@ -1,0 +1,189 @@
+digraph {
+  subgraph cluster_s429706208 {
+    label="bs.VideoSource\ncachemode=3\nsource=/videos/b.mkv"
+    n454159616 [label="VideoSource\nMode: unordered\nTime (%): 28.65\nTime (s): 0.10", shape=oval]
+  }
+  subgraph cluster_s450085984 {
+    label="bs.VideoSource\ncachemode=3\nsource=/videos/a.mkv"
+    n453410560 [label="VideoSource\nMode: unordered\nTime (%): 51.03\nTime (s): 0.19", shape=oval]
+  }
+  subgraph cluster_s451100448 {
+    label="std.BlankClip\nclip=[YUV420P16:1280x720]\ncolor=4096.000000, 32768.000000, 32768.000000\nheight=720\nkeep=1\nlength=1\nwidth=1280"
+    n455231728 [label="BlankClip\nMode: unordered\nTime (%): 0.12\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s451151360 {
+    label="std.SetFrameProps\n_vk_stage=0\nclip=[YUV420P16:1280x720]"
+    n453411760 [label="SetFrameProps\nMode: parallel\nTime (%): 0.08\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s451152768 {
+    label="std.AssumeFPS\nclip=[YUV420P16:1280x720]\nfpsden=1001\nfpsnum=24000"
+    n455293568 [label="AssumeFPS\nMode: parallel\nTime (%): 0.04\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s451153152 {
+    label="resize.Point\nclip=[YUV420P8:1280x720]\nformat=806355201\nmatrix_in_s=709\nprimaries_in_s=709\ntransfer_in_s=709"
+    n453411104 [label="Point\nMode: parallel\nTime (%): 36.87\nTime (s): 0.13", shape=oval]
+  }
+  subgraph cluster_s451328032 {
+    label="bs.VideoSource\ncachemode=3\nsource=/videos/c.mkv"
+    n455229440 [label="VideoSource\nMode: unordered\nTime (%): 28.55\nTime (s): 0.10", shape=oval]
+  }
+  subgraph cluster_s451744992 {
+    label="std.SetFrameProps\n_Matrix=1\n_Primaries=1\n_Range=0\n_Transfer=1\nclip=[YUV420P16:1280x720]"
+    n455232272 [label="SetFrameProps\nMode: parallel\nTime (%): 0.00\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s453476192 {
+    label="std.Trim\nclip=[YUV420P16:1280x720]\nfirst=0\nlast=119"
+    n455232816 [label="Trim\nMode: parallel\nTime (%): 0.01\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s454063296 {
+    label="resize.Point\nclip=[YUV420P8:1280x720]\nformat=806355201\nmatrix_in_s=709\nprimaries_in_s=709\ntransfer_in_s=709"
+    n454160752 [label="Point\nMode: parallel\nTime (%): 18.26\nTime (s): 0.07", shape=oval]
+  }
+  subgraph cluster_s454109728 {
+    label="std.FrameEval\nclip=[YUV420P16:960x540]\nclip_src=[YUV420P16:960x540]\neval=<1>"
+    n455298384 [label="FrameEval\nMode: unordered\nTime (%): 10.01\nTime (s): 0.04", shape=oval]
+  }
+  subgraph cluster_s454235744 {
+    label="resize.Bicubic\nclip=[YUV420P16:960x540]\nheight=720\nwidth=1280"
+    n455299440 [label="Bicubic\nMode: parallel\nTime (%): 55.47\nTime (s): 0.20", shape=oval]
+  }
+  subgraph cluster_s454242592 {
+    label="std.AssumeFPS\nclip=[YUV420P16:1280x720]\nfpsden=1001\nfpsnum=24000"
+    n455297008 [label="AssumeFPS\nMode: parallel\nTime (%): 0.03\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s454247808 {
+    label="resize.Point\nclip=[YUV420P8:960x540]\nformat=806355201\nmatrix_in_s=709\nprimaries_in_s=709\ntransfer_in_s=709"
+    n455231184 [label="Point\nMode: parallel\nTime (%): 24.82\nTime (s): 0.09", shape=oval]
+  }
+  subgraph cluster_s454268576 {
+    label="std.Loop\nclip=[YUV420P16:1280x720]\ntimes=24"
+    n455296320 [label="Loop\nMode: parallel\nTime (%): 0.00\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s455301392 {
+    label="std.FrameEval\nclip=[YUV420P16:1280x720]\nclip_src=[YUV420P16:1280x720]\neval=<1>"
+    n455301728 [label="FrameEval\nMode: unordered\nTime (%): 5.14\nTime (s): 0.02", shape=oval]
+  }
+  subgraph cluster_s455301600 {
+    label="std.AssumeFPS\nclip=[YUV420P16:1280x720]\nfpsden=1001\nfpsnum=24000"
+    n455302448 [label="AssumeFPS\nMode: parallel\nTime (%): 0.08\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s455303024 {
+    label="std.Splice\nclips=[YUV420P16:1280x720], [YUV420P16:1280x720], [YUV420P16:1280x720], [YUV420P16:1280x720], [YUV420P16:1280x720]"
+    n455303440 [label="Splice\nMode: parallel\nTime (%): 0.06\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s455304224 {
+    label="std.SetFrameProps\n_vk_stage=1\nclip=[YUV420P16:1280x720]"
+    n455304352 [label="SetFrameProps\nMode: parallel\nTime (%): 0.32\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s455304960 {
+    label="std.BoxBlur\nclip=[YUV420P16:1280x720]\nhradius=1"
+    n455306080 [label="BoxBlur\nMode: parallel\nTime (%): 112.72\nTime (s): 0.41", shape=oval]
+    n455307536 [label="BoxBlur\nMode: parallel\nTime (%): 92.54\nTime (s): 0.34", shape=oval]
+    n455309712 [label="BoxBlur\nMode: parallel\nTime (%): 29.13\nTime (s): 0.11", shape=oval]
+    n455311200 [label="BoxBlur\nMode: parallel\nTime (%): 28.79\nTime (s): 0.10", shape=oval]
+    n455313520 [label="BoxBlur\nMode: parallel\nTime (%): 29.00\nTime (s): 0.11", shape=oval]
+    n455315008 [label="BoxBlur\nMode: parallel\nTime (%): 27.49\nTime (s): 0.10", shape=oval]
+  }
+  subgraph cluster_s455305296 {
+    label="std.ShufflePlanes\nclips=[YUV420P16:1280x720]\ncolorfamily=1\nplanes=0"
+    n455305504 [label="ShufflePlanes\nMode: parallel\nTime (%): 0.18\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s455306688 {
+    label="std.Transpose\nclip=[Gray16:1280x720]"
+    n455306896 [label="Transpose\nMode: parallel\nTime (%): 88.67\nTime (s): 0.32", shape=oval]
+  }
+  subgraph cluster_s455308144 {
+    label="std.Transpose\nclip=[Gray16:720x1280]"
+    n455308352 [label="Transpose\nMode: parallel\nTime (%): 55.30\nTime (s): 0.20", shape=oval]
+  }
+  subgraph cluster_s455308960 {
+    label="std.ShufflePlanes\nclips=[YUV420P16:1280x720]\ncolorfamily=1\nplanes=1"
+    n455309168 [label="ShufflePlanes\nMode: parallel\nTime (%): 0.18\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s455310352 {
+    label="std.Transpose\nclip=[Gray16:640x360]"
+    n455310560 [label="Transpose\nMode: parallel\nTime (%): 22.41\nTime (s): 0.08", shape=oval]
+  }
+  subgraph cluster_s455311808 {
+    label="std.Transpose\nclip=[Gray16:360x640]"
+    n455312016 [label="Transpose\nMode: parallel\nTime (%): 7.31\nTime (s): 0.03", shape=oval]
+  }
+  subgraph cluster_s455312624 {
+    label="std.ShufflePlanes\nclips=[YUV420P16:1280x720]\ncolorfamily=1\nplanes=2"
+    n455312832 [label="ShufflePlanes\nMode: parallel\nTime (%): 0.17\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s455314096 {
+    label="std.SetFrameProps\n_vk_stage=2\nclip=[YUV420P16:1280x720]"
+    n455317536 [label="SetFrameProps\nMode: parallel\nTime (%): 0.68\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s455314128 {
+    label="std.ShufflePlanes\nclips=[Gray16:1280x720], [Gray16:640x360], [Gray16:640x360]\ncolorfamily=3\nplanes=0, 0, 0"
+    n455316608 [label="ShufflePlanes\nMode: parallel\nTime (%): 0.19\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s455314160 {
+    label="std.Transpose\nclip=[Gray16:640x360]"
+    n455314368 [label="Transpose\nMode: parallel\nTime (%): 23.94\nTime (s): 0.09", shape=oval]
+  }
+  subgraph cluster_s455315616 {
+    label="std.Transpose\nclip=[Gray16:360x640]"
+    n455315824 [label="Transpose\nMode: parallel\nTime (%): 6.69\nTime (s): 0.02", shape=oval]
+  }
+  subgraph cluster_s455318144 {
+    label="resize.Bilinear\nclip=[YUV420P16:1280x720]\nformat=805830913"
+    n455318752 [label="Bilinear\nMode: parallel\nTime (%): 90.86\nTime (s): 0.33", shape=oval]
+  }
+  subgraph cluster_s456787040 {
+    label="std.AssumeFPS\nclip=[YUV420P16:1280x720]\nfpsden=1001\nfpsnum=24000"
+    n455300128 [label="AssumeFPS\nMode: parallel\nTime (%): 0.29\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s458898016 {
+    label="std.AssumeFPS\nclip=[YUV420P16:1280x720]\nfpsden=1001\nfpsnum=24000"
+    n455295632 [label="AssumeFPS\nMode: parallel\nTime (%): 0.07\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s458958048 {
+    label="std.FrameEval\nclip=[YUV420P16:1280x720]\nclip_src=[YUV420P16:1280x720]\neval=<1>"
+    n455294944 [label="FrameEval\nMode: unordered\nTime (%): 4.80\nTime (s): 0.02", shape=oval]
+  }
+  n453410560 -> n453411104
+  n453411104 -> n453411760
+  n453411760 -> n455232816
+  n453411760 -> n455301728
+  n454159616 -> n454160752
+  n454160752 -> n455294944
+  n455229440 -> n455231184
+  n455231184 -> n455298384
+  n455231728 -> n455232272
+  n455232272 -> n455296320
+  n455232816 -> n455293568
+  n455293568 -> n455303440
+  n455294944 -> n455295632
+  n455295632 -> n455303440
+  n455296320 -> n455297008
+  n455297008 -> n455303440
+  n455298384 -> n455299440
+  n455299440 -> n455300128
+  n455300128 -> n455303440
+  n455301728 -> n455302448
+  n455302448 -> n455303440
+  n455303440 -> n455304352
+  n455304352 -> n455305504
+  n455304352 -> n455309168
+  n455304352 -> n455312832
+  n455305504 -> n455306080
+  n455306080 -> n455306896
+  n455306896 -> n455307536
+  n455307536 -> n455308352
+  n455308352 -> n455316608
+  n455309168 -> n455309712
+  n455309712 -> n455310560
+  n455310560 -> n455311200
+  n455311200 -> n455312016
+  n455312016 -> n455316608
+  n455312832 -> n455313520
+  n455313520 -> n455314368
+  n455314368 -> n455315008
+  n455315008 -> n455315824
+  n455315824 -> n455316608
+  n455316608 -> n455317536
+  n455317536 -> n455318752
+}

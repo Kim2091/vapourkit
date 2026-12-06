@@ -1,0 +1,93 @@
+digraph {
+  subgraph cluster_s365290592 {
+    label="std.BlankClip\nformat=806354944\nheight=1080\nkeep=0\nlength=120\nwidth=1920"
+    n365518944 [label="BlankClip\nMode: parallel\nTime (%): 42.27\nTime (s): 1.06", shape=oval]
+  }
+  subgraph cluster_s365419120 {
+    label="std.BoxBlur\nclip=[YUV444P16:1920x1080]\nhradius=2"
+    n365500688 [label="BoxBlur\nMode: parallel\nTime (%): 25.79\nTime (s): 0.65", shape=oval]
+    n365504128 [label="BoxBlur\nMode: parallel\nTime (%): 29.97\nTime (s): 0.75", shape=oval]
+    n365505872 [label="BoxBlur\nMode: parallel\nTime (%): 25.35\nTime (s): 0.64", shape=oval]
+    n365527488 [label="BoxBlur\nMode: parallel\nTime (%): 32.12\nTime (s): 0.81", shape=oval]
+    n365529120 [label="BoxBlur\nMode: parallel\nTime (%): 26.19\nTime (s): 0.66", shape=oval]
+    n365532432 [label="BoxBlur\nMode: parallel\nTime (%): 30.21\nTime (s): 0.76", shape=oval]
+  }
+  subgraph cluster_s365438560 {
+    label="std.SetFrameProps\n_vk_stage=0\nclip=[YUV444P16:1920x1080]"
+    n344911152 [label="SetFrameProps\nMode: parallel\nTime (%): 0.04\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s365501376 {
+    label="std.Transpose\nclip=[Gray16:1080x1920]"
+    n365501680 [label="Transpose\nMode: parallel\nTime (%): 18.19\nTime (s): 0.46", shape=oval]
+  }
+  subgraph cluster_s365503088 {
+    label="std.ShufflePlanes\nclips=[YUV444P16:1920x1080]\ncolorfamily=1\nplanes=2"
+    n365503344 [label="ShufflePlanes\nMode: parallel\nTime (%): 0.02\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s365504704 {
+    label="std.SetFrameProps\n_vk_stage=1\nclip=[YUV444P16:1920x1080]"
+    n365509104 [label="SetFrameProps\nMode: parallel\nTime (%): 0.02\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s365504736 {
+    label="std.ShufflePlanes\nclips=[Gray16:1920x1080], [Gray16:1920x1080], [Gray16:1920x1080]\ncolorfamily=3\nplanes=0, 0, 0"
+    n365507856 [label="ShufflePlanes\nMode: parallel\nTime (%): 0.02\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s365504768 {
+    label="std.Transpose\nclip=[Gray16:1920x1080]"
+    n365505072 [label="Transpose\nMode: parallel\nTime (%): 25.56\nTime (s): 0.64", shape=oval]
+  }
+  subgraph cluster_s365506560 {
+    label="std.Transpose\nclip=[Gray16:1080x1920]"
+    n365506864 [label="Transpose\nMode: parallel\nTime (%): 18.21\nTime (s): 0.46", shape=oval]
+  }
+  subgraph cluster_s365510480 {
+    label="std.ModifyFrame\nclip=[YUV444P16:1920x1080]\nclips=[YUV444P16:1920x1080]\nselector=<1>"
+    n365510944 [label="ModifyFrame\nMode: parreq\nTime (%): 96.68\nTime (s): 2.43", shape=oval]
+  }
+  subgraph cluster_s365510912 {
+    label="std.SetFrameProps\n_vk_stage=2\nclip=[YUV444P16:1920x1080]"
+    n365512384 [label="SetFrameProps\nMode: parallel\nTime (%): 0.01\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s365528112 {
+    label="std.Transpose\nclip=[Gray16:1920x1080]"
+    n365528320 [label="Transpose\nMode: parallel\nTime (%): 26.87\nTime (s): 0.68", shape=oval]
+  }
+  subgraph cluster_s365529808 {
+    label="std.Transpose\nclip=[Gray16:1080x1920]"
+    n365530016 [label="Transpose\nMode: parallel\nTime (%): 17.33\nTime (s): 0.44", shape=oval]
+  }
+  subgraph cluster_s365531504 {
+    label="std.ShufflePlanes\nclips=[YUV444P16:1920x1080]\ncolorfamily=1\nplanes=1"
+    n365531760 [label="ShufflePlanes\nMode: parallel\nTime (%): 0.02\nTime (s): 0.00", shape=oval]
+  }
+  subgraph cluster_s365533152 {
+    label="std.Transpose\nclip=[Gray16:1920x1080]"
+    n365499888 [label="Transpose\nMode: parallel\nTime (%): 25.58\nTime (s): 0.64", shape=oval]
+  }
+  subgraph cluster_s365535488 {
+    label="std.ShufflePlanes\nclips=[YUV444P16:1920x1080]\ncolorfamily=1\nplanes=0"
+    n365526848 [label="ShufflePlanes\nMode: parallel\nTime (%): 0.02\nTime (s): 0.00", shape=oval]
+  }
+  n344911152 -> n365503344
+  n344911152 -> n365526848
+  n344911152 -> n365531760
+  n365499888 -> n365500688
+  n365500688 -> n365501680
+  n365501680 -> n365507856
+  n365503344 -> n365504128
+  n365504128 -> n365505072
+  n365505072 -> n365505872
+  n365505872 -> n365506864
+  n365506864 -> n365507856
+  n365507856 -> n365509104
+  n365509104 -> n365510944
+  n365510944 -> n365512384
+  n365518944 -> n344911152
+  n365526848 -> n365527488
+  n365527488 -> n365528320
+  n365528320 -> n365529120
+  n365529120 -> n365530016
+  n365530016 -> n365507856
+  n365531760 -> n365532432
+  n365532432 -> n365499888
+}

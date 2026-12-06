@@ -1,0 +1,40 @@
+{
+ "stderr": "Script evaluation done in 0.10 seconds\nFrame: 2/150\rFrame: 23/150\rFrame: 65/150\rFrame: 101/150\rFrame: 138/150\rOutput 150 frames in 2.10 seconds (71.30 fps)\n",
+ "stages": [
+  {
+   "key": 0,
+   "step": null,
+   "part": "source",
+   "label": "Source",
+   "where": ""
+  },
+  {
+   "key": 1,
+   "step": "f1",
+   "part": "filter",
+   "label": "Upscale 2x",
+   "where": ""
+  },
+  {
+   "key": 2,
+   "step": "f2",
+   "part": "filter",
+   "label": "Box Blur",
+   "where": ""
+  },
+  {
+   "key": 3,
+   "step": "f3",
+   "part": "filter",
+   "label": "Does nothing",
+   "where": ""
+  },
+  {
+   "key": 99,
+   "step": "gone",
+   "part": "filter",
+   "label": "Behind a bare FrameEval",
+   "where": "Side chain A"
+  }
+ ]
+}

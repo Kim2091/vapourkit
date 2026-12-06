@@ -1,0 +1,40 @@
+{
+ "stderr": "Script evaluation done in 0.05 seconds\nFrame: 4/240\rFrame: 186/240\rOutput 240 frames in 0.61 seconds (394.27 fps)\n",
+ "stages": [
+  {
+   "key": 0,
+   "step": null,
+   "part": "source",
+   "label": "Source",
+   "where": ""
+  },
+  {
+   "key": 1,
+   "step": "load",
+   "part": "side-source",
+   "label": "other.mkv",
+   "where": "Side chain A"
+  },
+  {
+   "key": 2,
+   "step": "s1",
+   "part": "filter",
+   "label": "Box Blur",
+   "where": "Side chain A"
+  },
+  {
+   "key": 3,
+   "step": "load2",
+   "part": "side-source",
+   "label": "third.mkv",
+   "where": "Side chain B"
+  },
+  {
+   "key": 4,
+   "step": "reader",
+   "part": "filter",
+   "label": "Reads both side chains",
+   "where": ""
+  }
+ ]
+}

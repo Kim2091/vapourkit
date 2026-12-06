@@ -1,0 +1,41 @@
+{
+ "stderr": "Script evaluation done in 0.30 seconds\nFrame: 5/400\rFrame: 253/400\rOutput 400 frames in 0.89 seconds (451.86 fps)\n",
+ "stages": [
+  {
+   "key": 0,
+   "step": null,
+   "part": "source",
+   "label": "Source",
+   "where": ""
+  },
+  {
+   "key": 1,
+   "step": "m1",
+   "part": "to-rgb",
+   "label": "temporalfix",
+   "where": ""
+  },
+  {
+   "key": 2,
+   "step": "m1",
+   "part": "model",
+   "label": "temporalfix",
+   "where": "",
+   "streams": 2
+  },
+  {
+   "key": 3,
+   "step": "m1",
+   "part": "to-yuv",
+   "label": "temporalfix",
+   "where": ""
+  },
+  {
+   "key": 4,
+   "step": "f1",
+   "part": "filter",
+   "label": "Box Blur",
+   "where": ""
+  }
+ ]
+}
