@@ -60,6 +60,7 @@ import { useLutSteps } from './hooks/useLutSteps';
 import type { LutPanelActions } from './components/DynamicFilterPanel';
 import { useChainPreview } from './hooks/useChainPreview';
 import { VideoInputPanel } from './components/VideoInputPanel';
+import { ProfileModal, type ProfileTarget } from './components/ProfileModal';
 import { VideoInfoPanel } from './components/VideoPanel';
 import { OutputSettingsPanel } from './components/OutputSettingsPanel';
 import { ModelSelectionPanel } from './components/ModelSelectionPanel';
@@ -1443,6 +1444,34 @@ function App() {
     return !hasEnabledFilter;
   })();
 
+  // A profile run of what Start would render, from the playhead. With a
+  // segment the run starts inside it: at the playhead when it is in the
+  // segment, at the segment's start when it is not.
+  const [showProfile, setShowProfile] = useState(false);
+  const profileTarget = useMemo<ProfileTarget | null>(() => {
+    if (!stageVideo?.path) return null;
+    const playhead = playheadFrame ?? 0;
+    const segmentActive = !timelinePlan && segment.enabled;
+    const inSegment = playhead >= segment.startFrame && (segment.endFrame === -1 || playhead < segment.endFrame);
+    const from = segmentActive && !inSegment ? segment.startFrame : playhead;
+    return {
+      videoPath: stageVideo.path,
+      defaultBackend,
+      filters,
+      numStreams,
+      segment: timelinePlan ? undefined : segment,
+      timeline: timelinePlan ?? undefined,
+      playhead,
+      sourceFrames: stageVideo.frameCount ?? 0,
+      startLabel: `frame ${from} (${frameToTimecode(from, stageVideo.fps ?? 24)})${segmentActive ? ', in the segment' : ''}`,
+    };
+  }, [stageVideo, playheadFrame, timelinePlan, segment, defaultBackend, filters, numStreams]);
+  const profileBlockedReason = !stageVideo
+    ? 'Load a video to profile its workflow'
+    : isProcessing || queueStore.isQueueStarted
+      ? 'A render is running. Profile once it has finished.'
+      : null;
+
   /** Start a run: of the timeline while one is being edited, of the loaded video otherwise. */
   const handleStart = (model: string, backend: BackendId, steps: Filter[], streams: number, selection: SegmentSelection, benchmark: boolean) =>
     handleUpscale(model, backend, steps, streams, selection, benchmark, timelinePlan);
@@ -1838,6 +1867,8 @@ function App() {
                     onEncodingChange={handleUpdateEncoding}
                     onProcessingFormatChange={handleUpdateProcessingFormat}
                     onBenchmarkModeChange={setBenchmarkMode}
+                    onProfile={() => setShowProfile(true)}
+                    profileDisabledReason={profileBlockedReason}
                   />
 
                   <div id="audio-subtitles-panel">
@@ -1959,6 +1990,13 @@ function App() {
       </div>
 
       {/* Modals */}
+      <ProfileModal
+        show={showProfile}
+        target={profileTarget}
+        blockedReason={profileBlockedReason}
+        onClose={() => closeModalWithFocusRestore(() => setShowProfile(false))}
+        onLog={addConsoleLog}
+      />
       <AppModals
         onModelsUpdated={async () => { await loadModels(); await loadUninitializedModels(); }}
         showImportModal={showImportModal}

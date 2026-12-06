@@ -2,7 +2,7 @@ import { EncodingSupportPanel } from './EncodingSupportPanel';
 import { GuidedEncodingControls } from './GuidedEncodingControls';
 // OutputSettingsPanel.tsx
 import { memo, useState, useEffect } from 'react';
-import { ChevronDown, ChevronUp, Sliders, Gauge } from 'lucide-react';
+import { ChevronDown, ChevronUp, Sliders, Gauge, Activity } from 'lucide-react';
 import type { VideoInfo } from '../electron.d';
 import type { Preset, Encoder } from '../../electron/ffmpegConfig';
 import { PrivacyText } from './PrivacyVeil';
@@ -42,6 +42,10 @@ interface OutputSettingsPanelProps {
   onEncodingChange: (encoding: EncodingSettings) => void;
   onProcessingFormatChange: (format: string) => void;
   onBenchmarkModeChange: (enabled: boolean) => void;
+  /** Opens the profile panel; absent where there is nothing to profile from here. */
+  onProfile?: () => void;
+  /** Why Profile is off, shown on hover. */
+  profileDisabledReason?: string | null;
 }
 
 export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
@@ -58,6 +62,8 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
   onEncodingChange,
   onProcessingFormatChange,
   onBenchmarkModeChange,
+  onProfile,
+  profileDisabledReason,
 }: OutputSettingsPanelProps) => {
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -144,6 +150,16 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
           <Gauge className="w-3 h-3" />
           Benchmark
         </SectionButton>
+        {onProfile && (
+          <SectionButton
+            onClick={onProfile}
+            disabled={isProcessing || !!profileDisabledReason}
+            title={profileDisabledReason ?? 'Profile: run a short stretch from the playhead and see which step holds the run back'}
+          >
+            <Activity className="w-3 h-3" />
+            Profile
+          </SectionButton>
+        )}
       </>}
     >
 

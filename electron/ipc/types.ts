@@ -305,6 +305,16 @@ export interface Api3PluginUse {
   name?: string;
 }
 
+/** A profile run (profileHandlers.ts). */
+export interface ProfileProgress {
+  /** Writing and checking the script, the run itself, or the model measured alone afterwards. */
+  phase: 'script' | 'run' | 'model';
+  message: string;
+  /** Frames done of the window, during the run. */
+  done?: number;
+  total?: number;
+}
+
 /** A processing run. */
 export interface UpscaleProgress {
   type: 'progress' | 'complete' | 'error' | 'preview-frame' | 'warning';

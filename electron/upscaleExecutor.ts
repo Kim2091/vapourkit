@@ -154,6 +154,11 @@ export class UpscaleExecutor {
     return this.vsInfoExtractor.getOutputInfo(scriptPath, onProgress);
   }
 
+  /** Aborted by cancel() and kill(), for work run outside execute() (a profile run). */
+  get stopSignal(): AbortSignal {
+    return this.stopController.signal;
+  }
+
   /** True once cancel() or kill() has been called; the executor never runs again. */
   get isStopped(): boolean {
     return this.stopController.signal.aborted;

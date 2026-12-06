@@ -36,6 +36,7 @@ import type {
   ModelMetadata,
   PreviewFrameResult,
   PreviewOutput,
+  ProfileProgress,
   Api3PluginUse,
   RocmSettingResult,
   UninitializedModel,
@@ -56,6 +57,7 @@ import type { SideChainAlignment } from '../chainGraph';
 import type { RepositoryEntry } from '../filterRepositoryTypes';
 import type { AvsImportResult, AvsPluginsState } from '../avsPluginsTypes';
 import type { ComponentSnapshot } from '../componentCatalog';
+import type { ProfileReport } from '../profileReport';
 
 type Args = z.ZodTuple<readonly z.ZodTypeAny[], null>;
 
@@ -348,6 +350,31 @@ export const ipcContract = {
     workflowArgs.filters, workflowArgs.upscalePosition, workflowArgs.numStreams, workflowArgs.segment, z.boolean().optional(), timelinePlan,
   ]))<{ success: boolean; outputPath?: string; error?: string }>(),
   cancelUpscale: def('cancel-upscale', none)<{ success: boolean }>(),
+  /**
+   * A short profile run of the workflow (profileHandlers.ts): where its time
+   * goes, stage by stage. It takes the processing slot, so it is refused while
+   * a render runs. Progress arrives as 'profile-progress' events.
+   */
+  startProfile: def('start-profile', z.tuple([z.object({
+    videoPath: workflowArgs.videoPath,
+    defaultBackend: workflowArgs.defaultBackend,
+    filters: workflowArgs.filters,
+    numStreams: workflowArgs.numStreams,
+    segment: workflowArgs.segment,
+    timeline: timelinePlan,
+    /** The scrubber's frame: the source's, or the timeline's. */
+    playhead: frameIndex,
+    /** Frames of what the script reads: the source's, or the timeline's. */
+    sourceFrames: frameIndex,
+    frames: z.union([z.literal(60), z.literal(150), z.literal(300)]),
+    /** Through the user's video encoder into the null muxer, instead of to nowhere. */
+    includeEncoder: z.boolean(),
+    /** Also time each TensorRT model alone, after the run. */
+    modelCeiling: z.boolean(),
+  })]))<Outcome<{ report: ProfileReport; text: string; savedTo: string | null }>>(),
+  cancelProfile: def('cancel-profile', none)<{ success: boolean }>(),
+  /** Saves a profile report's JSON where the user picks. */
+  saveProfileReport: def('save-profile-report', z.tuple([z.string().min(2).max(16 * 1024 * 1024)]))<{ success: boolean; path?: string; cancelled?: boolean; error?: string }>(),
   killUpscale: def('kill-upscale', none)<{ success: boolean }>(),
   compareVideos: def('compare-videos', z.tuple([z.string().min(1), z.string().min(1)]))<{ success: boolean; error?: string }>(),
 
@@ -548,6 +575,7 @@ export const ipcEvents = {
   onModelInitProgress: event<ModelBuildProgress>('model-init-progress'),
   onModelImportProgress: event<ModelBuildProgress>('model-import-progress'),
   onUpscaleProgress: event<UpscaleProgress>('upscale-progress'),
+  onProfileProgress: event<ProfileProgress>('profile-progress'),
   onEngineBuildProgress: event<EngineBuildStatus>('engine-build-progress'),
   onVideoIndexProgress: event<VideoIndexProgress>('video-index-progress'),
   onAlignProgress: event<AlignProgress>('align-progress'),

@@ -1,7 +1,8 @@
 // electron/videoHandlers.ts
 //
-// The video IPC, registered in three groups: reading sources
-// (videoInfoHandlers.ts), processing runs (upscaleHandlers.ts) and previews
+// The video IPC, registered in four groups: reading sources
+// (videoInfoHandlers.ts), processing runs (upscaleHandlers.ts), profile runs
+// (profileHandlers.ts) and previews
 // (previewHandlers.ts), over the state they share (videoJobs.ts).
 
 import type { BrowserWindow } from 'electron';
@@ -10,6 +11,7 @@ import type { DependencyManager } from './dependencyManager';
 import { createScriptEvaluator, drainingUpscales, infoJob, upscaleJob } from './videoJobs';
 import { registerVideoInfoHandlers } from './videoInfoHandlers';
 import { registerUpscaleHandlers } from './upscaleHandlers';
+import { registerProfileHandlers } from './profileHandlers';
 import { cancelFrameCountProcesses } from './videoUtils';
 import { closePreview, registerPreviewHandlers } from './previewHandlers';
 
@@ -39,5 +41,6 @@ export function registerVideoHandlers(
   const evaluateScript = createScriptEvaluator(mainWindow, dependencyManager);
   registerVideoInfoHandlers(mainWindow);
   registerUpscaleHandlers(mainWindow, scriptGenerator, dependencyManager, evaluateScript);
+  registerProfileHandlers(mainWindow, scriptGenerator, dependencyManager);
   registerPreviewHandlers(mainWindow, scriptGenerator, dependencyManager, evaluateScript);
 }
