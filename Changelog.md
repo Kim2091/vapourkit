@@ -15,6 +15,16 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 ### Burn subtitles into the picture
 - **B** on a subtitle track draws it onto the finished frame, after every step, so it stays sharp over upscaling and blur. Works with text and picture subtitles.
 
+### Profile a workflow
+- **Profile**, next to Benchmark in Output, runs 60, 150 or 300 frames of the workflow from the playhead (or from the segment's start) and shows which step holds the run back. Nothing is written.
+- One line says what the limit is: the GPU, a model whose threads queue while the GPU is not busy (its copies or CPU side), one filter that works a frame at a time, the CPU, or the encoder.
+- Each step shows how many threads were inside it on average against what it can hold: a model against its streams (working and waiting), a filter that runs one frame at a time against one thread, the rest against the thread pool. Model steps open to their RGB and YUV conversions, and every step to VapourSynth's own nodes. A step the run could not see is listed as not in the graph.
+- With an NVIDIA GPU the run reads the chosen GPU's utilisation, VRAM and video encoder through nvidia-smi, from the first frame on; startup (loading the script and the engine) is given apart, and so is a GPU that another program was already busy on. Other GPUs show the model's queue without a GPU figure.
+- CPU use of vspipe and FFmpeg. On Windows this uses a small helper in the bundled Python, not yet tried on Windows.
+- **Include encoder** sends the frames through your video encoder settings, without audio or a file, to see whether encoding is the limit.
+- **Time models alone** runs each TensorRT model by itself afterwards, on the GPU with no copies, at the same size and streams, and says how much of that the run reached.
+- Copy the report as text or save it as JSON. Every report is also kept with the logs.
+
 ### AviSynth plugins (Windows)
 - Plugins → AviSynth plugins imports 64-bit C++ AviSynth and AviSynth+ plugin DLLs through VapourSynth's `core.avs`. Each function that takes one clip becomes a filter template under AviSynth, with its arguments as settings. Empty settings use the plugin's defaults.
 - A clip goes into the plugin in its own format when the plugin takes that format. Otherwise it is converted to the closest format the plugin takes and back afterwards, so an AviSynth step can follow an AI model.
