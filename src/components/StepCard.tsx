@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
-import { GripVertical, X, ChevronDown, ChevronUp, Save, Trash2, Download, Filter as LucideFilter, Sparkles, Copy, Crop, Edit3 } from 'lucide-react';
+import { GripVertical, X, ChevronDown, ChevronUp, Save, Trash2, Download, Filter as LucideFilter, Sparkles, Copy, Crop, Edit3, RefreshCw } from 'lucide-react';
 import type { BackendId, FilterBackend, Filter, FilterTemplate, FilterVariable, FilterVariableOption, ModelFile } from '../electron.d';
 import { BACKENDS, getBackendDescriptor } from '../utils/backends';
 import { PythonCodeEditor } from './PythonCodeEditor';
@@ -8,6 +8,7 @@ import { StageSourceCard } from './StageSourceCard';
 import { GradeStepCard } from './GradeStepCard';
 import { SaveTemplateForm, type SaveTemplateFields } from './SaveTemplateForm';
 import type { LutPanelActions } from './DynamicFilterPanel';
+import { templateStatus } from '../utils/stepTemplateUpdate';
 
 /** What the generic editor button says, per editor kind. */
 const EDITOR_TITLES: Record<string, string> = {
@@ -274,6 +275,8 @@ export interface StepCardActions {
   saveTemplate: (id: string, fields: SaveTemplateFields) => void;
   importTemplate: () => void;
   editTemplate: (template: FilterTemplate | null) => void;
+  /** Bring the step to its template's current code and settings, after asking. */
+  updateToTemplate: (id: string) => void;
   deleteTemplate: (name: string, id: string) => void;
   setParameters: (id: string, changes: NonNullable<Filter['parameters']>) => void;
   setParameter: (id: string, name: string, value: ParameterValue) => void;
@@ -344,6 +347,9 @@ export function StepCard({
   const isAIModel = filter.filterType === 'aiModel';
   const interactiveEditor = filter.editor ?? selectedTemplate?.editor;
   const declaredVariables = filter.variables ?? selectedTemplate?.variables;
+  // A step keeps its own copy of its template, so a template fixed since
+  // leaves the step as it was until the user brings it up to date.
+  const status = isExpanded ? templateStatus(filter, selectedTemplate) : 'current';
   // Only the ones a person sets. A step id, a generated path or a
   // fingerprint is the app's to keep, and a text box holding it is an
   // invitation to break a step that was working.
@@ -625,6 +631,35 @@ export function StepCard({
                     </button>
                   )}
                 </div>
+
+                {/* The template moved on since the step took its copy: say
+                    so, and offer to bring the step up to date. Code that
+                    only differs may be the user's own edit, so that one
+                    is stated quietly. */}
+                {status !== 'current' && (
+                  <div className={`flex items-center gap-2 rounded border px-2 py-1.5 ${
+                    status === 'changed' ? 'border-warn-500/35 bg-warn-500/10' : 'border-ink-750 bg-ink-850'
+                  }`}>
+                    <p className={`flex-1 min-w-0 text-[11.5px] leading-snug ${status === 'changed' ? 'text-warn-300' : 'text-ink-400'}`}>
+                      {status === 'changed'
+                        ? `The “${filter.preset}” filter has been updated since this step was added. The step still runs its old version.`
+                        : `This step's code differs from the current “${filter.preset}” filter.`}
+                    </p>
+                    <button
+                      onClick={() => actions.updateToTemplate(filter.id)}
+                      disabled={isProcessing}
+                      title={`Replace this step's code with the current “${filter.preset}” filter, carrying its settings over`}
+                      className={`flex-shrink-0 h-6 px-2 rounded inline-flex items-center gap-1.5 text-[11px] font-semibold border transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
+                        status === 'changed'
+                          ? 'border-warn-500/50 text-warn-300 hover:bg-warn-500/20'
+                          : 'border-ink-700 text-ink-300 hover:text-accent-400 hover:border-ink-600'
+                      }`}
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      {status === 'changed' ? 'Update step' : 'Use filter code'}
+                    </button>
+                  </div>
+                )}
 
                 {/* A .vkfilter opts into a visual editor with [editor]
                     metadata. The button is intentionally generic here;

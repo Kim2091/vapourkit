@@ -17,6 +17,7 @@ import { LoadVideoCard } from './LoadVideoCard';
 import { isSideChainHead, layoutChains, normalizeChainOrder, stepTag } from '../../electron/chainGraph';
 import type { LutJob } from '../hooks/useLutSteps';
 import { defaultsForVariables, fromTemplate, prepareForEditor } from '../utils/stepFromTemplate';
+import { describeNote, planStepTemplateUpdate } from '../utils/stepTemplateUpdate';
 import { ClipWorkflowSwitch, WorkflowScopePill, type WorkflowScopeInfo } from './ClipWorkflowSwitch';
 
 interface DynamicFilterPanelProps {
@@ -529,6 +530,29 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
     }
   };
 
+  /**
+   * Bring a step to its template's current version. The step's settings are
+   * carried over as planStepTemplateUpdate decides; the user sees every one
+   * that changes, and that the step's own code goes, before anything does.
+   */
+  const handleUpdateToTemplate = async (id: string) => {
+    const step = pendingFilters.find(f => f.id === id);
+    const template = step ? filterTemplates.find(t => t.name === step.preset) : undefined;
+    if (!step || !template) return;
+
+    const plan = planStepTemplateUpdate(step, template);
+    const changes = plan.notes.map(note => `• ${describeNote(note)}`);
+    const kept = plan.kept > 0 ? `${plan.kept} other setting${plan.kept === 1 ? '' : 's'} carried over unchanged.` : '';
+    const message = [
+      `This step's code is replaced with the current “${template.name}” filter. Any edits made to the step's code are lost.`,
+      changes.length > 0 ? `Settings:\n${changes.join('\n')}` : 'Every setting carries over unchanged.',
+      changes.length > 0 ? kept : '',
+    ].filter(Boolean).join('\n\n');
+
+    if (!(await ask({ title: `Update “${step.preset}” step`, message, confirmLabel: 'Update step' }))) return;
+    patchStep(id, current => ({ ...planStepTemplateUpdate(current, template).step }));
+  };
+
   const revealChain = (chainId: string) =>
     setCollapsedChains(prev => { const next = new Set(prev); next.delete(chainId); return next; });
 
@@ -583,6 +607,7 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
     saveTemplate: (id, fields) => { void handleSaveTemplate(id, fields); },
     importTemplate: () => { void handleImportTemplate(); },
     editTemplate: setEditingTemplate,
+    updateToTemplate: (id) => { void handleUpdateToTemplate(id); },
     deleteTemplate: (name, id) => { void handleDeleteTemplate(name, id); },
     setParameters: handleFilterParametersChange,
     setParameter: (id, name, value) => handleFilterParametersChange(id, { [name]: value }),
