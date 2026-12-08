@@ -10,6 +10,7 @@ vi.mock('./rocmEnvironment', () => ({ DEFAULT_ROCM_SETTING: 'auto', setRocmSetti
 import { DEFAULT_FFMPEG_ARGS } from './configManager';
 import {
   DEFAULT_ENCODING,
+  encodingForSource,
   encodingFrom,
   migrateLegacyArgs,
   normalizeEncodingSettings,
@@ -19,6 +20,7 @@ import {
   splitArgs,
   withEncodingMode,
   withSimpleEncoding,
+  withoutSourceTrackSettings,
   type EncodingSettings,
 } from './encodingSettings';
 import { parseFfmpegArgs } from './ffmpegConfig';
@@ -230,5 +232,64 @@ describe('guided encoding controls and track persistence', () => {
     expect(migrated?.subtitleTrackRules).toEqual(rich.subtitleTrackRules);
     expect(migrated?.externalTracks).toEqual(rich.externalTracks);
     expect(migrated?.audioTrackOrder).toEqual(rich.audioTrackOrder);
+  });
+});
+
+describe('track settings belong to one source video', () => {
+  const forA: EncodingSettings = {
+    ...DEFAULT_ENCODING,
+    audioTracks: [0],
+    subtitleTracks: [1],
+    audioTrackRules: [
+      { ordinal: 0, enabled: true, action: 'encode', codec: 'aac', bitrateKbps: 192, channels: 2, loudnessNorm: true, gainDb: 3, delayMs: 120, language: 'jpn', title: 'Commentary', isDefault: true },
+      { ordinal: 1, enabled: false, action: 'inherit' },
+    ],
+    subtitleTrackRules: [{ ordinal: 1, enabled: true, burnIn: true, delayMs: -40, language: 'eng', title: 'Signs', isDefault: true, forced: true }],
+    externalTracks: [
+      { id: 'a1', type: 'audio', path: '/videos/a.dub.flac', enabled: true, action: 'copy' },
+      { id: 's1', type: 'subtitle', path: '/videos/a.en.srt', enabled: true },
+    ],
+    audioTrackOrder: ['ext:a1', 'src:1', 'src:0'],
+    subtitleTrackOrder: ['ext:s1'],
+    tracksSource: '/videos/a.mkv',
+  };
+
+  it('keeps the track choice and encode settings, and drops added files and per-track metadata', () => {
+    expect(withoutSourceTrackSettings(forA)).toEqual({
+      ...DEFAULT_ENCODING,
+      audioTracks: [0],
+      subtitleTracks: [1],
+      audioTrackRules: [
+        { ordinal: 0, enabled: true, action: 'encode', codec: 'aac', bitrateKbps: 192, channels: 2, loudnessNorm: true },
+        { ordinal: 1, enabled: false, action: 'inherit' },
+      ],
+      subtitleTrackRules: [{ ordinal: 1, enabled: true, burnIn: true }],
+      audioTrackOrder: ['src:1', 'src:0'],
+    });
+  });
+
+  it('leaves settings made for the same video alone', () => {
+    expect(encodingForSource(forA, '/videos/a.mkv')).toBe(forA);
+    expect(encodingForSource(forA, '/VIDEOS/A.MKV', (x, y) => x.toLowerCase() === y.toLowerCase())).toBe(forA);
+  });
+
+  it('strips them for another video, or when no video was recorded, and records the new one', () => {
+    const forB = encodingForSource(forA, '/videos/b.mkv');
+    expect(forB.externalTracks).toBeUndefined();
+    expect(forB.audioTrackRules?.[0].title).toBeUndefined();
+    expect(forB.audioTrackRules?.[0].delayMs).toBeUndefined();
+    expect(forB.audioTracks).toEqual([0]);
+    expect(forB.tracksSource).toBe('/videos/b.mkv');
+
+    const { tracksSource: _unbound, ...legacy } = forA;
+    const fromLegacy = encodingForSource(legacy, '/videos/a.mkv');
+    expect(fromLegacy.externalTracks).toBeUndefined();
+    expect(fromLegacy.tracksSource).toBe('/videos/a.mkv');
+  });
+
+  it('keeps the recorded video through the stored form', () => {
+    expect(normalizeEncodingSettings(forA)?.tracksSource).toBe('/videos/a.mkv');
+    expect(normalizeEncodingSettings({ ...forA, tracksSource: 42 })?.tracksSource).toBeUndefined();
+    expect(encodingFrom(forA, '-c:v libx265')?.tracksSource).toBe('/videos/a.mkv');
   });
 });

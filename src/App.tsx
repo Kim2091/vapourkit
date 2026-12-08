@@ -75,7 +75,7 @@ import { useLutImport } from './hooks/useLutImport';
 import { projectOutputOverride, type QueueSession } from './utils/projectSnapshot';
 import { useWorkflowDocument } from './hooks/useWorkflowDocument';
 import { viewOf } from './utils/workflowDocument';
-import { fromQueueWorkflow, toQueueWorkflow, WHOLE_VIDEO } from './utils/workflowSettings';
+import { encodingForVideo, fromQueueWorkflow, toQueueWorkflow, WHOLE_VIDEO } from './utils/workflowSettings';
 import { useSettingsProfiles } from './hooks/useSettingsProfiles';
 import { applyProfile, applyProfileToQueueWorkflow, matchingProfile, profileSettingsOf } from './utils/settingsProfiles';
 import { switcherState } from './components/profileMenu';
@@ -446,11 +446,23 @@ function App() {
     }
   };
 
-  /** Load a video into the project. A different video starts with the whole of it selected. */
+  /**
+   * Load a video into the project. A different video starts with the whole of
+   * it selected, and without the track files and per-track titles, languages
+   * and delays set for another video; which tracks are kept carries over.
+   */
   const loadProjectVideo = async (path: string): Promise<void> => {
     const previousPath = videoInfo?.path;
     await loadVideoInfo(path);
     if (path !== previousPath) setSegment(WHOLE_VIDEO);
+    const encoding = viewOf(workflow.getState()).encoding;
+    const forVideo = encodingForVideo(encoding, path);
+    if (forVideo !== encoding) {
+      patchWorkflow({ encoding: forVideo });
+      if (encoding.externalTracks?.length) {
+        addConsoleLog(`Removed ${encoding.externalTracks.length} added audio/subtitle file(s) that were set for another video`);
+      }
+    }
   };
 
   // Batch configuration hook
@@ -541,6 +553,7 @@ function App() {
     refreshFilterTemplates: loadTemplates,
     // A workflow loaded into a queue item is that item's to clear, not the project's.
     context: workflow.shownItemId ?? 'project',
+    videoPath: videoInfo?.path ?? null,
   });
 
   // Profiles: named sets of chain, encoding and processing settings. One

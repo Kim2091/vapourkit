@@ -10,7 +10,10 @@ import {
   normalizeTrackOrder,
   resolveAudioTrackPlan,
   resolveSubtitleTrackPlan,
+  missingExternalTrackMessage,
+  missingExternalTracks,
   type ContainerTrack,
+  type ExternalTrack,
 } from './mediaTracks';
 
 describe('container tracks', () => {
@@ -200,5 +203,28 @@ describe('burning in subtitles', () => {
   it('keeps the setting through normalising, and only when it is on', () => {
     expect(normalizeSubtitleTrackRules([{ ordinal: 0, burnIn: true }, { ordinal: 1, burnIn: 'yes' }]))
       .toEqual([{ ordinal: 0, enabled: true, burnIn: true }, { ordinal: 1, enabled: true }]);
+  });
+});
+
+describe('added track files that are gone', () => {
+  const tracks: ExternalTrack[] = [
+    { id: 'a', type: 'audio', path: '/gone/dub.flac', enabled: true },
+    { id: 's', type: 'subtitle', path: '/gone/en.srt', enabled: true },
+    { id: 'off', type: 'subtitle', path: '/gone/off.srt', enabled: false },
+    { id: 'here', type: 'audio', path: '/here/ok.flac', enabled: true },
+  ];
+  const exists = (file: string) => file.startsWith('/here/');
+
+  it('lists the enabled ones the render would read', () => {
+    expect(missingExternalTracks(tracks, exists).map(track => track.id)).toEqual(['a', 's']);
+    expect(missingExternalTracks(tracks, exists, { audio: true }).map(track => track.id)).toEqual(['s']);
+    expect(missingExternalTracks(undefined, exists)).toEqual([]);
+  });
+
+  it('names each file in the message', () => {
+    const message = missingExternalTrackMessage(missingExternalTracks(tracks, exists));
+    expect(message).toContain('audio file /gone/dub.flac');
+    expect(message).toContain('subtitle file /gone/en.srt');
+    expect(message).toContain('Audio & Subtitles');
   });
 });

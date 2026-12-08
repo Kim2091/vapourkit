@@ -66,6 +66,12 @@ export interface EncodingSettings {
   externalTracks?: ExternalTrack[];
   audioTrackOrder?: string[];
   subtitleTrackOrder?: string[];
+  /**
+   * The video the per-source track settings were made for: added track files,
+   * and each track's title, language, delay, gain and default/forced flags
+   * (withoutSourceTrackSettings). Loading or queuing another video drops them.
+   */
+  tracksSource?: string;
 }
 
 const SIMPLE_CODECS: readonly SimpleCodec[] = ['h264', 'h265', 'av1', 'prores'];
@@ -150,7 +156,13 @@ function pickTrackSettings(source: EncodingSettings | null | undefined): Partial
     ...(source.externalTracks !== undefined ? { externalTracks: source.externalTracks } : {}),
     ...(source.audioTrackOrder !== undefined ? { audioTrackOrder: source.audioTrackOrder } : {}),
     ...(source.subtitleTrackOrder !== undefined ? { subtitleTrackOrder: source.subtitleTrackOrder } : {}),
+    ...(source.tracksSource !== undefined ? { tracksSource: source.tracksSource } : {}),
   };
+}
+
+/** A stored tracksSource: a path, or undefined for anything else. */
+function normalizeTracksSource(value: unknown): string | undefined {
+  return typeof value === 'string' && value.length > 0 && value.length <= 4096 && !value.includes('\0') ? value : undefined;
 }
 
 /** Stored encoding settings, made valid, or null when value is not encoding settings. */
@@ -167,6 +179,7 @@ export function normalizeEncodingSettings(value: unknown): EncodingSettings | nu
   const externalTracks = normalizeExternalTracks(encoding.externalTracks);
   const audioTrackOrder = normalizeTrackOrder(encoding.audioTrackOrder);
   const subtitleTrackOrder = normalizeTrackOrder(encoding.subtitleTrackOrder);
+  const tracksSource = normalizeTracksSource(encoding.tracksSource);
   if (
     audioTracks === null ||
     subtitleTracks === null ||
@@ -186,10 +199,79 @@ export function normalizeEncodingSettings(value: unknown): EncodingSettings | nu
     ...(externalTracks !== undefined ? { externalTracks } : {}),
     ...(audioTrackOrder !== undefined ? { audioTrackOrder } : {}),
     ...(subtitleTrackOrder !== undefined ? { subtitleTrackOrder } : {}),
+    ...(tracksSource !== undefined ? { tracksSource } : {}),
     mode: encoding.mode,
     simple,
     customArgs: typeof encoding.customArgs === 'string' ? encoding.customArgs : '',
   };
+}
+
+/**
+ * encoding without what was set for one source video, for use on another.
+ *
+ * Dropped: added audio and subtitle files (the video they go with, and a
+ * missing file fails every render), and each source track's title,
+ * language, delay, gain and default/forced flags. Those describe the content
+ * of one file's numbered track; the next video's "audio 1" is other content.
+ *
+ * Kept, so a choice made once applies across a batch: which of the source's
+ * own tracks are kept or removed, their order, whether an audio track is
+ * copied or encoded and with which codec, bitrate, channels and loudness
+ * normalisation, and which subtitle track is burned in.
+ */
+export function withoutSourceTrackSettings(encoding: EncodingSettings): EncodingSettings {
+  const {
+    externalTracks: _externalTracks,
+    audioTrackRules,
+    subtitleTrackRules,
+    audioTrackOrder,
+    subtitleTrackOrder,
+    tracksSource: _tracksSource,
+    ...rest
+  } = encoding;
+  const audioRules = audioTrackRules?.map(rule => ({
+    ordinal: rule.ordinal,
+    enabled: rule.enabled,
+    action: rule.action,
+    ...(rule.codec !== undefined ? { codec: rule.codec } : {}),
+    ...(rule.bitrateKbps !== undefined ? { bitrateKbps: rule.bitrateKbps } : {}),
+    ...(rule.channels !== undefined ? { channels: rule.channels } : {}),
+    ...(rule.loudnessNorm !== undefined ? { loudnessNorm: rule.loudnessNorm } : {}),
+  }));
+  const subtitleRules = subtitleTrackRules?.map(rule => ({
+    ordinal: rule.ordinal,
+    enabled: rule.enabled,
+    ...(rule.burnIn !== undefined ? { burnIn: rule.burnIn } : {}),
+  }));
+  const sourceOnly = (order: string[] | undefined) => {
+    const kept = order?.filter(token => !token.startsWith('ext:'));
+    return kept && kept.length > 0 ? kept : undefined;
+  };
+  const audioOrder = sourceOnly(audioTrackOrder);
+  const subtitleOrder = sourceOnly(subtitleTrackOrder);
+  return {
+    ...rest,
+    ...(audioRules && audioRules.length > 0 ? { audioTrackRules: audioRules } : {}),
+    ...(subtitleRules && subtitleRules.length > 0 ? { subtitleTrackRules: subtitleRules } : {}),
+    ...(audioOrder ? { audioTrackOrder: audioOrder } : {}),
+    ...(subtitleOrder ? { subtitleTrackOrder: subtitleOrder } : {}),
+  };
+}
+
+/**
+ * encoding for sourcePath: as it is when its track settings were made for
+ * that video, otherwise without the per-source ones (withoutSourceTrackSettings),
+ * and from now on marked as sourcePath's. Settings marked for no video (from
+ * before the mark, or a workflow loaded with no video open) count as another
+ * video's. samePath compares two paths as the file system does.
+ */
+export function encodingForSource(
+  encoding: EncodingSettings,
+  sourcePath: string,
+  samePath: (a: string, b: string) => boolean = (a, b) => a === b,
+): EncodingSettings {
+  if (encoding.tracksSource !== undefined && samePath(encoding.tracksSource, sourcePath)) return encoding;
+  return { ...withoutSourceTrackSettings(encoding), tracksSource: sourcePath };
 }
 
 /** A faststart flag at the end of an argument string. Renders to MP4 and MOV get it without one. */

@@ -45,6 +45,8 @@ interface UseWorkflowProps {
   refreshFilterTemplates?: () => Promise<void>;
   /** What the window is showing: 'project', or the id of the queue item being edited. */
   context?: string;
+  /** The video in the window, which a loaded workflow's track settings are for. */
+  videoPath?: string | null;
 }
 
 interface UseWorkflowReturn {
@@ -69,6 +71,7 @@ export function useWorkflow({
   filterTemplates,
   refreshFilterTemplates,
   context = 'project',
+  videoPath = null,
 }: UseWorkflowProps): UseWorkflowReturn {
   // Kept in localStorage as well as in state. Loading a workflow changes
   // settings that are saved, so after a restart they are what the project or
@@ -179,6 +182,8 @@ export function useWorkflow({
         };
       });
       const encoding = encodingPatchOf(workflow.encodingSettings);
+      // Its track files and per-track titles are for the video in the window.
+      if (encoding.encoding && videoPath) encoding.encoding = { ...encoding.encoding, tracksSource: videoPath };
       patch({ ...encoding, filters: remapStepReferences(workflowFilters, movedIds) });
       if (Object.keys(encoding).length > 0) {
         addConsoleLog(`Applied the workflow's encoding settings: ${Object.keys(encoding).join(', ')}`);
@@ -195,7 +200,7 @@ export function useWorkflow({
       addConsoleLog(`Error loading workflow: ${getErrorMessage(error)}`);
       notify.error('Workflow Error', getErrorMessage(error));
     }
-  }, [workflowState.currentWorkflow, workflowState.context, context, settings, patch, addConsoleLog]);
+  }, [workflowState.currentWorkflow, workflowState.context, context, videoPath, settings, patch, addConsoleLog]);
 
   /**
    * Clear the current workflow and restore previous settings

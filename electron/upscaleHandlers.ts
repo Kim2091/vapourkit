@@ -34,7 +34,7 @@ import { buildScriptConfig, drainingUpscales, infoJob, upscaleJob, type ScriptEv
 import { parseTimelineEdl, timelineAudioEncoding, timelineEdlPathFor, type TimelineAudio } from './timelinePlan';
 import { samePath } from './chainGraph';
 import { cutSubtitlePathFor, isTextSubtitle, retimeSubtitles, subtitleExtractFormat, timelineTracksFor, type CutSubtitle } from './timelineTracks';
-import { resolveAudioTrackPlan, resolveSubtitleTrackPlan, type ResolvedSubtitleLane } from './mediaTracks';
+import { missingExternalTrackMessage, missingExternalTracks, resolveAudioTrackPlan, resolveSubtitleTrackPlan, type ResolvedSubtitleLane } from './mediaTracks';
 import { burnInPathFor, type BurnIn } from './subtitleBurnIn';
 import type { FFmpegConfig } from './ffmpegSettingsManager';
 import { execFile } from 'child_process';
@@ -355,6 +355,17 @@ export function registerUpscaleHandlers(
             return result.response === 1;
           });
         }
+        if (!benchmarkMode) {
+          // An added track file that was moved or deleted: say which, before indexing.
+          const trackConfig = await FFmpegSettingsManager.loadFFmpegConfig(configManager);
+          const videoArgs = trackConfig.videoArgs ?? [];
+          const missing = missingExternalTracks(trackConfig.externalTracks, file => fs.existsSync(file), {
+            audio: videoArgs.includes('-an'),
+            subtitle: videoArgs.includes('-sn'),
+          });
+          if (missing.length > 0) throw new Error(missingExternalTrackMessage(missing));
+        }
+
         // Generate VapourSynth script
         qlog('Generating VapourSynth script');
         

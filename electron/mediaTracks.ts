@@ -395,6 +395,25 @@ function normalizeExternalProbed(value: unknown): ExternalTrackProbed | undefine
   };
 }
 
+/**
+ * The added track files a render would read that are not there: enabled ones
+ * of a type the encode keeps. FFmpeg would stop on them with only "No such
+ * file or directory"; the run checks first so the message can name the track.
+ */
+export function missingExternalTracks(
+  tracks: ExternalTrack[] | undefined,
+  exists: (file: string) => boolean,
+  dropped: { audio?: boolean; subtitle?: boolean } = {},
+): ExternalTrack[] {
+  return (tracks ?? []).filter(track => track.enabled && !dropped[track.type] && !exists(track.path));
+}
+
+/** What a run that stopped on a missing added track file says. */
+export function missingExternalTrackMessage(missing: ExternalTrack[]): string {
+  const names = missing.map(track => `the added ${track.type === 'audio' ? 'audio' : 'subtitle'} file ${track.path}`);
+  return `Cannot find ${names.join(', and ')}. Put the file back, or remove the track in Audio & Subtitles.`;
+}
+
 export function normalizeExternalTracks(value: unknown): ExternalTrack[] | undefined | null {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.length > 64) return null;

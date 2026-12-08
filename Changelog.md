@@ -100,6 +100,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 ### Guided encoding and container tracks
 - Simple encoding exposes bitrate/quality, keyframes, audio and codec-specific settings; Advanced starts from the current Simple controls.
 - Select which source audio/subtitle tracks to retain, with selections saved in workflows and queue items.
+- **Fixed since RC2:** an audio or subtitle file added in Audio & Subtitles, and the title, language, delay, gain and default/forced flags set on a track, stayed applied to every video loaded or queued after it. If the added file was then moved or deleted, every render failed with an FFmpeg "No such file or directory" error. These now stay with the video they were set for: loading or queuing another video drops them, while which source tracks are kept, their order, how audio is encoded and which subtitle is burned in still carry over. A queue item keeps the files added for its own video, and a workflow loaded with a video open applies its tracks to that video. A render whose added file is missing stops at once and names the file.
 - NVENC capability checks explain common failures and offer CPU recovery. A failed default-options preflight is advisory, with an explicit Continue anyway option.
 
 ### Preview and queue controls

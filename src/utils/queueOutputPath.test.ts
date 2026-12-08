@@ -245,3 +245,36 @@ describe('an item queued as an edited timeline', () => {
     expect(newQueueItems(queue, ['C:\\v\\ep.mp4'], { ...workflow(), timeline }, beside).skipped).toBe(1);
   });
 });
+
+describe('added track files stay with their video', () => {
+  const withTracks = (): QueueItem['workflow'] => ({
+    ...workflow(),
+    encoding: {
+      mode: 'simple',
+      simple: { codec: 'h264', encoder: 'software', preset: 'medium', quality: 18 },
+      customArgs: '',
+      audioTracks: [0],
+      audioTrackRules: [{ ordinal: 0, enabled: true, action: 'inherit', title: 'Director', delayMs: 80 }],
+      externalTracks: [{ id: 's1', type: 'subtitle', path: 'C:\\v\\ep.en.srt', enabled: true }],
+      subtitleTrackOrder: ['ext:s1'],
+      tracksSource: 'C:\\v\\ep.mp4',
+    },
+  });
+
+  it('keeps them on the item for the video they were added to, and drops them from the others', () => {
+    const { items } = newQueueItems([], ['c:\\V\\EP.mp4', 'C:\\v\\other.mp4'], withTracks(), beside);
+    expect(items[0].workflow.encoding?.externalTracks).toHaveLength(1);
+    expect(items[0].workflow.encoding?.audioTrackRules?.[0].title).toBe('Director');
+    expect(items[1].workflow.encoding?.externalTracks).toBeUndefined();
+    expect(items[1].workflow.encoding?.audioTrackRules).toEqual([{ ordinal: 0, enabled: true, action: 'inherit' }]);
+    expect(items[1].workflow.encoding?.audioTracks).toEqual([0]);
+    expect(items[1].workflow.encoding?.tracksSource).toBe('C:\\v\\other.mp4');
+  });
+
+  it('applies settings to pending items the same way', () => {
+    const queue = [entry('ep', 'C:/v/ep-out.mkv'), entry('other', 'C:/v/other-out.mkv', { videoPath: 'C:\\v\\other.mp4', videoName: 'other.mp4' })];
+    const result = withPendingWorkflows(queue, withTracks(), beside);
+    expect(result[0].workflow.encoding?.externalTracks).toHaveLength(1);
+    expect(result[1].workflow.encoding?.externalTracks).toBeUndefined();
+  });
+});

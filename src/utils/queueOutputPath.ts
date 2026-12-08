@@ -3,6 +3,7 @@
 import type { ColorimetrySettings, Filter, QueueItem, SegmentSelection } from '../electron.d';
 import { generateOutputSuffix } from './generateOutputSuffix';
 import { pathKey } from './pathKey';
+import { queueWorkflowForVideo } from './workflowSettings';
 
 export interface OutputNamingWorkflow {
   colorimetry?: ColorimetrySettings;
@@ -186,7 +187,8 @@ export function newQueueItems(
       customOutputPath: settled?.custom ?? false,
       status: 'pending',
       addedAt: new Date().toISOString(),
-      workflow: structuredClone(workflow),
+      // Track files and per-track titles set for the window's video stay with it.
+      workflow: structuredClone(queueWorkflowForVideo(workflow, videoPath)),
     };
   });
   return { items, skipped: videoPaths.length - paths.length };
@@ -195,6 +197,6 @@ export function newQueueItems(
 /** Replace settings only on jobs that have not started. Each gets an independent snapshot. */
 export function withPendingWorkflows(queue: QueueEntry[], workflow: QueueItem['workflow'], naming: OutputNaming): QueueEntry[] {
   return queue.filter(item => item.status === 'pending').reduce(
-    (updated, item) => withItemWorkflow(updated, item.id, workflow, naming), queue,
+    (updated, item) => withItemWorkflow(updated, item.id, queueWorkflowForVideo(workflow, item.videoPath), naming), queue,
   );
 }

@@ -3,11 +3,13 @@
 import type { BackendId, ColorimetrySettings, Filter, QueueItem, SegmentSelection, WorkflowData } from '../electron.d';
 import {
   DEFAULT_ENCODING,
+  encodingForSource,
   encodingFrom,
   resolveEncodingArgs,
   type EncodingSettings,
 } from '../../electron/encodingSettings';
 import { isBackendId, normalizeBackendForCurrentPlatform } from './backends';
+import { pathKey } from './pathKey';
 
 /** Everything that decides what a render produces, for the project or one queue item. */
 export interface WorkflowSettings {
@@ -93,6 +95,22 @@ export function toQueueWorkflow(settings: WorkflowSettings): QueueItem['workflow
     segment: settings.segment.enabled ? { ...settings.segment } : undefined,
     colorimetry: settings.colorimetry,
   };
+}
+
+/**
+ * encoding for the video at videoPath. Added track files and per-track
+ * titles, languages, delays and the like are kept only when they were set
+ * for that video; the choice of tracks carries over (encodingForSource).
+ */
+export function encodingForVideo(encoding: EncodingSettings, videoPath: string): EncodingSettings {
+  return encodingForSource(encoding, videoPath, (a, b) => pathKey(a) === pathKey(b));
+}
+
+/** A queue item's workflow for the video at videoPath (encodingForVideo). One without encoding settings is left as it is. */
+export function queueWorkflowForVideo(workflow: QueueItem['workflow'], videoPath: string): QueueItem['workflow'] {
+  if (!workflow.encoding) return workflow;
+  const encoding = encodingForVideo(workflow.encoding, videoPath);
+  return encoding === workflow.encoding ? workflow : { ...workflow, encoding };
 }
 
 /**
