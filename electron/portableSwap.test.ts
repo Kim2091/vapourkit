@@ -119,7 +119,7 @@ describe('portable swap', () => {
     fs.writeFileSync(local.installed, '﻿Vapourkit.exe\r\ngone.dll\r\nlocales\r\nresources\r\n');
     expect(readInstalledList(local)).toEqual(['Vapourkit.exe', 'gone.dll', 'locales', 'resources']);
     const plan = writeSwapPlan(local, staging, 'Vapourkit.exe');
-    expect(plan.moveOut.sort()).toEqual(['Vapourkit.exe', 'gone.dll', 'locales', 'resources']);
+    expect([...plan.moveOut].sort()).toEqual(['Vapourkit.exe', 'gone.dll', 'locales', 'resources']);
     expect(JSON.parse(fs.readFileSync(local.plan, 'utf8'))).toEqual(plan);
     fs.rmSync(local.installed);
     expect(readInstalledList(local)).toEqual([]);
