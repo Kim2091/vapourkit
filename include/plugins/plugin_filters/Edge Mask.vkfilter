@@ -1,34 +1,41 @@
 name = "Edge Mask"
 category = "Masking"
-description = "Masks edges in white with various edge detection algorithms."
+description = "Masks edges in white with various edge detection algorithms. By default a Canny edge map: thin white edges on black."
 code = """
 # Full Docs: https://github.com/HomeOfVapourSynthEvolution/VapourSynth-TCanny
 
+# The defaults are the plugin's own: a Canny edge map (mode 0) from the
+# Prewitt operator after a sigma 1.5 blur, with TCanny's hysteresis
+# thresholds (8 and 1 on the 8-bit scale, scaled to the clip's depth).
+# Mode 1 writes the gradient magnitude instead, a soft mask whose brightness
+# follows edge strength: Prewitt gives 1.5x the step across an edge, Sobel 4x
+# and Scharr 16x, clamped to white, so raise Scale or pick Sobel/Scharr for a
+# brighter mask.
 gray = core.std.ShufflePlanes(clip, planes=0, colorfamily=vs.GRAY)
 clip = core.tcanny.TCanny(gray, sigma={{sigma}}, mode={{mode}}, op={{op}}, scale={{scale}})"""
 
 [variables.sigma]
 type = "number"
-default = 0.5
+default = 1.5
 label = "Sigma"
 min = 0
 max = 5
 step = 0.1
-description = "Gaussian pre-blur standard deviation."
+description = "Gaussian pre-blur standard deviation; 0 disables it. Lower values find finer detail and more noise. TCanny's default is 1.5."
 
 [variables.mode]
 type = "number"
-default = 1
+default = 0
 label = "Mode"
 options = [ { value = 0, label = "Thresholded Edges (0)" }, { value = 1, label = "Gradient Magnitude (1)" }, { value = -1, label = "Gaussian Blur Only (-1)" } ]
-description = "Output mask mode."
+description = "Thresholded Edges is a Canny edge map: edges full white, the rest black (TCanny's default). Gradient Magnitude is a soft mask, brighter on stronger edges. Gaussian Blur Only returns the pre-blurred luma."
 
 [variables.op]
 type = "number"
 default = 1
 label = "Operator"
-options = [ { value = 0, label = "TCanny Original (0)" }, { value = 1, label = "Prewitt (1)" }, { value = 2, label = "Sobel (2)" }, { value = 3, label = "Scharr (3)" }, { value = 4, label = "Kroon (4)" } ]
-description = "Gradient operator."
+options = [ { value = 0, label = "TCanny Original (0)" }, { value = 1, label = "Prewitt (1)" }, { value = 2, label = "Sobel (2)" }, { value = 3, label = "Scharr (3)" }, { value = 4, label = "Kroon (4)" }, { value = 5, label = "Kirsch (5)" }, { value = 6, label = "FDoG (6)" } ]
+description = "Gradient operator. Prewitt is TCanny's default. In Gradient Magnitude mode the operators differ in strength: Prewitt gives 1.5x the step across an edge, Sobel 4x, Scharr 16x."
 
 [variables.scale]
 type = "number"
@@ -37,7 +44,7 @@ label = "Scale"
 min = 0.1
 max = 10
 step = 0.1
-description = "Gradient multiplier."
+description = "Multiplies the gradient. In Thresholded Edges mode a higher scale finds weaker edges; in Gradient Magnitude mode it brightens the mask."
 
 [metadata]
 createdAt = "2025-11-03T19:03:04.787Z"

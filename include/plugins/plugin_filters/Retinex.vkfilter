@@ -4,8 +4,45 @@ description = "Powerful filter in dynamic range compression, local contrast enha
 code = """
 # Full Docs: https://github.com/HomeOfVapourSynthEvolution/VapourSynth-Retinex
 
-gray = core.std.ShufflePlanes(clip, planes=0, colorfamily=vs.GRAY)
-clip = core.retinex.MSRCP(gray, sigma=[{{sigma_low}}, {{sigma_mid}}, {{sigma_high}}])"""
+sigma = [{{sigma_low}}, {{sigma_mid}}, {{sigma_high}}]
+
+# MSRCP takes 8-16 bit integer clips and no subsampled chroma. YUV and GRAY:
+# Retinex runs on luma, and the clip's own chroma goes back on, so colour
+# video stays colour and keeps its format. RGB goes in whole: MSRCP works on
+# its intensity and keeps each pixel's chromaticity. Float goes through
+# 16-bit full range and back.
+_src = clip
+_fmt = _src.format
+_float = _fmt.sample_type == vs.FLOAT
+
+def _vk_by_range(src, build):
+    # build(full) makes the clip for one range; each frame gets the one for its
+    # range: _Range, or limited for untagged YUV/GRAY as resize assumes.
+    limited, full = build(False), build(True)
+    def _pick(n, f):
+        tagged = f.props["_Range"] if "_Range" in f.props else f.props.get("_ColorRange")
+        is_full = False if tagged is None else int(tagged) == int(vs.RANGE_FULL)
+        return full if is_full else limited
+    return core.std.FrameEval(limited, _pick, prop_src=src, clip_src=[limited, full])
+
+if _fmt.color_family == vs.RGB:
+    _work = core.resize.Point(_src, format=vs.RGB48) if _float else _src
+    _work = core.retinex.MSRCP(_work, sigma=sigma)
+    clip = core.resize.Point(_work, format=_fmt.id) if _float else _work
+else:
+    _luma = core.std.ShufflePlanes(_src, planes=0, colorfamily=vs.GRAY)
+    if _float:
+        _work = core.resize.Point(_luma, format=vs.GRAY16, range_s="full")
+        _work = core.retinex.MSRCP(_work, sigma=sigma, fulls=True)
+        _luma = core.resize.Point(_work, format=_luma.format.id, range_in_s="full")
+    else:
+        _gray = _luma
+        _luma = _vk_by_range(_gray, lambda full: core.retinex.MSRCP(_gray, sigma=sigma, fulls=full))
+    if _fmt.color_family == vs.GRAY:
+        clip = _luma
+    else:
+        clip = core.std.ShufflePlanes([_luma, _src], planes=[0, 1, 2], colorfamily=vs.YUV)
+clip = core.std.CopyFrameProps(clip, _src)"""
 
 [variables.sigma_low]
 type = "number"

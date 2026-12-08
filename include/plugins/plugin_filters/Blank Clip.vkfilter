@@ -5,19 +5,58 @@ code = """
 # Generate blank/solid color clip
 # Full Docs: https://www.vapoursynth.com/doc/functions/video/blankclip.html
 
-from vstools import vs, core
-
 width = {{width}}
 height = {{height}}
 length = {{length}}  # Frames
-color = [16, 128, 128]  # 8-bit YUV values (this is black); scaled to the clip's bit depth below
+colour = {{colour}}  # "#RRGGBB", 8-bit RGB
+
+# The colour is converted to the clip's own format the way resize converts an
+# RGB picture: by the source's matrix (BT.709 when it names none, or one that
+# resize cannot use on its own) and range (limited for untagged YUV/GRAY,
+# full for RGB), at any bit depth or float. Black is Y=16, U=V=128 at 8-bit
+# limited range, Y=0 on full range, 0 on RGB, and Y=0, U=V=0 on float YUV.
+_hex = str(colour).strip().lstrip("#")
+if len(_hex) == 3:
+    _hex = "".join(c * 2 for c in _hex)
+if len(_hex) != 6:
+    raise ValueError(f"Blank Clip: colour {colour!r} is not #RRGGBB")
+_rgb = [int(_hex[i:i + 2], 16) / 255 for i in (0, 2, 4)]
 
 src = clip
-if src.format.sample_type == vs.INTEGER:
-    color = [c << (src.format.bits_per_sample - 8) for c in color]
-clip = core.std.BlankClip(src, width=width, height=height, length=length, color=color)
+_fmt = src.format
+_family = _fmt.color_family
+_float = _fmt.sample_type == vs.FLOAT
+_props = src[0]
+_base = core.std.BlankClip(src, width=width, height=height, length=1, format=vs.RGBS, color=_rgb, keep=True)
+
+# Reading a frame's properties while the script is built would run the whole
+# chain above this step, so every matrix resize converts with no further
+# properties is built for both ranges, and a FrameEval picks one from the
+# source's first frame.
+_matrices = [None] if _family == vs.RGB else [1, 4, 5, 6, 7, 8, 9]
+_ranges = [True] if _float else [False, True]
+_variants = {}
+for _m in _matrices:
+    for _full in _ranges:
+        _args = {"format": _fmt.id, "range_s": "full" if _full else "limited", "dither_type": "none"}
+        if _m is not None:
+            _args["matrix"] = _m
+        _variants[(_m, _full)] = core.resize.Point(_base, **_args)
+
+def _pick(n, f):
+    tagged = f.props["_Range"] if "_Range" in f.props else f.props.get("_ColorRange")
+    full = _float or (_family == vs.RGB if tagged is None else int(tagged) == int(vs.RANGE_FULL))
+    matrix = None
+    if _family != vs.RGB:
+        matrix = int(f.props.get("_Matrix", 1))
+        if matrix not in _matrices:
+            matrix = 1
+    return _variants[(matrix, full)]
+
+_default = _variants[(_matrices[0], _float or _family == vs.RGB)]
+clip = core.std.FrameEval(_default, _pick, prop_src=_props, clip_src=list(_variants.values())) * length
 # BlankClip frames carry no colour properties; copy the source's so the output conversion knows its matrix
-clip = core.std.CopyFrameProps(clip, src[0] * length)"""
+clip = core.std.CopyFrameProps(clip, _props * length)"""
 
 [variables.width]
 type = "number"
@@ -36,6 +75,12 @@ type = "number"
 default = 240
 label = "Length (Frames)"
 description = "Number of frames in the blank clip."
+
+[variables.colour]
+type = "string"
+default = "#000000"
+label = "Colour"
+description = "Fill colour as #RRGGBB (8-bit RGB). It is converted to the clip's format by the source's matrix and range, at any bit depth or float, so #000000 is black: Y=16, U=V=128 at 8-bit limited range."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

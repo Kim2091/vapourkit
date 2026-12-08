@@ -1,6 +1,6 @@
 name = "CLAHE"
 category = "Color Modification"
-description = "Contrast Limited Adaptive Histogram Equalization. Similar to Retinex"
+description = "Contrast Limited Adaptive Histogram Equalization on luma; colour is kept. Similar to Retinex."
 code = """
 # Full Docs: https://github.com/dnjulek/vapoursynth-zip/wiki/CLAHE
 
@@ -12,11 +12,32 @@ code = """
 # the clip's depth afterwards.
 contrast_limit = {{contrast_limit}}
 
-gray = core.std.ShufflePlanes(clip, planes=0, colorfamily=vs.GRAY)
-_bits = gray.format.bits_per_sample
-_work = gray if _bits <= 10 else core.resize.Point(gray, format=vs.GRAY10)
-_work = core.vszip.CLAHE(_work, limit=round(contrast_limit), tiles={{tiles}})
-clip = _work if _work.format.id == gray.format.id else core.resize.Point(_work, format=gray.format.id)"""
+# Only luma is equalised; the clip's own chroma goes back on, so colour video
+# stays colour and keeps its format. RGB is equalised on the luma of a BT.709
+# float YUV copy and converted back, which keeps hue and saturation.
+_src = clip
+_fmt = _src.format
+_rgb = _fmt.color_family == vs.RGB
+_yuv = core.resize.Point(_src, format=vs.YUV444PS, matrix_s="709") if _rgb else _src
+_luma = core.std.ShufflePlanes(_yuv, planes=0, colorfamily=vs.GRAY)
+_lfmt = _luma.format
+if _lfmt.sample_type == vs.FLOAT:
+    # CLAHE takes integer samples: float luma (0-1) goes to 10-bit full range and back.
+    _work = core.resize.Point(_luma, format=vs.GRAY10, range_s="full")
+    _work = core.vszip.CLAHE(_work, limit=round(contrast_limit), tiles={{tiles}})
+    _luma = core.resize.Point(_work, format=_lfmt.id, range_in_s="full")
+else:
+    _work = _luma if _lfmt.bits_per_sample <= 10 else core.resize.Point(_luma, format=vs.GRAY10)
+    _work = core.vszip.CLAHE(_work, limit=round(contrast_limit), tiles={{tiles}})
+    _luma = _work if _work.format.id == _lfmt.id else core.resize.Point(_work, format=_lfmt.id)
+
+if _fmt.color_family == vs.GRAY:
+    clip = _luma
+else:
+    clip = core.std.ShufflePlanes([_luma, _yuv], planes=[0, 1, 2], colorfamily=vs.YUV)
+    if _rgb:
+        clip = core.resize.Point(clip, format=_fmt.id, matrix_in_s="709")
+clip = core.std.CopyFrameProps(clip, _src)"""
 
 [variables.contrast_limit]
 type = "number"

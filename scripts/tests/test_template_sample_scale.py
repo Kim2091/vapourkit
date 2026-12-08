@@ -24,8 +24,11 @@ DECLARATION = re.compile(r"\{\{\s*([A-Za-z_][A-Za-z0-9_]*)\s*\}\}")
 LIMITED, FULL = int(vs.RANGE_LIMITED), int(vs.RANGE_FULL)
 
 
-def run(template, clip, **values):
-    """The template's code with its defaults and these values substituted, run on clip."""
+def run(template, clip, fake=None, **values):
+    """The template's code with its defaults and these values substituted, run on clip.
+
+    fake stands in for core, to play a plugin this machine does not have.
+    """
     spec = tomllib.loads((FILTERS / f"{template}.vkfilter").read_text(encoding="utf-8"))
     variables = spec["variables"]
     unknown = set(values) - set(variables)
@@ -38,7 +41,7 @@ def run(template, clip, **values):
             return "True" if value else "False"
         return repr(value) if isinstance(value, (int, float)) else '"' + value + '"'
 
-    scope = {"vs": vs, "core": core, "clip": clip, "original_clip": clip}
+    scope = {"vs": vs, "core": fake or core, "clip": clip, "original_clip": clip}
     exec(compile(DECLARATION.sub(substitute, spec["code"]), template, "exec"), scope)  # noqa: S102
     return scope["clip"]
 
@@ -132,6 +135,131 @@ class SampleScale(unittest.TestCase):
             clip = core.std.SetFrameProps(core.std.BlankClip(format=vs.YUV420P16, width=16, height=8, length=1), _Range=range_)
             out = run("Convolution", clip)
             self.assertEqual([plane(out, i)[2][2] for i in range(3)], [luma, 32768, 32768])
+
+
+def pixel(clip, n=0):
+    with clip.get_frame(n) as frame:
+        return [memoryview(frame[p])[0, 0] for p in range(frame.format.num_planes)]
+
+
+def tagged(clip, **props):
+    return core.std.SetFrameProps(clip, **props) if props else clip
+
+
+class BlankClipColour(unittest.TestCase):
+    """Blank Clip converts its #RRGGBB colour by the source's format, matrix and range."""
+
+    def blank(self, fmt, colour="#000000", **props):
+        src = tagged(core.std.BlankClip(width=32, height=16, format=fmt, length=2), **props)
+        out = run("Blank Clip", src, width=16, height=8, length=3, colour=colour)
+        self.assertEqual((out.format.id, out.width, out.height, out.num_frames), (src.format.id, 16, 8, 3))
+        return pixel(out, 2)
+
+    def test_black_in_every_format(self):
+        for fmt, props, expected in [
+            (vs.YUV420P8, {}, [16, 128, 128]),
+            (vs.YUV420P10, {}, [64, 512, 512]),
+            (vs.YUV420P16, {"_Range": LIMITED}, [4096, 32768, 32768]),
+            (vs.YUV420P16, {"_Range": FULL}, [0, 32768, 32768]),
+            (vs.GRAY8, {}, [16]),
+            (vs.RGB24, {}, [0, 0, 0]),
+            (vs.RGB48, {}, [0, 0, 0]),
+            (vs.RGBS, {}, [0.0, 0.0, 0.0]),
+            (vs.YUV444PS, {}, [0.0, 0.0, 0.0]),
+        ]:
+            with self.subTest(fmt=vs.core.get_video_format(fmt).name, props=props):
+                self.assertEqual(self.blank(fmt, **props), expected)
+
+    def test_white_reaches_the_range_peak(self):
+        self.assertEqual(self.blank(vs.YUV420P16, "#ffffff"), [60160, 32768, 32768])
+        self.assertEqual(self.blank(vs.YUV420P16, "#FFF", _Range=FULL), [65535, 32768, 32768])
+        self.assertEqual(self.blank(vs.RGB48, "#ffffff"), [65535, 65535, 65535])
+        self.assertEqual(self.blank(vs.RGBS, "#ffffff"), [1.0, 1.0, 1.0])
+
+    def test_colour_follows_the_matrix(self):
+        # Red's luma is Kr: 0.2126 under BT.709 (the default), 0.299 under BT.601.
+        self.assertEqual(self.blank(vs.YUV420P8, "#ff0000")[0], 63)
+        self.assertEqual(self.blank(vs.YUV420P8, "#ff0000", _Matrix=6)[0], 81)
+        self.assertAlmostEqual(self.blank(vs.YUV444PS, "#ff0000")[0], 0.2126, places=4)
+        self.assertEqual(self.blank(vs.RGB24, "#ff8000"), [255, 128, 0])
+
+    def test_rejects_a_colour_that_is_not_hex(self):
+        with self.assertRaises(ValueError):
+            self.blank(vs.YUV420P8, "black")
+
+
+def picture(fmt, **props):
+    """Distinct values in every plane, so a lost or swapped plane shows."""
+    rgb = core.std.BlankClip(width=64, height=32, format=vs.RGB24, length=1)
+    blocks = [core.std.BlankClip(rgb, width=8, color=[(37 * i) % 256, (91 * i + 40) % 256, (53 * i + 200) % 256]) for i in range(8)]
+    rgb = core.std.StackHorizontal(blocks)
+    if vs.core.get_video_format(fmt).color_family == vs.RGB:
+        out = core.resize.Point(rgb, format=fmt)
+    else:
+        out = core.resize.Point(rgb, format=fmt, matrix_s="709")
+    return tagged(out, **props)
+
+
+class LumaOnlyKeepsColour(unittest.TestCase):
+    """CLAHE and Retinex change luma only; chroma, format and frame properties stay."""
+
+    def check(self, template, fmt, fake=None, **props):
+        src = picture(fmt, **props)
+        out = run(template, src, fake=fake)
+        self.assertEqual(out.format.id, src.format.id)
+        family = src.format.color_family
+        if family == vs.YUV:
+            self.assertEqual(plane(out, 1), plane(src, 1))
+            self.assertEqual(plane(out, 2), plane(src, 2))
+        self.assertNotEqual(plane(out, 0), plane(src, 0))
+        with out.get_frame(0) as a, src.get_frame(0) as b:
+            self.assertEqual(dict(a.props).get("_Range"), dict(b.props).get("_Range"))
+        return src, out
+
+    def test_clahe(self):
+        if not hasattr(core, "vszip"):
+            self.skipTest("vszip is not installed")
+        for fmt in (vs.YUV420P8, vs.YUV420P10, vs.YUV420P16, vs.YUV444PS, vs.GRAY16, vs.RGB24, vs.RGBS):
+            with self.subTest(fmt=vs.core.get_video_format(fmt).name):
+                src, out = self.check("CLAHE", fmt)
+                if src.format.color_family == vs.RGB:
+                    # Equalised on the luma of a float YUV copy: that copy's
+                    # chroma is what comes back (exactly, on float).
+                    to_yuv = dict(format=vs.YUV444PS, matrix_s="709")
+                    a, b = core.resize.Point(src, **to_yuv), core.resize.Point(out, **to_yuv)
+                    if src.format.sample_type == vs.FLOAT:
+                        for p in (1, 2):
+                            self.assertTrue(all(abs(x - y) < 1e-5 for x, y in zip(flat(plane(a, p)), flat(plane(b, p)))))
+
+    def test_retinex(self):
+        # MSRCP is Windows-only here, so a stand-in holding to its input rules
+        # (8-16 bit integer, no subsampling) plays it, tagging which range it
+        # was told.
+        calls = []
+
+        class Retinex:
+            def MSRCP(self, clip, sigma, fulls=None):
+                fmt = clip.format
+                assert fmt.sample_type == vs.INTEGER and 8 <= fmt.bits_per_sample <= 16, fmt.name
+                assert fmt.subsampling_w == fmt.subsampling_h == 0, fmt.name
+                calls.append(fulls)
+                peak = (1 << fmt.bits_per_sample) - 1
+                return core.std.Expr(clip, f"x 2 / {peak} {0.25 if fulls else 0.125} * +")
+
+        class Core:
+            retinex = Retinex()
+
+            def __getattr__(self, name):
+                return getattr(core, name)
+
+        for fmt in (vs.YUV420P8, vs.YUV420P16, vs.YUV444PS, vs.GRAY8, vs.RGB24, vs.RGBS):
+            with self.subTest(fmt=vs.core.get_video_format(fmt).name):
+                self.check("Retinex", fmt, fake=Core())
+
+        # Integer YUV runs MSRCP with fulls set by each frame's range.
+        limited = self.check("Retinex", vs.YUV420P16, fake=Core())[1]
+        full = self.check("Retinex", vs.YUV420P16, fake=Core(), _Range=FULL)[1]
+        self.assertAlmostEqual(min(flat(plane(full))) - min(flat(plane(limited))), 65535 * 0.125, delta=1)
 
 
 if __name__ == "__main__":
