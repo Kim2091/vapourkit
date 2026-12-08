@@ -38,7 +38,9 @@ describe('templateStatus', () => {
   it('is current for a step made from the template now', () => {
     const step: Filter = { id: 'a', enabled: true, filterType: 'custom', preset: 'Levels', order: 0, ...fromTemplate(levels) };
     expect(templateStatus(step, levels)).toBe('current');
-    expect(templateStatus({ ...step, code: step.code.replace(/\n/g, '\r\n') + '\n' }, levels)).toBe('current');
+    // The shipped file may already have CRLF (a Windows checkout), so convert from LF.
+    const crlf = step.code.replace(/\r\n/g, '\n').replace(/\n/g, '\r\n') + '\n';
+    expect(templateStatus({ ...step, code: crlf }, levels)).toBe('current');
     expect(templateStatus({ ...step, parameters: { input_black: 16 } }, levels)).toBe('current');
   });
 
