@@ -76,7 +76,13 @@ import { useLutImport } from './hooks/useLutImport';
 import { projectOutputOverride, type QueueSession } from './utils/projectSnapshot';
 import { useWorkflowDocument } from './hooks/useWorkflowDocument';
 import { viewOf } from './utils/workflowDocument';
-import { toQueueWorkflow, WHOLE_VIDEO } from './utils/workflowSettings';
+import { fromQueueWorkflow, toQueueWorkflow, WHOLE_VIDEO } from './utils/workflowSettings';
+import { useSettingsProfiles } from './hooks/useSettingsProfiles';
+import { applyProfile, applyProfileToQueueWorkflow, matchingProfile, profileSettingsOf } from './utils/settingsProfiles';
+import { switcherState } from './components/profileMenu';
+import { ProfileSwitcher } from './components/ProfileSwitcher';
+import { ProfilesModal } from './components/ProfilesModal';
+import type { ModelFile, SettingsProfile } from './electron.d';
 
 /** The editing keys App answers; zoom and snapping are the timeline panel's own. */
 const APP_TIMELINE_KEYS: readonly TimelineKeyAction[] = [
@@ -538,6 +544,87 @@ function App() {
     // A workflow loaded into a queue item is that item's to clear, not the project's.
     context: workflow.shownItemId ?? 'project',
   });
+
+  // Profiles: named sets of chain, encoding and processing settings. One
+  // applies to what the window shows, the project or the queue item being
+  // edited, like any other settings change; or straight to a pending item.
+  const settingsProfiles = useSettingsProfiles(isSetupComplete, addConsoleLog);
+  const { profiles } = settingsProfiles;
+  const profileContext = workflow.shownItemId ?? 'project';
+  const profileTargetLabel = workflow.shownItemId ? 'this queue item' : 'the project';
+  const canApplyProfile = !isProcessing && (!workflow.shownItemId || workflow.editingItemId !== null);
+  // The profile last applied to each context, so the switcher can offer to
+  // update it once the settings have been changed. Not saved: after a restart
+  // the settings either match a profile or they do not.
+  const [lastAppliedProfiles, setLastAppliedProfiles] = useState<Record<string, string>>({});
+  const [profilesModal, setProfilesModal] = useState<{ startWithSave: boolean } | null>(null);
+  const activeProfile = useMemo(() => matchingProfile(workflow.view, profiles), [workflow.view, profiles]);
+  const profileSwitcherState = useMemo(
+    () => switcherState(profiles, activeProfile, lastAppliedProfiles[profileContext] ?? null),
+    [profiles, activeProfile, lastAppliedProfiles, profileContext],
+  );
+  const itemProfileNames = useMemo(() => {
+    const names: Record<string, string> = {};
+    if (profiles.length === 0) return names;
+    for (const item of queue) {
+      const match = matchingProfile(fromQueueWorkflow(item.workflow, workflow.view), profiles);
+      if (match) names[item.id] = match.name;
+    }
+    return names;
+  }, [queue, profiles, workflow.view]);
+
+  /** The models on disk now, for finding the ones a profile names. */
+  const currentModels = useCallback(async (): Promise<ModelFile[]> => {
+    try {
+      return await window.electronAPI.getAvailableModels();
+    } catch {
+      return availableModels;
+    }
+  }, [availableModels]);
+
+  const reportMissingModels = useCallback((profile: SettingsProfile, missing: string[]) => {
+    if (missing.length === 0) return;
+    addConsoleLog(`Profile "${profile.name}": model(s) not found: ${missing.join(', ')}`);
+    notify.warning('Missing Models', `"${profile.name}" uses model(s) this machine does not have. Pick a model for these steps:\n\n- ${missing.join('\n- ')}`);
+  }, [addConsoleLog]);
+
+  const handleApplyProfile = useCallback(async (profile: SettingsProfile) => {
+    if (!canApplyProfile) return;
+    const models = await currentModels();
+    const { patch, missingModels } = applyProfile(viewOf(workflow.getState()), profile.settings, models);
+    patchWorkflow(patch);
+    setLastAppliedProfiles(previous => ({ ...previous, [profileContext]: profile.id }));
+    addConsoleLog(`Applied profile "${profile.name}" to ${profileTargetLabel}`);
+    reportMissingModels(profile, missingModels);
+  }, [canApplyProfile, currentModels, workflow, patchWorkflow, profileContext, profileTargetLabel, addConsoleLog, reportMissingModels]);
+
+  const handleApplyProfileToItem = useCallback(async (itemId: string, profileId: string) => {
+    const profile = profiles.find(candidate => candidate.id === profileId);
+    const item = queue.find(candidate => candidate.id === itemId);
+    if (!profile || !item || item.status !== 'pending') return;
+    // The item on screen takes it like any edit there, so what is shown and
+    // what is saved to the item stay one.
+    if (itemId === workflow.editingItemId) {
+      await handleApplyProfile(profile);
+      return;
+    }
+    const models = await currentModels();
+    const applied = applyProfileToQueueWorkflow(item.workflow, profile.settings, models, viewOf(workflow.getState()));
+    queueStore.updateItemWorkflow(itemId, applied.workflow);
+    setLastAppliedProfiles(previous => ({ ...previous, [itemId]: profile.id }));
+    addConsoleLog(`Applied profile "${profile.name}" to ${item.videoName}`);
+    reportMissingModels(profile, applied.missingModels);
+  }, [profiles, queue, workflow, handleApplyProfile, currentModels, queueStore, addConsoleLog, reportMissingModels]);
+
+  const handleSaveProfile = useCallback(async (name: string) => {
+    const saved = await settingsProfiles.saveProfile(name, profileSettingsOf(viewOf(workflow.getState())));
+    if (saved) setLastAppliedProfiles(previous => ({ ...previous, [profileContext]: saved.id }));
+    return saved !== null;
+  }, [settingsProfiles, workflow, profileContext]);
+
+  const handleUpdateProfile = useCallback(async (profile: SettingsProfile) => {
+    await settingsProfiles.saveProfile(profile.name, profileSettingsOf(viewOf(workflow.getState())), profile.id);
+  }, [settingsProfiles, workflow]);
 
   // Model import hook
   const {
@@ -1620,6 +1707,18 @@ function App() {
           onLoadWorkflow={handleLoadWorkflow}
           onImportWorkflow={handleImportWorkflow}
           onExportWorkflow={handleExportWorkflow}
+          profileSwitcher={isSetupComplete ? (
+            <ProfileSwitcher
+              profiles={profiles}
+              state={profileSwitcherState}
+              disabled={!canApplyProfile}
+              targetLabel={profileTargetLabel}
+              onApply={handleApplyProfile}
+              onSaveCurrent={() => setProfilesModal({ startWithSave: true })}
+              onUpdateFromCurrent={handleUpdateProfile}
+              onManage={() => setProfilesModal({ startWithSave: false })}
+            />
+          ) : undefined}
           canUndo={canUndo}
           canRedo={canRedo}
           onUndo={handleUndo}
@@ -1659,6 +1758,9 @@ function App() {
               onDropFiles={handleBatchFiles}
               onDuplicateItem={duplicateQueueItem}
               onApplyToPending={handleApplyToPending}
+              profiles={profiles}
+              itemProfileNames={itemProfileNames}
+              onApplyProfileToItem={handleApplyProfileToItem}
             />
           </div>
         )}
@@ -1990,6 +2092,24 @@ function App() {
       </div>
 
       {/* Modals */}
+      {profilesModal && (
+        <ProfilesModal
+          profiles={profiles}
+          activeId={activeProfile?.id ?? null}
+          notice={settingsProfiles.notice}
+          canApply={canApplyProfile}
+          targetLabel={profileTargetLabel}
+          startWithSave={profilesModal.startWithSave}
+          onSaveCurrent={handleSaveProfile}
+          onUpdateFromCurrent={handleUpdateProfile}
+          onRename={settingsProfiles.renameProfile}
+          onDelete={settingsProfiles.deleteProfile}
+          onApply={handleApplyProfile}
+          onExport={settingsProfiles.exportProfile}
+          onImport={async () => { await settingsProfiles.importProfile(); }}
+          onClose={() => closeModalWithFocusRestore(() => setProfilesModal(null))}
+        />
+      )}
       <ProfileModal
         show={showProfile}
         target={profileTarget}

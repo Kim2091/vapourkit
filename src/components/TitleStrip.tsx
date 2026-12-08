@@ -8,7 +8,7 @@
 // GPU and privacy. This carries the same information as data: chips and
 // meters, no boxes around boxes.
 
-import { memo, useMemo, useState, useRef, useEffect } from 'react';
+import { memo, useMemo, useState, useRef, useEffect, type ReactNode } from 'react';
 import { Cpu, ChevronDown, Check, X, FileCheck2, Undo, Redo, Lock, FolderOpen, Download, Upload } from 'lucide-react';
 import type { BackendId } from '../electron.d';
 import { BACKENDS, getBackendDescriptor } from '../utils/backends';
@@ -22,6 +22,8 @@ interface TitleStripProps {
   onLoadWorkflow?: () => void;
   onImportWorkflow?: () => void;
   onExportWorkflow?: () => void;
+  /** The profile menu (ProfileSwitcher), shown after the workflow controls. */
+  profileSwitcher?: ReactNode;
   canUndo?: boolean;
   canRedo?: boolean;
   onUndo?: () => void;
@@ -63,6 +65,7 @@ export const TitleStrip = memo<TitleStripProps>(({
   onLoadWorkflow,
   onImportWorkflow,
   onExportWorkflow,
+  profileSwitcher,
   canUndo = false,
   canRedo = false,
   onUndo,
@@ -151,6 +154,8 @@ export const TitleStrip = memo<TitleStripProps>(({
           )}
         </span>
       )}
+
+      {profileSwitcher}
 
       {/* Default inference backend — options come from the shared registry */}
       <div className="relative flex-shrink-0" ref={backendMenuRef}>

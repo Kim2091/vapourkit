@@ -1,6 +1,6 @@
 import { memo, useState, useEffect, useMemo, useRef } from 'react';
-import { List, Trash2, XCircle, RotateCcw, FolderOpen, SplitSquareHorizontal, Scissors, Film, Loader2, GripVertical, Copy, Lock } from 'lucide-react';
-import type { QueueItem } from '../electron.d';
+import { List, Trash2, XCircle, RotateCcw, FolderOpen, SplitSquareHorizontal, Scissors, Film, Loader2, GripVertical, Copy, Lock, Layers } from 'lucide-react';
+import type { QueueItem, SettingsProfile } from '../electron.d';
 import { PrivacyText } from './PrivacyVeil';
 import { Section } from './Section';
 
@@ -21,6 +21,11 @@ interface QueuePanelProps {
   onDropFiles?: (files: string[]) => void;
   onDuplicateItem: (itemId: string) => void;
   onApplyToPending: () => void;
+  /** Saved profiles, offered on each pending item. */
+  profiles?: SettingsProfile[];
+  /** The name of the profile each item's settings match, by item id. */
+  itemProfileNames?: Record<string, string>;
+  onApplyProfileToItem?: (itemId: string, profileId: string) => void;
 }
 
 export const QueuePanel = memo<QueuePanelProps>(({
@@ -40,6 +45,9 @@ export const QueuePanel = memo<QueuePanelProps>(({
   onDropFiles,
   onDuplicateItem,
   onApplyToPending,
+  profiles = [],
+  itemProfileNames = {},
+  onApplyProfileToItem,
 }: QueuePanelProps) => {
   const [draggedIndex, setDraggedIndex] = useState<number | null>(null);
   const [dragOverIndex, setDragOverIndex] = useState<number | null>(null);
@@ -282,8 +290,10 @@ export const QueuePanel = memo<QueuePanelProps>(({
                     {item.status === 'error'
                       ? (item.errorMessage || 'failed')
                       : [
+                          // The profile first: the row is narrow and the rest is truncated.
+                          itemProfileNames[item.id] ?? null,
                           meta?.resolution,
-                          filterCount > 0 ? `${filterCount}f` : null,
+                          itemProfileNames[item.id] ? null : (filterCount > 0 ? `${filterCount}f` : null),
                           item.workflow.outputFormat.toUpperCase(),
                           item.workflow.segment?.enabled ? 'seg' : null,
                         ].filter(Boolean).join(' · ')}
@@ -318,6 +328,29 @@ export const QueuePanel = memo<QueuePanelProps>(({
                           className={`${ROW_BTN} text-ink-400 hover:text-ink-200 hover:bg-ink-800`} title="Process again">
                           <RotateCcw className="w-3.5 h-3.5" />
                         </button>
+                      )}
+                      {isPending && onApplyProfileToItem && profiles.length > 0 && (
+                        // A native select under the icon: its list opens over
+                        // the narrow queue pane instead of being clipped by it.
+                        <label
+                          onClick={(e) => e.stopPropagation()}
+                          className={`${ROW_BTN} relative text-ink-400 hover:text-ink-200 hover:bg-ink-800 cursor-pointer`}
+                          title="Apply a profile to this video"
+                        >
+                          <Layers className="w-3.5 h-3.5" />
+                          <select
+                            value=""
+                            aria-label="Apply a profile to this video"
+                            data-item-profile={item.id}
+                            onChange={(e) => { if (e.target.value) onApplyProfileToItem(item.id, e.target.value); }}
+                            className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                          >
+                            <option value="" disabled>Apply profile…</option>
+                            {profiles.map(profile => (
+                              <option key={profile.id} value={profile.id}>{profile.name}</option>
+                            ))}
+                          </select>
+                        </label>
                       )}
                       <button onClick={(e) => { e.stopPropagation(); onDuplicateItem(item.id); }}
                         className={`${ROW_BTN} text-ink-400 hover:text-ink-200 hover:bg-ink-800`} title="Duplicate">
