@@ -4,8 +4,7 @@ description = "Leveling Filter including Gamma"
 code = """
 # Full Docs: https://www.vapoursynth.com/doc/functions/video/levels.html
 
-# Black and white points are on a 0-255 scale whatever the clip's format;
-# they are scaled to its bit depth below (0-1 for float).
+# Black and white points are on a 0-255 scale whatever the clip's format.
 input_black  = {{input_black}}
 input_white  = {{input_white}}
 output_black = {{output_black}}
@@ -13,29 +12,63 @@ output_white = {{output_white}}
 gamma        = {{gamma}}
 chroma       = {{chroma}}  # YUV only: "keep" leaves U/V alone, "scale" scales them around neutral like AviSynth's Levels.
 
-_fmt = clip.format
-_float = _fmt.sample_type == vs.FLOAT
-_peak = 1.0 if _float else (1 << _fmt.bits_per_sample) - 1
+# 0-255 values are brought to the clip's own scale the way VapourSynth's
+# resize converts 8-bit samples: limited range is a shift (16 -> 4096 and
+# 235 -> 60160 at 16-bit), full range scales by peak/255 (16 -> 4112), with
+# chroma around neutral, and float is 0-1. The range is each frame's _Range
+# property, or limited for YUV/GRAY and full for RGB when it is not tagged,
+# as resize assumes.
+import math as _math
 
-def _from_8bit(value):
-    return value * _peak / 255
+def _vk_from_8bit(value, fmt, full, chroma=False):
+    if fmt.sample_type == vs.FLOAT:
+        return (value - 128) / 255 if chroma else value / 255
+    bits = fmt.bits_per_sample
+    if not full:
+        return value * (1 << (bits - 8))
+    peak = (1 << bits) - 1
+    if chroma:
+        return _math.floor((value - 128) * peak / 255 + (1 << (bits - 1)) + 0.5)
+    return _math.floor(value * peak / 255 + 0.5)
+
+def _vk_by_range(src, build):
+    # build(full) makes the clip for one range; each frame gets the one for its range.
+    if src.format.sample_type == vs.FLOAT:
+        return build(True)
+    limited, full = build(False), build(True)
+    untagged_full = src.format.color_family == vs.RGB
+    def _pick(n, f):
+        tagged = f.props.get("_Range", f.props.get("_ColorRange"))
+        is_full = untagged_full if tagged is None else int(tagged) == int(vs.RANGE_FULL)
+        return full if is_full else limited
+    return core.std.FrameEval(limited, _pick, prop_src=src, clip_src=[limited, full])
+
+_fmt = clip.format
+_yuv = _fmt.color_family == vs.YUV
 
 # std.Levels maps every plane it is given with the same offset, so on YUV it
 # would move the neutral chroma point and tint the picture. Luma only on YUV;
-# every plane on RGB and GRAY.
-_yuv = _fmt.color_family == vs.YUV
-clip = core.std.Levels(clip, min_in=_from_8bit(input_black), max_in=_from_8bit(input_white),
-                       min_out=_from_8bit(output_black), max_out=_from_8bit(output_white),
-                       gamma=gamma, planes=[0] if _yuv else list(range(_fmt.num_planes)))
+# every plane on RGB and GRAY. At the defaults nothing is touched, so a
+# limited-range clip keeps anything above 255 (65280 at 16-bit).
+if (input_black, input_white, output_black, output_white, gamma) != (0, 255, 0, 255, 1):
+    _src = clip
+    _planes = [0] if _yuv else list(range(_fmt.num_planes))
+    def _levels(full):
+        return core.std.Levels(_src, min_in=_vk_from_8bit(input_black, _fmt, full),
+                               max_in=_vk_from_8bit(input_white, _fmt, full),
+                               min_out=_vk_from_8bit(output_black, _fmt, full),
+                               max_out=_vk_from_8bit(output_white, _fmt, full),
+                               gamma=gamma, planes=_planes)
+    clip = _vk_by_range(_src, _levels)
 
-if _yuv and chroma == "scale" and input_white != input_black:
-    _gain = (output_white - output_black) / (input_white - input_black)
-    if _float:
-        _chroma_expr = f"x {_gain} *"
-    else:
-        _neutral = 1 << (_fmt.bits_per_sample - 1)
-        _chroma_expr = f"x {_neutral} - {_gain} * {_neutral} +"
-    clip = core.std.Expr(clip, expr=["", _chroma_expr])"""
+    if _yuv and chroma == "scale" and input_white != input_black:
+        _gain = (output_white - output_black) / (input_white - input_black)
+        if _fmt.sample_type == vs.FLOAT:
+            _chroma_expr = f"x {_gain} *"
+        else:
+            _neutral = 1 << (_fmt.bits_per_sample - 1)
+            _chroma_expr = f"x {_neutral} - {_gain} * {_neutral} +"
+        clip = core.std.Expr(clip, expr=["", _chroma_expr])"""
 
 [variables.input_black]
 type = "number"
@@ -44,7 +77,7 @@ label = "Input Black"
 min = 0
 max = 255
 step = 1
-description = "Input black point, 0-255, scaled to the clip's bit depth."
+description = "Input black point, 0-255, converted as resize converts 8-bit values: x256 at 16-bit on limited range, x257 on full range and RGB."
 
 [variables.input_white]
 type = "number"
@@ -53,7 +86,7 @@ label = "Input White"
 min = 0
 max = 255
 step = 1
-description = "Input white point, 0-255, scaled to the clip's bit depth."
+description = "Input white point, 0-255, converted as resize converts 8-bit values: x256 at 16-bit on limited range, x257 on full range and RGB."
 
 [variables.output_black]
 type = "number"
@@ -62,7 +95,7 @@ label = "Output Black"
 min = 0
 max = 255
 step = 1
-description = "Output black point, 0-255, scaled to the clip's bit depth."
+description = "Output black point, 0-255, converted as resize converts 8-bit values: x256 at 16-bit on limited range, x257 on full range and RGB."
 
 [variables.output_white]
 type = "number"
@@ -71,7 +104,7 @@ label = "Output White"
 min = 0
 max = 255
 step = 1
-description = "Output white point, 0-255, scaled to the clip's bit depth."
+description = "Output white point, 0-255, converted as resize converts 8-bit values: x256 at 16-bit on limited range, x257 on full range and RGB."
 
 [variables.gamma]
 type = "number"

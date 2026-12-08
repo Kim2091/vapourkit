@@ -8,13 +8,37 @@ import sys
 sys.path.insert(0, r'hybrid_filters')
 from color import Tweak
 
-# Tweak adds the brightness in the clip's own sample scale; it is set on a
-# 0-255 scale here and scaled to the clip's bit depth (0-1 for float).
+# Tweak adds the brightness in the clip's own sample scale. It is set on a
+# 0-255 scale and converted the way VapourSynth's resize converts 8-bit
+# samples: x256 at 16-bit on limited range, x257 on full range (and on RGB
+# with no range tagged), /255 on float. The range is each frame's _Range
+# property, or limited for an untagged YUV/GRAY clip, as resize assumes.
 brightness = {{brightness}}
 _fmt = clip.format
-_peak = 1.0 if _fmt.sample_type == vs.FLOAT else (1 << _fmt.bits_per_sample) - 1
+_src = clip
 
-clip = Tweak(clip, hue=(None if {{hue}} == 0 else {{hue}}), sat=(None if {{sat}} == 1 else {{sat}}), bright=(None if brightness == 0 else brightness * _peak / 255), cont=(None if {{cont}} == 1 else {{cont}}), coring={{coring}})"""
+def _brightness(full):
+    if _fmt.sample_type == vs.FLOAT:
+        return brightness / 255
+    bits = _fmt.bits_per_sample
+    return brightness * ((1 << bits) - 1) / 255 if full else brightness * (1 << (bits - 8))
+
+def _vk_by_range(src, build):
+    # build(full) makes the clip for one range; each frame gets the one for its range.
+    if src.format.sample_type == vs.FLOAT:
+        return build(True)
+    limited, full = build(False), build(True)
+    untagged_full = src.format.color_family == vs.RGB
+    def _pick(n, f):
+        tagged = f.props.get("_Range", f.props.get("_ColorRange"))
+        is_full = untagged_full if tagged is None else int(tagged) == int(vs.RANGE_FULL)
+        return full if is_full else limited
+    return core.std.FrameEval(limited, _pick, prop_src=src, clip_src=[limited, full])
+
+def _tweak(full):
+    return Tweak(_src, hue=(None if {{hue}} == 0 else {{hue}}), sat=(None if {{sat}} == 1 else {{sat}}), bright=(None if brightness == 0 else _brightness(full)), cont=(None if {{cont}} == 1 else {{cont}}), coring={{coring}})
+
+clip = _vk_by_range(_src, _tweak) if brightness != 0 else _tweak(True)"""
 
 [variables.hue]
 type = "number"
@@ -41,7 +65,7 @@ label = "Brightness"
 min = -100
 max = 100
 step = 1
-description = "Brightness offset on a 0-255 scale, scaled to the clip's bit depth (0 = neutral)."
+description = "Brightness offset on a 0-255 scale, converted to the clip's depth and range (x256 at 16-bit limited, x257 full; 0 = neutral)."
 
 [variables.cont]
 type = "number"

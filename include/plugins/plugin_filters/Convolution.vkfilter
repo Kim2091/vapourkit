@@ -10,13 +10,50 @@ from vstools import vs, core
 # Example: Edge detection kernel
 matrix = [1, 1, 1, 1, -8, 1, 1, 1, 1]
 divisor = {{divisor}}
-offset = {{offset}}  # 0-255 scale, scaled to the clip's bit depth below (0-1 for float)
+offset = {{offset}}  # 0-255 scale (128 is mid-grey), converted to the clip's scale below
+
+# 0-255 values are brought to the clip's own scale the way VapourSynth's
+# resize converts 8-bit samples: limited range is a shift (16 -> 4096 and
+# 235 -> 60160 at 16-bit), full range scales by peak/255 (16 -> 4112), with
+# chroma around neutral, and float is 0-1. The range is each frame's _Range
+# property, or limited for YUV/GRAY and full for RGB when it is not tagged,
+# as resize assumes.
+import math as _math
+
+def _vk_from_8bit(value, fmt, full, chroma=False):
+    if fmt.sample_type == vs.FLOAT:
+        return (value - 128) / 255 if chroma else value / 255
+    bits = fmt.bits_per_sample
+    if not full:
+        return value * (1 << (bits - 8))
+    peak = (1 << bits) - 1
+    if chroma:
+        return _math.floor((value - 128) * peak / 255 + (1 << (bits - 1)) + 0.5)
+    return _math.floor(value * peak / 255 + 0.5)
+
+def _vk_by_range(src, build):
+    # build(full) makes the clip for one range; each frame gets the one for its range.
+    if src.format.sample_type == vs.FLOAT:
+        return build(True)
+    limited, full = build(False), build(True)
+    untagged_full = src.format.color_family == vs.RGB
+    def _pick(n, f):
+        tagged = f.props.get("_Range", f.props.get("_ColorRange"))
+        is_full = untagged_full if tagged is None else int(tagged) == int(vs.RANGE_FULL)
+        return full if is_full else limited
+    return core.std.FrameEval(limited, _pick, prop_src=src, clip_src=[limited, full])
 
 _fmt = clip.format
-_peak = 1.0 if _fmt.sample_type == vs.FLOAT else (1 << _fmt.bits_per_sample) - 1
-bias = offset * _peak / 255
+_src = clip
 
-clip = core.std.Convolution(clip, matrix=matrix, divisor=divisor, bias=bias)"""
+def _convolve(full):
+    if _fmt.color_family != vs.YUV:
+        return core.std.Convolution(_src, matrix=matrix, divisor=divisor, bias=_vk_from_8bit(offset, _fmt, full))
+    # Full-range chroma is centred differently from luma, so U/V get their own bias.
+    luma = core.std.Convolution(_src, matrix=matrix, divisor=divisor, bias=_vk_from_8bit(offset, _fmt, full), planes=[0])
+    return core.std.Convolution(luma, matrix=matrix, divisor=divisor, bias=_vk_from_8bit(offset, _fmt, full, chroma=True), planes=[1, 2])
+
+clip = _vk_by_range(_src, _convolve)"""
 
 [variables.divisor]
 type = "number"
@@ -31,7 +68,7 @@ label = "Bias"
 min = 0
 max = 255
 step = 1
-description = "Offset added after division, 0-255, scaled to the clip's bit depth."
+description = "Offset added after division, 0-255 (128 = mid-grey), converted as resize converts 8-bit values: x256 at 16-bit on limited range, x257 on full range and RGB."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

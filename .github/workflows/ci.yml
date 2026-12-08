@@ -91,6 +91,10 @@ jobs:
       # the filter graph for a profile run to see them.
       - name: Test the vk_runtime FrameEval helpers
         run: python -m unittest scripts/tests/test_vk_runtime_frameeval.py -v
+      # Levels, Clamp Values and Convolution take 0-255 values and convert them
+      # as resize converts 8-bit samples, by each frame's range.
+      - name: Test the 0-255 filter settings against the core
+        run: python -m unittest scripts/tests/test_template_sample_scale.py -v
 
   package-linux:
     name: Package Linux AppImage
