@@ -12,6 +12,7 @@ import { registerTemplateHandlers } from './templateHandlers';
 import { registerDependencyHandlers } from './dependencyHandlers';
 import { registerUpdateHandlers } from './updateHandlers';
 import { registerQueueHandlers } from './queueHandlers';
+import { registerSettingsProfileHandlers } from './settingsProfileHandlers';
 import { registerDiscordRichPresenceHandlers } from './discordRichPresenceHandlers';
 import { registerLutHandlers } from './lutHandlers';
 import { registerUpdateReportHandlers } from './updateReportHandlers';
@@ -45,6 +46,7 @@ export function registerAllIpcHandlers(
   registerDependencyHandlers(dependencyManager, pluginInstaller);
   registerUpdateHandlers();
   registerQueueHandlers();
+  registerSettingsProfileHandlers(mainWindow);
   registerDiscordRichPresenceHandlers();
   registerUpdateReportHandlers();
   registerAlignHandlers();

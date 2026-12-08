@@ -9,6 +9,7 @@ import type {
   TrackAudioCodec,
 } from '../electron/encodingSettings';
 import type { ContainerTrack, ExternalTrackProbed } from '../electron/mediaTracks';
+import type { SettingsProfile as StoredSettingsProfile, ProfileSettings as StoredProfileSettings } from '../electron/settingsProfiles';
 import type { Capabilities } from '../electron/platform/capabilities';
 import type { ContractApi, EventApi, ImportModelParams, InitializeModelParams, ModelBuildResult, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
 import type { AlignProgress, Api3PluginUse, ColorimetrySettings, EngineBuildStatus, GpuInfo, ModelBuildProgress, PluginDependencyProgress, SetupProgress, UpdateProgress, UpscaleProgress, VideoIndexProgress, VsMlrtProgress, GpuListResult, InstallResult, ModelFile, RocmMode, RocmSetting, RocmSettingResult, RocmStatus, VsMlrtVersionInfo, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from '../electron/ipc/types';
@@ -79,12 +80,28 @@ export interface ElectronAPI extends Omit<ContractApi, RendererTypedMethod>, Eve
   exportWorkflow: (workflow: WorkflowData, filePath: string) => Promise<{ success: boolean; error?: string }>;
   importWorkflow: (filePath: string) => Promise<{ success: boolean; workflow?: WorkflowData; error?: string }>;
   getFilterConfigurations: () => Promise<Filter[]>;
+  getSettingsProfiles: () => Promise<ProfilesSnapshot>;
+  saveSettingsProfile: (profile: { id?: string; name: string; settings: ProfileSettings }) => Promise<ProfileChange<{ profile: SettingsProfile }>>;
+  renameSettingsProfile: (id: string, name: string) => Promise<ProfileChange<{ profile: SettingsProfile }>>;
+  deleteSettingsProfile: (id: string) => Promise<ProfileChange>;
+  exportSettingsProfile: (profile: SettingsProfile) => Promise<{ success: true; path: string } | { success: false; error: string; cancelled?: boolean }>;
+  importSettingsProfile: () => Promise<ProfileChange<{ profile: SettingsProfile }> | { success: false; error: string; cancelled?: boolean }>;
 
   /** What this build can do (electron/platform/capabilities.ts). */
   capabilities: Capabilities;
   /** The path of a dropped or picked File (webUtils.getPathForFile). */
   getFilePathFromFile: (file: File) => string;
 }
+
+/** A saved profile (electron/settingsProfiles.ts), its chain typed as this side's filters. */
+export type SettingsProfile = StoredSettingsProfile<Filter>;
+export type ProfileSettings = StoredProfileSettings<Filter>;
+export interface ProfilesSnapshot {
+  profiles: SettingsProfile[];
+  /** Why some profiles are hidden, or why changes are not being saved. */
+  notice?: string;
+}
+type ProfileChange<T extends object = object> = ({ success: true } & ProfilesSnapshot & T) | { success: false; error: string };
 
 /** What the last app update did on its own; see electron/installLedger.ts. */
 export interface UpdateReport {

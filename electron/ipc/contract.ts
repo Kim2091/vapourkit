@@ -58,6 +58,7 @@ import type { RepositoryEntry } from '../filterRepositoryTypes';
 import type { AvsImportResult, AvsPluginsState } from '../avsPluginsTypes';
 import type { ComponentSnapshot } from '../componentCatalog';
 import type { ProfileReport } from '../profileReport';
+import type { SettingsProfile } from '../settingsProfiles';
 
 type Args = z.ZodTuple<readonly z.ZodTypeAny[], null>;
 
@@ -238,6 +239,15 @@ type DoneOr<T extends object = object> = { success: boolean; error?: string } & 
 /** A workflow to export: main reads its filters and encoding settings. */
 const workflowToExport = z.looseObject({ filters: z.array(record) });
 
+/** The saved profiles, and anything the user should know about the file they came from. */
+export interface ProfilesSnapshot {
+  profiles: SettingsProfile[];
+  notice?: string;
+}
+/** A profile to save: main checks the settings (settingsProfiles.ts). Without an id it is a new one. */
+const profileToSave = z.object({ id: z.string().min(1).max(100).optional(), name: z.string().max(200), settings: record });
+const profileId = z.string().min(1).max(100);
+
 export const ipcContract = {
   // In-app updates (updateHandlers.ts)
   checkForUpdates: def('check-for-updates', none)<{ success: boolean; data?: UpdateInfo & { mode: UpdateMode }; error?: string }>(),
@@ -326,6 +336,19 @@ export const ipcContract = {
   // Workflow files (workflowHandlers.ts)
   exportWorkflow: def('export-workflow', z.tuple([workflowToExport, z.string().min(1)]))<{ success: boolean; error?: string }>(),
   importWorkflow: def('import-workflow', z.tuple([z.string().min(1)]))<{ success: boolean; workflow?: StoredRecord; error?: string }>(),
+
+  // Profiles: named sets of chain, encoding and processing settings (settingsProfileHandlers.ts)
+  getSettingsProfiles: def('settings-profiles-get', none)<ProfilesSnapshot>(),
+  saveSettingsProfile: def('settings-profiles-save', z.tuple([profileToSave]))<Outcome<ProfilesSnapshot & { profile: SettingsProfile }>>(),
+  renameSettingsProfile: def('settings-profiles-rename', z.tuple([profileId, z.string().max(200)]))<Outcome<ProfilesSnapshot & { profile: SettingsProfile }>>(),
+  deleteSettingsProfile: def('settings-profiles-delete', z.tuple([profileId]))<Outcome<ProfilesSnapshot>>(),
+  /** Asks where to save, then writes the profile as given (model paths already portable). */
+  exportSettingsProfile: def('settings-profiles-export', z.tuple([record]))<{ success: true; path: string } | { success: false; error: string; cancelled?: boolean }>(),
+  /** Asks for a .vkprofile file and adds its profile, renamed if the name is taken. */
+  importSettingsProfile: def('settings-profiles-import', none)<
+    | ({ success: true; profile: SettingsProfile } & ProfilesSnapshot)
+    | { success: false; error: string; cancelled?: boolean }
+  >(),
 
   // Reading a source video (videoInfoHandlers.ts); indexing progress arrives
   // as 'video-index-progress' events.
@@ -550,6 +573,8 @@ export type RendererTypedMethod =
   | 'getQueue' | 'saveQueue' | 'saveQueueSync'
   | 'getFilterTemplates' | 'saveFilterTemplate' | 'importTemplateFile'
   | 'exportWorkflow' | 'importWorkflow'
+  | 'getSettingsProfiles' | 'saveSettingsProfile' | 'renameSettingsProfile' | 'deleteSettingsProfile'
+  | 'exportSettingsProfile' | 'importSettingsProfile'
   | 'getFilterConfigurations';
 
 // ---- Events ----------------------------------------------------------------
