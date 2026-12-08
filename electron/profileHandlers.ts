@@ -57,7 +57,7 @@ export function registerProfileHandlers(
   handleContract('startProfile', async ([request]) => {
     const running = upscaleJob.current;
     if ((running && !profileJobs.has(running)) || drainingUpscales.size > 0) {
-      return { success: false as const, error: 'A render is running. Profile the workflow once it has finished.' };
+      return { success: false as const, error: 'A render is running. Measure the workflow once it has finished.' };
     }
 
     const vspipePath = dependencyManager.getVSPipePath();
@@ -67,7 +67,7 @@ export function registerProfileHandlers(
     const itemLogger = new QueueItemLogger(`profile_${videoName}`);
     await itemLogger.open();
     infoJob.stop();
-    const job = upscaleJob.start({ executor, log: itemLogger }, { mode: 'kill', note: 'Processing stopped: a profile run started' });
+    const job = upscaleJob.start({ executor, log: itemLogger }, { mode: 'kill', note: 'Processing stopped: a Measure run started' });
     profileJobs.add(job);
 
     const progress = (update: ProfileProgress) => sendEvent(mainWindow, 'onProfileProgress', update);
@@ -77,7 +77,7 @@ export function registerProfileHandlers(
     };
     let scriptPath: string | null = null;
     try {
-      progress({ phase: 'script', message: 'Writing the profile script' });
+      progress({ phase: 'script', message: 'Writing the measuring script' });
       const { timeline } = request;
       const config = {
         ...buildScriptConfig({
@@ -91,7 +91,7 @@ export function registerProfileHandlers(
         profile: true,
       };
       scriptPath = await scriptGenerator.generateScript(config);
-      log(`Profile of ${request.videoPath}: ${request.frames} frames from frame ${request.playhead}${request.includeEncoder ? ', through the encoder' : ''}`);
+      log(`Measure of ${request.videoPath}: ${request.frames} frames from frame ${request.playhead}${request.includeEncoder ? ', through the encoder' : ''}`);
       log('=== VapourSynth Script Content ===');
       log(await fs.readFile(scriptPath, 'utf-8'));
       log('=== End Script Content ===');
@@ -168,11 +168,11 @@ export function registerProfileHandlers(
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (executor.isStopped) {
-        log(`Profile stopped: ${message}`);
+        log(`Measure stopped: ${message}`);
         return { success: false as const, error: 'Canceled' };
       }
-      itemLogger.error(`Profile failed: ${message}`);
-      logger.error(`Profile failed: ${message}`);
+      itemLogger.error(`Measure failed: ${message}`);
+      logger.error(`Measure failed: ${message}`);
       return { success: false as const, error: message };
     } finally {
       if (scriptPath) await scriptGenerator.cleanupScript(scriptPath).catch(error => logger.warn('Script cleanup deferred:', error));
@@ -183,7 +183,7 @@ export function registerProfileHandlers(
 
   handleContract('cancelProfile', async () => {
     const running = upscaleJob.current;
-    if (running && profileJobs.has(running)) upscaleJob.stop({ mode: 'kill', note: 'Profile stopped by the user' });
+    if (running && profileJobs.has(running)) upscaleJob.stop({ mode: 'kill', note: 'Measure stopped by the user' });
     return { success: true };
   });
 
@@ -191,12 +191,12 @@ export function registerProfileHandlers(
     try {
       JSON.parse(json);
     } catch {
-      return { success: false, error: 'Not a profile report.' };
+      return { success: false, error: 'Not a Measure report.' };
     }
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
     const options = {
-      title: 'Save profile report',
-      defaultPath: path.join(app.getPath('documents'), `vapourkit-profile-${stamp}.json`),
+      title: 'Save Measure report',
+      defaultPath: path.join(app.getPath('documents'), `vapourkit-measure-${stamp}.json`),
       filters: [{ name: 'JSON', extensions: ['json'] }],
     };
     const result = mainWindow ? await dialog.showSaveDialog(mainWindow, options) : await dialog.showSaveDialog(options);

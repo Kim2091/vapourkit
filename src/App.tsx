@@ -1550,9 +1550,9 @@ function App() {
     };
   }, [stageVideo, playheadFrame, timelinePlan, segment, defaultBackend, filters, numStreams]);
   const profileBlockedReason = !stageVideo
-    ? 'Load a video to profile its workflow'
+    ? 'Load a video to measure its workflow'
     : isProcessing || queueStore.isQueueStarted
-      ? 'A render is running. Profile once it has finished.'
+      ? 'A render is running. Measure once it has finished.'
       : null;
 
   /** Start a run: of the timeline while one is being edited, of the loaded video otherwise. */

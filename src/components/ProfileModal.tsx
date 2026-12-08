@@ -210,7 +210,7 @@ export const ProfileModal = memo<ProfileModalProps>(({ show, target, blockedReas
     if (!target) return;
     setState({ status: 'running', message: 'Starting' });
     setSaved(null);
-    onLog?.(`=== Profiling ${frames} frames from ${target.startLabel}${includeEncoder ? ', through the encoder' : ''} ===`);
+    onLog?.(`=== Measuring ${frames} frames from ${target.startLabel}${includeEncoder ? ', through the encoder' : ''} ===`);
     try {
       const result = await window.electronAPI.startProfile({
         videoPath: target.videoPath,
@@ -230,10 +230,10 @@ export const ProfileModal = memo<ProfileModalProps>(({ show, target, blockedReas
         onLog?.(result.report.verdict.text);
       } else if (result.error === 'Canceled') {
         setState({ status: 'idle' });
-        onLog?.('Profile stopped');
+        onLog?.('Measure stopped');
       } else {
         setState({ status: 'error', error: result.error });
-        onLog?.(`Profile failed: ${result.error}`);
+        onLog?.(`Measure failed: ${result.error}`);
       }
     } catch (error) {
       setState({ status: 'error', error: error instanceof Error ? error.message : String(error) });
@@ -265,10 +265,10 @@ export const ProfileModal = memo<ProfileModalProps>(({ show, target, blockedReas
 
   return (
     <ModalShell
-      title="Profile"
+      title="Measure"
       icon={Activity}
       onClose={close}
-      closeLabel="Close the profile"
+      closeLabel="Close Measure"
       className="max-w-4xl w-full max-h-[90vh] overflow-hidden flex flex-col"
       panelProps={{ role: 'dialog', 'aria-label': 'Profile', 'data-profile-modal': '' } as React.HTMLAttributes<HTMLDivElement>}
     >
@@ -308,7 +308,7 @@ export const ProfileModal = memo<ProfileModalProps>(({ show, target, blockedReas
           <button className={dangerButton} onClick={stop}><Square className="w-3.5 h-3.5" />Stop</button>
         ) : (
           <button className={primaryButton} onClick={() => void start()} disabled={!target || !!blockedReason} title={blockedReason ?? undefined}>
-            <Play className="w-3.5 h-3.5" />{state.status === 'done' ? 'Run again' : 'Run profile'}
+            <Play className="w-3.5 h-3.5" />{state.status === 'done' ? 'Run again' : 'Measure'}
           </button>
         )}
       </div>

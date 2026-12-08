@@ -154,10 +154,10 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
           <SectionButton
             onClick={onProfile}
             disabled={isProcessing || !!profileDisabledReason}
-            title={profileDisabledReason ?? 'Profile: run a short stretch from the playhead and see which step holds the run back'}
+            title={profileDisabledReason ?? 'Measure: run a short stretch from the playhead and see which step holds the run back'}
           >
             <Activity className="w-3 h-3" />
-            Profile
+            Measure
           </SectionButton>
         )}
       </>}
