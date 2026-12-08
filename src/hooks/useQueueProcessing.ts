@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import type { QueueItem } from '../electron.d';
 import { getErrorMessage } from '../types/errors';
 import { shouldRecordProgress, type RecordedProgress } from '../utils/queueProgress';
-import { nextRunStep, type QueueRunStatus } from '../utils/queueRun';
+import { itemRenderInput, nextRunStep, timelineLabel, type QueueRunStatus } from '../utils/queueRun';
 
 interface UseQueueProcessingOptions {
   queue: QueueItem[];
@@ -69,11 +69,14 @@ export function useQueueProcessing(options: UseQueueProcessingOptions) {
         if (runStatusRef.current !== 'running') return;
         onLog(`Output will be: ${nextItem.outputPath}`);
         onLog(`Processing queue item: ${nextItem.videoName}`);
-        if (nextItem.workflow.segment?.enabled) {
-          onLog(`Segment: frames ${nextItem.workflow.segment.startFrame} to ${nextItem.workflow.segment.endFrame === -1 ? 'end' : nextItem.workflow.segment.endFrame}`);
+        const input = itemRenderInput(nextItem);
+        if (input.timeline) {
+          onLog(timelineLabel(input.timeline));
+        } else if (input.segment?.enabled) {
+          onLog(`Segment: frames ${input.segment.startFrame} to ${input.segment.endFrame === -1 ? 'end' : input.segment.endFrame}`);
         }
         const result = await window.electronAPI.startUpscale(
-          nextItem.videoPath,
+          input.sourcePath,
           nextItem.workflow.selectedModel || '',
           nextItem.outputPath,
           nextItem.workflow.defaultBackend,
@@ -81,7 +84,9 @@ export function useQueueProcessing(options: UseQueueProcessingOptions) {
           nextItem.workflow.filters,
           0,
           nextItem.workflow.numStreams,
-          nextItem.workflow.segment
+          input.segment,
+          false,
+          input.timeline,
         );
 
         if (!result.success) {

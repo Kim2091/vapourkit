@@ -20,6 +20,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - One video track. Every clip is fitted to the first clip's frame size and frame rate.
 - **Known limitation:** picture subtitles (PGS, VobSub, DVB) can't be cut, so they are left out of an edited timeline. The track's settings say so. An unedited video keeps them.
 - **Fixed since RC2:** with Inspect closed, the picture was not the frame a cut lands on: about 14 frames early an hour into a 23.976 fps video, and further out on a variable frame rate one. The picture for a frame number is now the frame the render takes for it, placed by the source's own frame times.
+- **Fixed since RC2:** Queue with Tracks open queued the whole video on the Default chain, without the cuts or any clip's own chain, said nothing, and left Tracks off after the queue closed. The queue item now carries the edited timeline and renders what Start would: clips on Default use the item's filters, and its segment does not apply. Its row reads "timeline N clips", and a note says so when it is queued. Tracks opens again when the queue closes. A video already waiting in the queue is not queued again, and a warning says the timeline was not added.
 
 ### Burn subtitles into the picture
 - **B** on a subtitle track draws it onto the finished frame, after every step, so it stays sharp over upscaling and blur. Works with text and picture subtitles.

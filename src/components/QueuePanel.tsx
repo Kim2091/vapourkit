@@ -2,6 +2,7 @@ import { memo, useState, useEffect, useMemo, useRef } from 'react';
 import { List, Trash2, XCircle, RotateCcw, FolderOpen, SplitSquareHorizontal, Scissors, Film, Loader2, GripVertical, Copy, Lock, Layers } from 'lucide-react';
 import type { QueueItem, SettingsProfile } from '../electron.d';
 import { PrivacyText } from './PrivacyVeil';
+import { timelineRowLabel } from '../utils/queueRun';
 import { Section } from './Section';
 
 interface QueuePanelProps {
@@ -290,12 +291,13 @@ export const QueuePanel = memo<QueuePanelProps>(({
                     {item.status === 'error'
                       ? (item.errorMessage || 'failed')
                       : [
-                          // The profile first: the row is narrow and the rest is truncated.
+                          // A timeline, then the profile: the row is narrow and the rest is truncated.
+                          item.workflow.timeline ? timelineRowLabel(item.workflow.timeline) : null,
                           itemProfileNames[item.id] ?? null,
                           meta?.resolution,
                           itemProfileNames[item.id] ? null : (filterCount > 0 ? `${filterCount}f` : null),
                           item.workflow.outputFormat.toUpperCase(),
-                          item.workflow.segment?.enabled ? 'seg' : null,
+                          !item.workflow.timeline && item.workflow.segment?.enabled ? 'seg' : null,
                         ].filter(Boolean).join(' · ')}
                   </p>
                 </div>
@@ -312,9 +314,9 @@ export const QueuePanel = memo<QueuePanelProps>(({
                       {item.status === 'completed' && (
                         <>
                           <button onClick={(e) => { e.stopPropagation(); onCompareItem(item.id); }}
-                            disabled={item.workflow.segment?.enabled}
+                            disabled={item.workflow.segment?.enabled || !!item.workflow.timeline}
                             className={`${ROW_BTN} text-ink-400 hover:text-ink-200 hover:bg-ink-800 disabled:opacity-30 disabled:cursor-not-allowed`}
-                            title={item.workflow.segment?.enabled ? 'Compare is unavailable for segment runs' : 'Compare with original'}>
+                            title={item.workflow.timeline ? 'Compare is unavailable for timeline runs' : item.workflow.segment?.enabled ? 'Compare is unavailable for segment runs' : 'Compare with original'}>
                             <SplitSquareHorizontal className="w-3.5 h-3.5" />
                           </button>
                           <button onClick={(e) => { e.stopPropagation(); onOpenItemFolder(item.id); }}
@@ -369,7 +371,7 @@ export const QueuePanel = memo<QueuePanelProps>(({
                   <span className="absolute left-0 bottom-0 h-0.5 bg-accent-500 transition-all" style={{ width: `${item.progress}%` }} />
                 )}
 
-                {item.workflow.segment?.enabled && (
+                {(item.workflow.segment?.enabled || item.workflow.timeline) && (
                   <Scissors className="w-2.5 h-2.5 text-ink-600 absolute right-1 top-1 group-hover:opacity-0 transition-opacity" />
                 )}
               </div>

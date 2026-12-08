@@ -146,6 +146,12 @@ export function withItemWorkflow(
   });
 }
 
+/** Whether videoPath is already waiting or running in the queue, so adding it again is skipped. */
+export function isVideoQueued(queue: Pick<QueueEntry, 'videoPath' | 'status'>[], videoPath: string): boolean {
+  const key = pathKey(videoPath);
+  return queue.some(item => (item.status === 'pending' || item.status === 'processing') && pathKey(item.videoPath) === key);
+}
+
 /**
  * New pending items for videoPaths with workflow, skipping any video already
  * waiting or running. output is the path the window shows, for a single

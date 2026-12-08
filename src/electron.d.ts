@@ -12,7 +12,7 @@ import type { ContainerTrack, ExternalTrackProbed } from '../electron/mediaTrack
 import type { SettingsProfile as StoredSettingsProfile, ProfileSettings as StoredProfileSettings } from '../electron/settingsProfiles';
 import type { Capabilities } from '../electron/platform/capabilities';
 import type { ContractApi, EventApi, ImportModelParams, InitializeModelParams, ModelBuildResult, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
-import type { AlignProgress, Api3PluginUse, ColorimetrySettings, EngineBuildStatus, GpuInfo, ModelBuildProgress, PluginDependencyProgress, SetupProgress, UpdateProgress, UpscaleProgress, VideoIndexProgress, VsMlrtProgress, GpuListResult, InstallResult, ModelFile, RocmMode, RocmSetting, RocmSettingResult, RocmStatus, VsMlrtVersionInfo, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread } from '../electron/ipc/types';
+import type { AlignProgress, Api3PluginUse, ColorimetrySettings, EngineBuildStatus, GpuInfo, ModelBuildProgress, PluginDependencyProgress, SetupProgress, UpdateProgress, UpscaleProgress, VideoIndexProgress, VsMlrtProgress, GpuListResult, InstallResult, ModelFile, RocmMode, RocmSetting, RocmSettingResult, RocmStatus, VsMlrtVersionInfo, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread, TimelinePlan } from '../electron/ipc/types';
 
 export type ImportModelResult = ModelBuildResult;
 export type ModelInitProgress = ModelBuildProgress;
@@ -488,6 +488,13 @@ export interface QueueItem {
     numStreams: number;
     segment?: SegmentSelection;
     colorimetry?: ColorimetrySettings;
+    /**
+     * The edited timeline (Tracks) the item renders in place of its video,
+     * which then only names the output: the cuts and each clip's own chain,
+     * as Start would render them. A clip without its own chain runs the
+     * item's filters; the segment does not apply.
+     */
+    timeline?: TimelinePlan;
   };
 }
 

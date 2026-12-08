@@ -82,6 +82,8 @@ import { switcherState } from './components/profileMenu';
 import { ProfileSwitcher } from './components/ProfileSwitcher';
 import { ProfilesModal } from './components/ProfilesModal';
 import type { ModelFile, SettingsProfile } from './electron.d';
+import { isVideoQueued } from './utils/queueOutputPath';
+import { timelineLabel } from './utils/queueRun';
 
 /** The editing keys App answers; zoom and snapping are the timeline panel's own. */
 const APP_TIMELINE_KEYS: readonly TimelineKeyAction[] = [
@@ -707,6 +709,8 @@ function App() {
   // state only flips a render later, and adding several videos asks once per
   // video, so this is what keeps the project from being set aside twice.
   const queueOpenRef = useRef(false);
+  /** Whether Tracks was open when the queue opened, to open it again when the queue closes. */
+  const timelineShownBeforeQueueRef = useRef(false);
   useEffect(() => {
     queueOpenRef.current = queueStore.showQueue;
   }, [queueStore.showQueue]);
@@ -720,7 +724,10 @@ function App() {
   const openQueue = (options: { addCurrentVideo?: boolean } = {}) => {
     if (queueOpenRef.current) return;
     queueOpenRef.current = true;
-    // The queue's items are single videos; the timeline waits, as it is, until the queue closes.
+    // The timeline being edited, which the loaded video is queued as: what Start would render.
+    const timeline = timelinePlan;
+    // The editor waits, as it is, until the queue closes, and comes back then.
+    timelineShownBeforeQueueRef.current = tl.show;
     tl.setShow(false);
     workflow.openSession({
       videoPath: videoInfo?.path || null,
@@ -729,9 +736,15 @@ function App() {
     });
     queueStore.setShowQueue(true);
 
-    // If a video is loaded, add it to the queue
+    // If a video is loaded, add it to the queue: as the edited timeline when Tracks is open.
     if (options.addCurrentVideo && videoInfo && projectOutputPath) {
-      handleAddCurrentVideoToQueue(videoInfo.path, { path: projectOutputPath, custom: outputPathOverride !== null });
+      const alreadyQueued = isVideoQueued(queue, videoInfo.path);
+      handleAddCurrentVideoToQueue(videoInfo.path, { path: projectOutputPath, custom: outputPathOverride !== null }, timeline);
+      if (timeline && alreadyQueued) {
+        notify.warning('Timeline not queued', `${videoInfo.name} is already waiting in the queue, so the edited timeline was not added. Remove that item and queue again to render the timeline.`);
+      } else if (timeline) {
+        notify.info('Timeline queued', `${timelineLabel(timeline)}. The queue item renders the edit as Start would; clips on Default use the item's filters. Tracks opens again when you close the queue.`);
+      }
     }
   };
 
@@ -765,6 +778,10 @@ function App() {
     queueStore.setShowQueue(false);
     workflow.closeSession();
     if (session) await restoreProjectVideo(session);
+    if (timelineShownBeforeQueueRef.current) {
+      timelineShownBeforeQueueRef.current = false;
+      tl.setShow(true);
+    }
   };
 
   const handleToggleQueue = async () => {

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   isAutoOutputPath,
+  isVideoQueued,
   newQueueItems,
   outputPathFor,
   uniqueOutputPath,
@@ -200,5 +201,47 @@ describe('batch settings snapshots', () => {
     expect(result[0].workflow).not.toBe(result[1].workflow);
     expect(result[2]).toBe(queue[2]); expect(result[3]).toBe(queue[3]);
     expect(new Set(result.map(item => item.outputPath)).size).toBe(4);
+  });
+});
+
+describe('an item queued as an edited timeline', () => {
+  const timeline = {
+    width: 1920, height: 1080, fps: 23.98,
+    items: [
+      { path: 'C:\\v\\ep.mp4', in: 0, out: 100, length: 100 },
+      { path: null, in: 0, out: 24, length: 24 },
+      { path: 'C:\\v\\ep.mp4', in: 500, out: 700, length: 200, workflow: [{ id: 'own' }] },
+    ],
+  };
+  const withTimeline = (id: string, outputPath: string) => entry(id, outputPath, { workflow: { ...workflow(), timeline } });
+
+  it('keeps its timeline when its settings are edited', () => {
+    const queue = [withTimeline('a', 'C:\\v\\ep-2xanimesharp.mkv')];
+    // An edit in the window patches the item with the settings it shows, which carry no timeline.
+    const edited = withItemWorkflow(queue, 'a', { ...workflow([model('C:/m/1x-Sharp.onnx')]), segment: undefined }, beside);
+    expect(edited[0].workflow.timeline).toEqual(timeline);
+    expect(edited[0].workflow.filters[0].modelPath).toBe('C:/m/1x-Sharp.onnx');
+  });
+
+  it('keeps its own timeline when settings are applied to every pending item', () => {
+    const queue = [withTimeline('a', 'C:/v/a.mkv'), entry('b', 'C:/v/b.mkv', { videoPath: 'C:/v/b.mp4' })];
+    const result = withPendingWorkflows(queue, workflow([], 'mp4'), beside);
+    expect(result[0].workflow.timeline).toEqual(timeline);
+    expect(result[0].workflow.outputFormat).toBe('mp4');
+    expect(result[1].workflow.timeline).toBeUndefined();
+  });
+
+  it('is a snapshot: later edits of the timeline do not reach it', () => {
+    const plan = structuredClone(timeline);
+    const { items } = newQueueItems([], ['C:\\v\\ep.mp4'], { ...workflow(), timeline: plan }, beside);
+    plan.items[0].out = 50;
+    expect(items[0].workflow.timeline?.items[0].out).toBe(100);
+  });
+
+  it('is not added again while its video waits in the queue', () => {
+    const queue = [entry('a', 'C:/v/a.mkv'), entry('done', 'C:/v/d.mkv', { videoPath: 'C:\\v\\done.mp4', status: 'completed' })];
+    expect(isVideoQueued(queue, 'C:\\v\\ep.mp4')).toBe(true);
+    expect(isVideoQueued(queue, 'C:\\v\\done.mp4')).toBe(false);
+    expect(newQueueItems(queue, ['C:\\v\\ep.mp4'], { ...workflow(), timeline }, beside).skipped).toBe(1);
   });
 });

@@ -1,6 +1,7 @@
 // src/hooks/useBatchConfig.ts - Adding videos: one loads into the window, several go to the queue
 
 import type { QueueItem } from '../electron.d';
+import type { TimelinePlan } from '../../electron/ipc/types';
 import { getErrorMessage } from '../types/errors';
 
 interface UseBatchConfigOptions {
@@ -43,8 +44,9 @@ export function useBatchConfig(options: UseBatchConfigOptions) {
   };
 
   /** Queue the window's video with the output path it shows, which custom says the user chose. */
-  const handleAddCurrentVideoToQueue = (videoPath: string, output: { path: string; custom: boolean }): void => {
-    onAddToQueue([videoPath], getWorkflow(), output);
+  const handleAddCurrentVideoToQueue = (videoPath: string, output: { path: string; custom: boolean }, timeline?: TimelinePlan | null): void => {
+    const workflow = getWorkflow();
+    onAddToQueue([videoPath], timeline ? { ...workflow, segment: undefined, timeline: structuredClone(timeline) } : workflow, output);
     onLog(`Added current video to queue`);
   };
 
