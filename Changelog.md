@@ -19,6 +19,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - Every audio and subtitle track is cut to match the edit and kept, with its Audio & Subtitles settings. Audio set to Copy is encoded with the default audio codec, since a cut track is new sound. Text subtitles are retimed to the cuts.
 - One video track. Every clip is fitted to the first clip's frame size and frame rate.
 - **Known limitation:** picture subtitles (PGS, VobSub, DVB) can't be cut, so they are left out of an edited timeline. The track's settings say so. An unedited video keeps them.
+- **Fixed since RC2:** with Inspect closed, the picture was not the frame a cut lands on: about 14 frames early an hour into a 23.976 fps video, and further out on a variable frame rate one. The picture for a frame number is now the frame the render takes for it, placed by the source's own frame times.
 
 ### Burn subtitles into the picture
 - **B** on a subtitle track draws it onto the finished frame, after every step, so it stays sharp over upscaling and blur. Works with text and picture subtitles.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { audioTrimFor, frameRateFixFor, parseTimecodesV2, timecodesPathFor, videoTimescaleFor } from './sourceTiming';
+import { audioTrimFor, exactRateFor, frameRateFixFor, frameSeekTime, parseTimecodesV2, parseVspipeRate, timecodesPathFor, videoTimescaleFor } from './sourceTiming';
 
 // 24 fps for 4 frames, then 30 fps, as BestSource writes it (milliseconds, two decimals).
 const VFR = '# timecode format v2\r\n0.00\r\n41.67\r\n83.33\r\n125.00\r\n166.67\r\n200.00\r\n233.33\r\n';
@@ -90,5 +90,48 @@ describe('frameRateFixFor', () => {
     expect(frameRateFixFor(['-c:v', 'libx264'], null)).toBeNull();
     expect(frameRateFixFor(['-c:v', 'libx264'], '0/1')).toBeNull();
     expect(frameRateFixFor(['-c:v', 'libx264', '-bsf:v', 'h264_mp4toannexb'], '24/1')).toBeNull();
+  });
+});
+
+describe('seeking ffmpeg to a frame', () => {
+  const ntsc = { num: 24000, den: 1001 };
+
+  it('uses the exact rate behind a rounded one', () => {
+    expect(exactRateFor(23.98)).toEqual(ntsc);
+    expect(exactRateFor(29.97)).toEqual({ num: 30000, den: 1001 });
+    expect(exactRateFor(25)).toEqual({ num: 25, den: 1 });
+    expect(exactRateFor(12.5)).toEqual({ num: 12500, den: 1000 });
+  });
+
+  it('reads the rate vspipe gives a clip', () => {
+    expect(parseVspipeRate('Frames: 10\nFPS: 24000/1001 (23.976 fps)\n')).toEqual(ntsc);
+    expect(parseVspipeRate('Frames: 10\nFPS: 0/0 (variable)\n')).toBeNull();
+    expect(parseVspipeRate('Frames: 10\n')).toBeNull();
+  });
+
+  it('aims half a frame early at a constant rate, so frame N an hour in is not frame N - 14', () => {
+    const n = 86400; // about an hour of 24000/1001
+    const t = frameSeekTime(n, [], null, ntsc);
+    expect(t).toBeCloseTo(((n - 0.5) * 1001) / 24000, 9);
+    // The old seek, n / 23.98, lands 14 frames early.
+    expect(Math.round((n / 23.98) * 24000 / 1001)).toBe(n - 14);
+    expect(Math.floor(t * 24000 / 1001)).toBe(n - 1);
+    expect(Math.ceil(t * 24000 / 1001)).toBe(n);
+  });
+
+  it('starts at 0 for the first frame', () => {
+    expect(frameSeekTime(0, [1.25, 1.3], 1.25, ntsc)).toBe(0);
+    expect(frameSeekTime(0, [], null, ntsc)).toBe(0);
+  });
+
+  it('aims between a frame and the one before it, from the file\'s start, with the source\'s times', () => {
+    const times = [1.25, 1.283, 1.317, 1.367, 1.4];
+    expect(frameSeekTime(3, times, 1.25, ntsc)).toBeCloseTo((1.317 + 1.367) / 2 - 1.25, 9);
+    // A video that starts after the file (audio first) is counted from the file's start.
+    expect(frameSeekTime(1, times, 1.0, ntsc)).toBeCloseTo((1.25 + 1.283) / 2 - 1.0, 9);
+    // Without the file's start, the first frame's time stands in for it.
+    expect(frameSeekTime(1, times, null, ntsc)).toBeCloseTo((1.283 - 1.25) / 2, 9);
+    // Past the end: the last frame.
+    expect(frameSeekTime(99, times, 1.25, ntsc)).toBeCloseTo((1.367 + 1.4) / 2 - 1.25, 9);
   });
 });

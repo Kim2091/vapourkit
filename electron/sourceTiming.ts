@@ -133,3 +133,65 @@ export function frameRateFixFor(videoArgs: readonly string[], fpsString: string 
   if (num <= 0 || den <= 0) return null;
   return `h264_metadata=tick_rate=${num * 2}/${den}`;
 }
+
+/** An exact frame rate, num/den frames a second. */
+export interface FrameRate {
+  num: number;
+  den: number;
+}
+
+/** The rates sources usually have, as vk_runtime's _VK_COMMON_RATES lists them. */
+const COMMON_RATES: FrameRate[] = [
+  { num: 24000, den: 1001 }, { num: 24, den: 1 }, { num: 25, den: 1 }, { num: 30000, den: 1001 },
+  { num: 30, den: 1 }, { num: 48, den: 1 }, { num: 50, den: 1 }, { num: 60000, den: 1001 },
+  { num: 60, den: 1 }, { num: 120, den: 1 },
+];
+
+/**
+ * The exact rate behind a rate the app shows rounded (23.98 for 24000/1001):
+ * a common rate within 0.011 of it, otherwise the number itself in thousandths.
+ */
+export function exactRateFor(fps: number): FrameRate {
+  for (const rate of COMMON_RATES) {
+    if (Math.abs(rate.num / rate.den - fps) < 0.011) return rate;
+  }
+  return { num: Math.max(1, Math.round(fps * 1000)), den: 1000 };
+}
+
+/** The rate vspipe --info gives a clip ("FPS: 24000/1001 (23.976 fps)"), or null. */
+export function parseVspipeRate(output: string): FrameRate | null {
+  const match = output.match(/^FPS:\s*(\d+)\/(\d+)/m);
+  if (!match) return null;
+  const num = parseInt(match[1], 10);
+  const den = parseInt(match[2], 10);
+  return num > 0 && den > 0 ? { num, den } : null;
+}
+
+/**
+ * The time, in seconds from the file's start, to give ffmpeg as an input -ss
+ * so that the first frame it decodes is frame `frame` as BestSource (and so
+ * every render) numbers the frames.
+ *
+ * ffmpeg's input seek drops every frame that starts before the time given and
+ * counts the time from the file's start (`formatStart`). Aiming exactly at a
+ * frame's start can land on the next frame when the times are rounded, so the
+ * time aimed at is halfway between the frame's start and the previous frame's.
+ * With the source's own frame start times (`frameTimes`, in seconds, as
+ * BestSource writes them) this holds for a variable frame rate too; without
+ * them the exact `rate` places the frame, which is right for a constant one.
+ */
+export function frameSeekTime(
+  frame: number,
+  frameTimes: readonly number[],
+  formatStart: number | null,
+  rate: FrameRate,
+): number {
+  const n = Math.max(0, Math.floor(frame));
+  if (n === 0) return 0;
+  if (frameTimes.length > 1) {
+    const i = Math.min(n, frameTimes.length - 1);
+    const origin = formatStart ?? frameTimes[0];
+    return Math.max(0, (frameTimes[i - 1] + frameTimes[i]) / 2 - origin);
+  }
+  return Math.max(0, ((n - 0.5) * rate.den) / rate.num);
+}

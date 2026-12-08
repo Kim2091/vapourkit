@@ -13,6 +13,7 @@ import * as path from 'path';
 import * as fs from 'fs-extra';
 import * as os from 'os';
 import { pyString } from './pythonLiteral';
+import { exactRateFor, frameSeekTime, parseTimecodesV2, parseVspipeRate, type FrameRate } from './sourceTiming';
 
 const activeFrameCountProcesses = new Set<ChildProcess>();
 
@@ -258,7 +259,84 @@ function parseDisplayMetadata(output: string): VideoDisplayMetadata {
 /**
  * Gets the exact frame count from a video file using BestSource via VapourSynth
  */
-export async function getVideoFrameCount(
+export function getVideoFrameCount(
+  filePath: string,
+  onProgress?: (percentage: number) => void
+): Promise<number | undefined> {
+  const run = indexSource(filePath, onProgress);
+  indexingRuns.set(filePath, run);
+  void run.finally(() => {
+    if (indexingRuns.get(filePath) === run) indexingRuns.delete(filePath);
+  });
+  return run;
+}
+
+/** Frame timing kept from indexing a source, for placing its frames by number. */
+interface SourceTiming {
+  /** Which version of the file it describes (size and modification time). */
+  stamp: string;
+  /** Frame start times in seconds as BestSource gives them; empty when unknown. */
+  frameTimes: number[];
+  /** BestSource's rate for the clip (the average, for a variable rate). */
+  rate: FrameRate | null;
+  /** The file's start time, which an input -ss counts from; filled on first use. */
+  formatStart?: number | null;
+}
+
+const sourceTimings = new Map<string, SourceTiming>();
+const indexingRuns = new Map<string, Promise<number | undefined>>();
+/** Long sources hold a few MB of times each; keep the latest few. */
+const MAX_SOURCE_TIMINGS = 8;
+
+async function fileStamp(filePath: string): Promise<string | null> {
+  try {
+    const stat = await fs.stat(filePath);
+    return `${stat.size}|${Math.trunc(stat.mtimeMs)}`;
+  } catch {
+    return null;
+  }
+}
+
+function rememberTiming(filePath: string, timing: SourceTiming): void {
+  sourceTimings.delete(filePath);
+  sourceTimings.set(filePath, timing);
+  while (sourceTimings.size > MAX_SOURCE_TIMINGS) {
+    const oldest = sourceTimings.keys().next().value;
+    if (oldest === undefined) break;
+    sourceTimings.delete(oldest);
+  }
+}
+
+/**
+ * Where to seek ffmpeg (an input -ss, in seconds) for frame `frame` of a
+ * source, so that the picture is the frame a render takes as that number.
+ *
+ * The times come from BestSource's own timecodes, kept when the source was
+ * indexed on load (or indexed now, from its cached index, if it was not), so
+ * a variable frame rate source is placed exactly too. Without them, the exact
+ * rate places the frame: BestSource's, else the common rate near `fps`.
+ */
+export async function frameSeekTimeFor(filePath: string, frame: number, fps: number): Promise<number> {
+  if (frame <= 0) return 0;
+  const pending = indexingRuns.get(filePath);
+  if (pending) await pending.catch(() => undefined);
+  const stamp = await fileStamp(filePath);
+  let timing = sourceTimings.get(filePath);
+  if (!timing || timing.stamp !== stamp) {
+    await getVideoFrameCount(filePath).catch(() => undefined);
+    timing = sourceTimings.get(filePath);
+  }
+  if (!timing || timing.stamp !== stamp) {
+    return frameSeekTime(frame, [], null, exactRateFor(fps));
+  }
+  if (timing.formatStart === undefined && timing.frameTimes.length > 0) {
+    const output = await runFfmpegProbe(filePath).catch(() => null);
+    timing.formatStart = output ? parseVideoMetadata(output).startTime : null;
+  }
+  return frameSeekTime(frame, timing.frameTimes, timing.formatStart ?? null, timing.rate ?? exactRateFor(fps));
+}
+
+async function indexSource(
   filePath: string,
   onProgress?: (percentage: number) => void
 ): Promise<number | undefined> {
@@ -282,12 +360,15 @@ export async function getVideoFrameCount(
     await fs.ensureDir(tempDir);
 
     const scriptPath = path.join(tempDir, `framecount_${Date.now()}_${randomUUID()}.vpy`);
+    const timecodesPath = scriptPath.replace(/\.vpy$/, '.timecodes.txt');
+    const stamp = await fileStamp(filePath);
 
     // cachemode=3 writes a .bsindex next to the source so the upscale step reuses it.
+    // The timecodes let the stage show the frame a render takes for a number.
     const script = `import vapoursynth as vs
 core = vs.core
 
-clip = core.bs.VideoSource(source=${pyString(filePath)}, cachemode=3)
+clip = core.bs.VideoSource(source=${pyString(filePath)}, cachemode=3, timecodes=${pyString(timecodesPath)})
 clip.set_output()
 `;
 
@@ -330,16 +411,33 @@ clip.set_output()
 
       vspipe.on('close', async (code) => {
         activeFrameCountProcesses.delete(vspipe);
+        let frameTimes: number[] = [];
+        try {
+          if (code === 0) frameTimes = parseTimecodesV2(await fs.readFile(timecodesPath, 'utf8'));
+        } catch {
+          frameTimes = [];
+        }
         try {
           await fs.remove(scriptPath);
+          await fs.remove(timecodesPath);
         } catch (e) {
           // Ignore cleanup errors
         }
+
+        // A source BestSource cannot read is not tried again on every seek.
+        if (stamp) rememberTiming(filePath, { stamp, frameTimes: [], rate: null });
 
         if (code === 0) {
           const match = output.match(/Frames:\s*(\d+)/i);
           if (match) {
             const frames = parseInt(match[1], 10);
+            if (stamp) {
+              rememberTiming(filePath, {
+                stamp,
+                frameTimes: frameTimes.length === frames ? frameTimes : [],
+                rate: parseVspipeRate(output),
+              });
+            }
             logger.info(`Detected ${frames} frames from BestSource`);
             resolve(frames);
           } else {
@@ -357,6 +455,7 @@ clip.set_output()
       vspipe.on('error', (error) => {
         activeFrameCountProcesses.delete(vspipe);
         fs.remove(scriptPath).catch(() => {});
+        fs.remove(timecodesPath).catch(() => {});
         logger.error('vspipe error during frame count extraction:', error);
         resolve(undefined);
       });

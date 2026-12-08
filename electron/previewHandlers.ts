@@ -19,6 +19,7 @@ import { VapourSynthScriptGenerator } from './scriptGenerator';
 import { JobSlot } from './jobSlot';
 import { DependencyManager } from './dependencyManager';
 import { FFmpegManager } from './ffmpegManager';
+import { frameSeekTimeFor } from './videoUtils';
 import { VsViewManager } from './vsViewManager';
 import { PreviewSession } from './previewSession';
 import { api3PluginCanBeTheCause, describeApi3PluginError } from './vapoursynthCore';
@@ -440,9 +441,10 @@ export function registerPreviewHandlers(
         return null;
       }
 
-      // Calculate timestamp from frame number and fps
-      const timestamp = frameNumber / (fps || 24);
-      
+      // The time of the frame a render takes as this number: from the
+      // source's own frame times, or its exact rate (not the rounded fps).
+      const timestamp = await frameSeekTimeFor(videoPath, frameNumber, fps || 24);
+
       // Lossless and at the source's own size: this is the picture the stage
       // shows while the chain preview is closed, and what the visual editors
       // and the grade sample, so a small JPEG here reads as a bad preview.
@@ -450,7 +452,7 @@ export function registerPreviewHandlers(
       return new Promise((resolve) => {
         const proc = spawn(ffmpegPath, [
           '-v', 'error',
-          '-ss', timestamp.toFixed(3),  // Seek to timestamp (fast seek before input)
+          '-ss', timestamp.toFixed(6),  // Seek before the input: fast, and accurate to the frame
           '-i', videoPath,
           '-map', '0:v:0',
           '-frames:v', '1',
