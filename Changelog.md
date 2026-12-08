@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Profiles: switch between quality setups in one click
+Save the current setup as a named profile, such as "Fast" or "Max quality", and switch between them from the Profile menu in the title bar ([#1](https://github.com/Kim2091/vapourkit/issues/1)).
+- A profile holds the filter chain (models and filters with all their settings), the video encoding (codec, encoder, preset, quality or bitrate, audio codec), the container, the processing format, the inference backend and the stream count. Trim, picked tracks and their per-track settings, and colorimetry stay with each video.
+- The menu shows which profile the current settings match. Once you change something it shows "(changed)" and offers to update that profile.
+- Profiles apply to whatever the window shows: the project, or the queue item being edited. To switch a pending queue item without opening it, use the profile button on its row. Queue rows show the profile each item matches.
+- Manage profiles to rename, update, delete, export to a `.vkprofile` file and import. An imported profile finds your copy of each model by name, whatever its precision or format. Models you don't have are listed so you can pick a replacement.
+- Profiles are kept in `profiles.json` in the config folder. A profile that can't be read is hidden but kept in the file, and a file from a newer Vapourkit is never written over.
+
 ### Cut a video and process each part differently
 The track editor replaces Segment. Click **Tracks** in the timeline bar to cut the loaded video into clips, then give each clip its own steps: a heavier denoise on a grainy scene, a different grade on a flashback.
 - Select a clip and the Filters column edits that clip. Its first change makes it a **Custom** chain; until then it uses the **Default** chain, which every other clip shares. **Reset** puts a clip back on Default. Each clip on the timeline shows which chain it runs.
