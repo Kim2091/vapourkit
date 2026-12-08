@@ -37,15 +37,15 @@ jobs:
     env:
       KEY: ${{ matrix.platform }}-${{ matrix.vendor }}-py${{ matrix.python }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
       # Only tsx and the modules the package lists import are needed; no
       # Electron download.
       - run: npm ci --ignore-scripts
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - run: python -m pip install --upgrade pip packaging
@@ -60,7 +60,7 @@ jobs:
         run: |
           npx tsx scripts/printInstallPlan.ts --platform ${{ matrix.platform }} --vendor ${{ matrix.vendor }} --lock include/python-env/lock/${{ env.KEY }}.txt --out locked-plan.json
           python scripts/canary_resolve.py --plan locked-plan.json --key ${{ env.KEY }} --baseline .github/canary/resolved.json --lock include/python-env/lock/${{ env.KEY }}.txt
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: result-${{ env.KEY }}
@@ -73,7 +73,7 @@ jobs:
     if: always()
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: result-*
       - name: Merge into one resolved.json
@@ -86,7 +86,7 @@ jobs:
           pathlib.Path('resolved.json').write_text(json.dumps(dict(sorted(merged.items())), indent=2) + '\n')
           print(f'{len(merged)} entries')
           EOF
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: resolved
           path: resolved.json

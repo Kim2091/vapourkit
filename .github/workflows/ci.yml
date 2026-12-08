@@ -24,13 +24,13 @@ jobs:
           - ubuntu-latest
           - windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # The template update and migration tests read git history and the
           # release tags; with a shallow checkout they would have nothing to read.
           fetch-depth: 0
           fetch-tags: true
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -41,7 +41,7 @@ jobs:
       - run: npm test
       - run: npm run test:electron
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         if: ${{ hashFiles('scripts/tests/test_model_runtime.py') != '' }}
         with:
           python-version: '3.12'
@@ -57,8 +57,8 @@ jobs:
     name: API 3 bridge conformance (Linux)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install the build tools
@@ -101,8 +101,8 @@ jobs:
     needs: quality
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -128,7 +128,7 @@ jobs:
       - name: Install the self-test prerequisites
         run: sudo apt-get install -y --no-install-recommends ffmpeg
       # The core environment the self-test sets up; rebuilt when its definition changes.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/vk-self-test
           key: self-test-linux-${{ hashFiles('electron/vapoursynthCore.ts', 'electron/constants.ts', 'electron/dependencyManager.ts', 'electron/venvHealth.ts', 'electron/pythonEnv/managedPython.ts') }}
@@ -147,7 +147,7 @@ jobs:
         shell: bash
         run: tail -n 150 "$RUNNER_TEMP/vk-self-test/logs/main.log" || true
       # The AppImage plus latest-linux.yml, which the in-app updater reads.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Vapourkit-Linux-x64-AppImage
           path: |
@@ -162,8 +162,8 @@ jobs:
     needs: quality
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
           cache: npm
@@ -187,7 +187,7 @@ jobs:
           }
           if ($app.ExitCode -ne 0) { throw "Packaged Windows executable exited with $($app.ExitCode)" }
       # The core environment the self-test sets up; rebuilt when its definition changes.
-      - uses: actions/cache@v4
+      - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/vk-self-test
           key: self-test-windows-${{ hashFiles('electron/vapoursynthCore.ts', 'electron/constants.ts', 'electron/dependencyManager.ts') }}
@@ -206,7 +206,7 @@ jobs:
         run: Get-Content "$env:RUNNER_TEMP\vk-self-test\logs\main.log" -Tail 150 -ErrorAction SilentlyContinue
       # The installer plus latest.yml and its blockmap, which the in-app
       # updater reads for differential downloads.
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Vapourkit-Windows-x64-Installer
           path: |
@@ -216,7 +216,7 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: Vapourkit-Windows-x64-Portable
           path: release/*-PORTABLE.7z
