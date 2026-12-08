@@ -20,14 +20,14 @@ description = "Gaussian pre-blur standard deviation."
 type = "number"
 default = 1
 label = "Mode"
-options = [ { value = 0, label = "Magnitude (0)" }, { value = 1, label = "Binary (1)" }, { value = -1, label = "NMS (-1)" } ]
+options = [ { value = 0, label = "Thresholded Edges (0)" }, { value = 1, label = "Gradient Magnitude (1)" }, { value = -1, label = "Gaussian Blur Only (-1)" } ]
 description = "Output mask mode."
 
 [variables.op]
 type = "number"
 default = 1
 label = "Operator"
-options = [ { value = 0, label = "Sobel (0)" }, { value = 1, label = "Scharr (1)" }, { value = 2, label = "Kroon (2)" }, { value = 3, label = "Prewitt (3)" } ]
+options = [ { value = 0, label = "TCanny Original (0)" }, { value = 1, label = "Prewitt (1)" }, { value = 2, label = "Sobel (2)" }, { value = 3, label = "Scharr (3)" }, { value = 4, label = "Kroon (4)" } ]
 description = "Gradient operator."
 
 [variables.scale]

@@ -9,17 +9,19 @@ from vsmasktools import Morpho
 # Binarize a mask to pure black and white.
 # binarize() moved onto the Morpho class; binarize_mask() is the variant meant
 # for mask clips (every plane shares one value range).
-thr = {{thr}}  # Threshold (middle value for 16-bit)
-clip = Morpho.binarize_mask(clip, midthr=thr)"""
+# The threshold is on a 0-255 scale; binarize_mask takes it normalised (0-1)
+# and scales it to the clip's bit depth itself.
+threshold = {{threshold}}
+clip = Morpho.binarize_mask(clip, midthr=threshold / 255)"""
 
-[variables.thr]
+[variables.threshold]
 type = "number"
-default = 32768
+default = 128
 label = "Threshold"
 min = 0
-max = 65535
-step = 256
-description = "Binarization threshold (16-bit scale)."
+max = 255
+step = 1
+description = "Binarization threshold, 0-255, scaled to the clip's bit depth. Pixels below it turn black, the rest white."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

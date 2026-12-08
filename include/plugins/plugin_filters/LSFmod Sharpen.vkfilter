@@ -23,8 +23,8 @@ description = "Sharpening strength."
 type = "number"
 default = 2
 label = "Sharpen Mode"
-options = [ 1, 2, 3, 4, 5 ]
-description = "Sharpening kernel mode (1-5)."
+options = [ { value = 1, label = "Range Sharpening (1)" }, { value = 2, label = "Nonlinear Sharpening (2)" }, { value = 3, label = "Contrast Sharpening, CAS (3)" } ]
+description = "Sharpening method (1-3)."
 
 [variables.lmode]
 type = "number"

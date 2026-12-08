@@ -37,6 +37,14 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - Browse and install VapourSynth filter packages from PyPI. Their single-clip functions become filter templates.
 - 441 settings across 137 built-in filters are now sliders and dropdowns. A `.vkfilter` can declare `min`, `max`, `step` and `options` for its variables.
 
+### Filter settings on the right scale
+- **Levels**, **Clamp Values**, **Convolution** (bias) and **Tweak** (brightness) take their values on a 0-255 scale and scale them to the clip's bit depth, so 16 and 235 mean the same thing on an 8-bit, 16-bit or float clip. They were raw 16-bit sample values (0-65535), which were wrong on any clip that wasn't 16-bit at that point; Tweak's brightness was raw too, so 100 barely moved a 16-bit picture.
+- **Levels** changes luma only on YUV. It used to apply the same mapping to U and V, which moved neutral grey and tinted the picture. A Chroma setting scales U and V around neutral by the same contrast instead, as AviSynth's Levels does. RGB and greyscale clips have every plane levelled.
+- **Binarize Mask**, **Difference Mask** and the **Sobel, Prewitt, Scharr, Farid, Frey-Chen, FDoG and Ridge** masks take their thresholds on 0-255. vsmasktools wants them from 0 to 1, so the old 16-bit numbers turned Binarize Mask's default into an almost all-black mask and any low threshold above 0 into an empty edge mask.
+- **CLAHE**'s contrast limit is on the 8-bit scale (default 7). At 16 bits the plugin's limit had two settings in practice, so the equalisation runs on luma at 10 bits, where the limit works as it does at 8.
+- **STPresso**'s spatial and temporal bias are percentages, 1-100 (they offered 0-255, and 0 crashed it). **Edge Mask**, **Deblock QED** and **LSFmod Sharpen** name their modes correctly, and NNEDI3 allows 0 neurons.
+- Steps already in a workflow, a preset or the queue keep their own settings and behave as before. The changed settings have new names, so an old value is never read on the new scale. Add the filter again to get the new controls.
+
 ### Updates and installation
 - Update from inside the app. The portable build updates in place and rolls back if the update fails.
 - The Python environment is locked per platform, GPU vendor and Python version, and repaired at launch when it drifts from the lock.

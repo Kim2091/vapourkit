@@ -23,7 +23,14 @@ interface Template {
   code?: unknown;
   category?: unknown;
   description?: unknown;
-  variables?: Record<string, { type?: string; default?: unknown; hidden?: boolean }>;
+  variables?: Record<string, {
+    type?: string;
+    default?: unknown;
+    hidden?: boolean;
+    min?: number;
+    max?: number;
+    options?: (string | number | { value: string | number; label: string })[];
+  }>;
   editor?: { variables?: Record<string, unknown> };
 }
 
@@ -146,6 +153,23 @@ describe('shipped filter templates', () => {
       if (spec?.type) {
         expect(typeof spec.default, `${file}: ${key} is ${spec.type} but defaults to ${typeof spec.default}`)
           .toBe(spec.type);
+      }
+    }
+  });
+
+  it.each(parsed)('$file offers its own default', ({ file, raw }) => {
+    const t = load(file, raw);
+    for (const [key, spec] of Object.entries(t.variables ?? {})) {
+      // A slider or dropdown that cannot show the default either clamps it
+      // the moment it is touched or shows a value the filter is not using.
+      const value = spec?.default;
+      if (typeof value === 'number') {
+        if (typeof spec.min === 'number') expect(value, `${file}: ${key} default below min`).toBeGreaterThanOrEqual(spec.min);
+        if (typeof spec.max === 'number') expect(value, `${file}: ${key} default above max`).toBeLessThanOrEqual(spec.max);
+      }
+      if (spec?.options) {
+        const values = spec.options.map(option => (typeof option === 'object' && option !== null ? option.value : option));
+        expect(values, `${file}: ${key} default is not one of its options`).toContain(value);
       }
     }
   });

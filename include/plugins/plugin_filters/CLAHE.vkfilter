@@ -4,17 +4,28 @@ description = "Contrast Limited Adaptive Histogram Equalization. Similar to Reti
 code = """
 # Full Docs: https://github.com/dnjulek/vapoursynth-zip/wiki/CLAHE
 
-gray = core.std.ShufflePlanes(clip, planes=0, colorfamily=vs.GRAY)
-clip = core.vszip.CLAHE(gray, limit={{limit}}, tiles={{tiles}})"""
+# The contrast limit is applied to a histogram with one bin per sample value.
+# At 16 bits a tile spreads over 65536 bins, the per-bin limit bottoms out at
+# one count, and every limit from 0 to about 40 gives the same picture while
+# anything above it means "no limit". Luma is therefore equalised at no more
+# than 10 bits, where the limit acts as it does at 8 bits, and brought back to
+# the clip's depth afterwards.
+contrast_limit = {{contrast_limit}}
 
-[variables.limit]
+gray = core.std.ShufflePlanes(clip, planes=0, colorfamily=vs.GRAY)
+_bits = gray.format.bits_per_sample
+_work = gray if _bits <= 10 else core.resize.Point(gray, format=vs.GRAY10)
+_work = core.vszip.CLAHE(_work, limit=round(contrast_limit), tiles={{tiles}})
+clip = _work if _work.format.id == gray.format.id else core.resize.Point(_work, format=gray.format.id)"""
+
+[variables.contrast_limit]
 type = "number"
-default = 3000
+default = 7
 label = "Contrast Limit"
 min = 0
-max = 10000
-step = 100
-description = "Threshold for contrast limiting."
+max = 50
+step = 1
+description = "Threshold for contrast limiting, on the 8-bit scale whatever the clip's depth. Lower values hold the contrast boost back more; high values approach plain histogram equalisation. The plugin's default is 7."
 
 [variables.tiles]
 type = "number"

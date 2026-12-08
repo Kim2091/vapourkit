@@ -2,30 +2,36 @@ name = "Clamp Values"
 category = "Color Modification"
 description = "Clamps pixel values to stay within specified min/max range"
 code = """
-# Clamp values to specified range
+# Clamp values to specified range. The limits are on a 0-255 scale whatever
+# the clip's format and are scaled to its bit depth (0-1 for float).
 
-min_value = {{min_value}}
-max_value = {{max_value}}
+lowest  = {{lowest}}
+highest = {{highest}}
+
+_fmt = clip.format
+_peak = 1.0 if _fmt.sample_type == vs.FLOAT else (1 << _fmt.bits_per_sample) - 1
+min_value = lowest * _peak / 255
+max_value = highest * _peak / 255
 
 clip = core.std.Expr(clip, expr=f"x {min_value} max {max_value} min")"""
 
-[variables.min_value]
+[variables.lowest]
 type = "number"
 default = 0
 label = "Min Value"
 min = 0
-max = 65535
-step = 256
-description = "Minimum allowed pixel value."
+max = 255
+step = 1
+description = "Minimum allowed pixel value, 0-255, scaled to the clip's bit depth."
 
-[variables.max_value]
+[variables.highest]
 type = "number"
-default = 65535
+default = 255
 label = "Max Value"
 min = 0
-max = 65535
-step = 256
-description = "Maximum allowed pixel value."
+max = 255
+step = 1
+description = "Maximum allowed pixel value, 0-255, scaled to the clip's bit depth."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

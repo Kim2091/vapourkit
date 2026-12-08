@@ -12,19 +12,19 @@ from vsexprtools import norm_expr
 # optionally binarized" mask by hand.
 clip_a = clip
 clip_b = clip  # Replace with your second clip
-thr = {{thr}}  # Threshold for differences; 0 leaves the raw abs-diff unbinarized
+threshold = {{threshold}}  # 0-255 scale; 0 leaves the raw abs-diff unbinarized
 clip = norm_expr([clip_a, clip_b], "x y - abs")
-if thr > 0:
-    clip = Morpho.binarize_mask(clip, midthr=thr)"""
+if threshold > 0:
+    clip = Morpho.binarize_mask(clip, midthr=threshold / 255)  # binarize_mask takes 0-1"""
 
-[variables.thr]
+[variables.threshold]
 type = "number"
 default = 0
 label = "Threshold"
 min = 0
-max = 65535
-step = 256
-description = "Threshold for binarizing difference; 0 leaves raw abs-diff unbinarized."
+max = 255
+step = 1
+description = "Threshold for binarizing the difference, 0-255, scaled to the clip's bit depth; 0 leaves the raw abs-diff unbinarized."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

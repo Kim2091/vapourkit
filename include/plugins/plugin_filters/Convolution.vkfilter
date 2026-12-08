@@ -10,7 +10,11 @@ from vstools import vs, core
 # Example: Edge detection kernel
 matrix = [1, 1, 1, 1, -8, 1, 1, 1, 1]
 divisor = {{divisor}}
-bias = {{bias}}
+offset = {{offset}}  # 0-255 scale, scaled to the clip's bit depth below (0-1 for float)
+
+_fmt = clip.format
+_peak = 1.0 if _fmt.sample_type == vs.FLOAT else (1 << _fmt.bits_per_sample) - 1
+bias = offset * _peak / 255
 
 clip = core.std.Convolution(clip, matrix=matrix, divisor=divisor, bias=bias)"""
 
@@ -20,14 +24,14 @@ default = 1
 label = "Divisor"
 description = "Divisor applied after convolution sum."
 
-[variables.bias]
+[variables.offset]
 type = "number"
 default = 128
 label = "Bias"
 min = 0
 max = 255
 step = 1
-description = "Offset added after division."
+description = "Offset added after division, 0-255, scaled to the clip's bit depth."
 
 [metadata]
 createdAt = "2026-01-31T00:00:00.000Z"

@@ -37,16 +37,16 @@ label = "Spatial Limit"
 min = 0
 max = 20
 step = 1
-description = "Maximum spatial change limit."
+description = "Maximum spatial change, on the 8-bit scale (scaled to the clip's bit depth)."
 
 [variables.bias]
 type = "number"
 default = 24
 label = "Spatial Bias"
-min = 0
-max = 255
+min = 1
+max = 100
 step = 1
-description = "Spatial bias."
+description = "Percentage of the spatial filter that is applied (1-100)."
 
 [variables.rg_mode]
 type = "number"
@@ -64,7 +64,7 @@ label = "Temporal Threshold"
 min = 0
 max = 100
 step = 1
-description = "Temporal difference threshold."
+description = "Temporal difference threshold, on the 8-bit scale (scaled to the clip's bit depth)."
 
 [variables.tlimit]
 type = "number"
@@ -73,16 +73,16 @@ label = "Temporal Limit"
 min = 0
 max = 20
 step = 1
-description = "Maximum temporal change limit."
+description = "Maximum temporal change, on the 8-bit scale (scaled to the clip's bit depth)."
 
 [variables.tbias]
 type = "number"
 default = 49
 label = "Temporal Bias"
-min = 0
-max = 255
+min = 1
+max = 100
 step = 1
-description = "Temporal bias."
+description = "Percentage of the temporal filter that is applied (1-100)."
 
 [variables.back]
 type = "number"

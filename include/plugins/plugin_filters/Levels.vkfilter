@@ -4,43 +4,74 @@ description = "Leveling Filter including Gamma"
 code = """
 # Full Docs: https://www.vapoursynth.com/doc/functions/video/levels.html
 
-clip = core.std.Levels(clip, min_in={{min_in}}, max_in={{max_in}}, min_out={{min_out}}, max_out={{max_out}}, gamma={{gamma}})"""
+# Black and white points are on a 0-255 scale whatever the clip's format;
+# they are scaled to its bit depth below (0-1 for float).
+input_black  = {{input_black}}
+input_white  = {{input_white}}
+output_black = {{output_black}}
+output_white = {{output_white}}
+gamma        = {{gamma}}
+chroma       = {{chroma}}  # YUV only: "keep" leaves U/V alone, "scale" scales them around neutral like AviSynth's Levels.
 
-[variables.min_in]
+_fmt = clip.format
+_float = _fmt.sample_type == vs.FLOAT
+_peak = 1.0 if _float else (1 << _fmt.bits_per_sample) - 1
+
+def _from_8bit(value):
+    return value * _peak / 255
+
+# std.Levels maps every plane it is given with the same offset, so on YUV it
+# would move the neutral chroma point and tint the picture. Luma only on YUV;
+# every plane on RGB and GRAY.
+_yuv = _fmt.color_family == vs.YUV
+clip = core.std.Levels(clip, min_in=_from_8bit(input_black), max_in=_from_8bit(input_white),
+                       min_out=_from_8bit(output_black), max_out=_from_8bit(output_white),
+                       gamma=gamma, planes=[0] if _yuv else list(range(_fmt.num_planes)))
+
+if _yuv and chroma == "scale" and input_white != input_black:
+    _gain = (output_white - output_black) / (input_white - input_black)
+    if _float:
+        _chroma_expr = f"x {_gain} *"
+    else:
+        _neutral = 1 << (_fmt.bits_per_sample - 1)
+        _chroma_expr = f"x {_neutral} - {_gain} * {_neutral} +"
+    clip = core.std.Expr(clip, expr=["", _chroma_expr])"""
+
+[variables.input_black]
 type = "number"
 default = 0
 label = "Input Black"
 min = 0
-max = 65535
-step = 256
-description = "Input black point (16-bit scale)."
+max = 255
+step = 1
+description = "Input black point, 0-255, scaled to the clip's bit depth."
 
-[variables.max_in]
+[variables.input_white]
 type = "number"
-default = 65535
+default = 255
 label = "Input White"
 min = 0
-max = 65535
-step = 256
-description = "Input white point (16-bit scale)."
+max = 255
+step = 1
+description = "Input white point, 0-255, scaled to the clip's bit depth."
 
-[variables.min_out]
+[variables.output_black]
 type = "number"
 default = 0
 label = "Output Black"
 min = 0
-max = 65535
-step = 256
-description = "Output black point (16-bit scale)."
+max = 255
+step = 1
+description = "Output black point, 0-255, scaled to the clip's bit depth."
 
-[variables.max_out]
+[variables.output_white]
 type = "number"
-default = 65535
+default = 255
 label = "Output White"
 min = 0
-max = 65535
-step = 256
-description = "Output white point (16-bit scale)."
+max = 255
+step = 1
+description = "Output white point, 0-255, scaled to the clip's bit depth."
 
 [variables.gamma]
 type = "number"
@@ -50,6 +81,13 @@ min = 0.1
 max = 5
 step = 0.05
 description = "Midtone gamma adjustment."
+
+[variables.chroma]
+type = "string"
+default = "keep"
+label = "Chroma (YUV)"
+options = [ { value = "keep", label = "Leave chroma unchanged" }, { value = "scale", label = "Scale chroma with the levels (AviSynth)" } ]
+description = "On YUV the levels apply to luma. Leave U/V unchanged, or scale them around neutral by the same contrast as luma, as AviSynth's Levels does. RGB and GRAY clips have every plane levelled."
 
 [metadata]
 createdAt = "2025-11-02T19:50:47.012Z"

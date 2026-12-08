@@ -11,7 +11,7 @@ from vsaa import NNEDI3
 tff = {{tff}}  # Field order (True=top field first, False=bottom field first)
 double_rate = {{double_rate}}  # Double frame rate output
 nsize = {{nsize}}  # Network size (0-6, larger=slower but better quality)
-nns = {{nns}}  # Number of neurons (1-4, more neurons=better quality but slower)
+nns = {{nns}}  # Number of neurons (0-4, more neurons=better quality but slower)
 qual = {{qual}}  # Quality (1=fast, 2=slow)
 
 deinterlacer = NNEDI3(nsize=nsize, nns=nns, qual=qual, tff=tff, double_rate=double_rate)
@@ -42,10 +42,10 @@ description = "Network window size (0-6)."
 type = "number"
 default = 4
 label = "Neurons"
-min = 1
+min = 0
 max = 4
 step = 1
-description = "Number of neurons (1-4)."
+description = "Number of neurons, 0-4 (16, 32, 64, 128 or 256)."
 
 [variables.qual]
 type = "number"

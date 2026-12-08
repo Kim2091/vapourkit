@@ -7,26 +7,27 @@ code = """
 from vsmasktools import Scharr
 
 # Create edge mask using Scharr edge detection
-mask = Scharr().edgemask(clip, lthr={{lthr}}, hthr={{hthr}}, multi={{multi}})
+# Thresholds are on a 0-255 scale; vsmasktools takes them normalised (0-1).
+mask = Scharr().edgemask(clip, lthr={{low_threshold}} / 255, hthr={{high_threshold}} / 255, multi={{multi}})
 clip = mask"""
 
-[variables.lthr]
+[variables.low_threshold]
 type = "number"
 default = 0
 label = "Low Threshold"
 min = 0
-max = 65535
-step = 256
-description = "Lower edge clamp threshold."
+max = 255
+step = 1
+description = "Mask values below this become 0. 0-255, scaled to the mask's bit depth."
 
-[variables.hthr]
+[variables.high_threshold]
 type = "number"
-default = 65535
+default = 255
 label = "High Threshold"
 min = 0
-max = 65535
-step = 256
-description = "Upper edge clamp threshold."
+max = 255
+step = 1
+description = "Mask values above this become full white. 0-255, scaled to the mask's bit depth."
 
 [variables.multi]
 type = "number"

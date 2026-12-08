@@ -68,8 +68,8 @@ description = "Beta offset for block interiors."
 type = "number"
 default = 3
 label = "Chroma Mode"
-options = [ { value = 1, label = "Copy Chroma (1)" }, { value = 2, label = "Unfiltered Chroma (2)" }, { value = 3, label = "Deblock Chroma (3)" } ]
-description = "How chroma planes are handled."
+options = [ { value = 3, label = "QED Method (3)" }, { value = 2, label = "No Chroma Deblocking (2)" }, { value = 1, label = "From Normal Deblock (1)" }, { value = -1, label = "From Strong Deblock (-1)" } ]
+description = "How chroma is deblocked: the QED method, not at all, or taken straight from the normal (quant1) or strong (quant2) Deblock pass."
 
 [metadata]
 createdAt = "2026-02-01T00:00:00.000Z"
