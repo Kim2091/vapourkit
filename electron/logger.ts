@@ -3,7 +3,6 @@ import log from 'electron-log';
 import { app, BrowserWindow } from 'electron';
 import * as path from 'path';
 import * as fs from 'fs/promises';
-import * as fsSync from 'fs';
 import { dataDirFor } from './platform/paths';
 import { HOST } from './platform/host';
 
@@ -32,7 +31,6 @@ const logPath = path.join(appDataPath, 'logs', 'main.log');
 
 // Log rotation state - will be updated asynchronously
 const MAX_LOG_LINES = 15000;
-let logRotated = false;
 let rotatedBackupName = '';
 
 // Async log rotation - runs after logger is configured
@@ -56,7 +54,6 @@ async function rotateLogIfNeeded(): Promise<void> {
       
       // Rename current log to backup
       await fs.rename(logPath, backupPath);
-      logRotated = true;
       rotatedBackupName = backupName;
       
       log.info(`Previous log exceeded ${MAX_LOG_LINES} lines - rotated to ${rotatedBackupName}`);
@@ -76,9 +73,6 @@ log.transports.console.level = process.env.NODE_ENV === 'development' ? 'debug' 
 // Add timestamp format
 log.transports.file.format = '[{y}-{m}-{d} {h}:{i}:{s}.{ms}] [{level}] {text}';
 log.transports.console.format = '[{h}:{i}:{s}.{ms}] [{level}] {text}';
-
-// Main window reference for sending logs to renderer
-let mainWindowRef: BrowserWindow | null = null;
 
 // Log application start
 log.info('='.repeat(80));
@@ -141,10 +135,8 @@ export const logger = {
     log.info('-'.repeat(80));
   },
   
-  // Set main window reference for error dialogs
-  setMainWindow: (window: BrowserWindow | null) => {
-    mainWindowRef = window;
-  }
+  // Kept for callers; the logger no longer needs the window.
+  setMainWindow: (_window: BrowserWindow | null) => {}
 };
 
 // Handle uncaught errors

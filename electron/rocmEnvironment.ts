@@ -25,7 +25,7 @@
 
 import * as fs from 'fs';
 import * as path from 'path';
-import type { RocmMode, RocmSetting, RocmStatus } from './ipc/types';
+import type { RocmSetting, RocmStatus } from './ipc/types';
 import { HOST } from './platform/host';
 export type { RocmMode, RocmSetting, RocmStatus } from './ipc/types';
 
