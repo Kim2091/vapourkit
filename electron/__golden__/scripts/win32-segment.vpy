@@ -53,7 +53,7 @@ import sys as _vk_sys
 if "C:/Users/user/AppData/Local/Programs/Vapourkit/data/config" not in _vk_sys.path:
     _vk_sys.path.insert(0, "C:/Users/user/AppData/Local/Programs/Vapourkit/data/config")
 import vk_runtime
-from vk_runtime import vk_backend, vk_device_id, vk_migx_model, vk_paired_by_time, vk_reference_video, vk_open_video, vk_conform, vk_stage_missing, vk_interpolated_timing, vk_timed_output, vk_avs_load, vk_avs_call
+from vk_runtime import vk_backend, vk_device_id, vk_migx_model, vk_paired_by_time, vk_reference_video, vk_open_video, vk_conform, vk_stage_missing, vk_interpolated_timing, vk_timed_output, vk_avs_load, vk_avs_args, vk_avs_call
 vk_runtime.configure(VK_BACKEND, {"tensorrt": "TRT", "directml": "ORT_DML", "ncnn": "NCNN_VK", "migraphx": "MIGX"}, VK_BUILD_ENV,
                      models_path="C:/Users/user/AppData/Local/Programs/Vapourkit/data/vsmlrt-models",
                      trtexec_path="C:/Users/user/AppData/Local/Programs/Vapourkit/data/trtexec.cmd",

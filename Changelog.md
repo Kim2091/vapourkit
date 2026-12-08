@@ -39,6 +39,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - The DLLs a plugin uses (FFTW, for example) are copied in with it from its folder. A 32-bit DLL is refused with an explanation, and the import names any functions it made no template for. A DLL you copy into the plugins folder yourself gets a **Make templates** button.
 - Validate explains a workflow whose AviSynth plugin isn't imported on this computer.
 - Not supported: `.avs` scripts, AviSynth C plugins, and Linux, which has no `core.avs`.
+- **Fixed since RC2:** an AviSynth step with settings stopped with `NameError: name 'vk_avs_args' is not defined`.
 
 ### VapourSynth R82, and filters from PyPI
 - VapourSynth R82. API 3 plugins keep working through a bridge on Windows and Linux, and a script that uses one gets a warning.
