@@ -324,7 +324,7 @@ function RepositoryItem({ entry, expanded, active, disabled, onToggle, onInstall
           {entry.website && (
             <button
               type="button"
-              onClick={event => { event.stopPropagation(); void window.electronAPI.openReleaseUrl(entry.website!); }}
+              onClick={event => { event.stopPropagation(); void window.electronAPI.openExternal(entry.website!); }}
               className="w-6 h-6 rounded grid place-items-center text-ink-500 hover:text-ink-200 hover:bg-ink-800 transition-colors"
               title="Open package website"
               aria-label={'Open the ' + entry.name + ' website'}

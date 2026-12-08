@@ -48,6 +48,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - VapourSynth R82. API 3 plugins keep working through a bridge on Windows and Linux, and a script that uses one gets a warning.
 - **Fixed: a failed run on Windows was reported as "One or more plugins (bm3dcpu.dll, bm3dhip.dll) use VapourSynth API 3".** The API 3 plugins pip puts in their own folders (bm3dcpu, bm3dhip, bilateralgpu) are now bridged, at the next launch on existing installs. A plugin VapourSynth still refuses is only named as the cause when the script asks for a plugin that is missing; otherwise the real error is shown, which for MIGraphX runs it was not (#20).
 - Browse and install VapourSynth filter packages from PyPI. Their single-clip functions become filter templates.
+- **Fixed since RC2:** the website button on a package in Get More Filters opened nothing and showed an "Invalid arguments for 'open-release-url'" error. It opens the package's page in the browser again.
 - 441 settings across 137 built-in filters are now sliders and dropdowns. A `.vkfilter` can declare `min`, `max`, `step` and `options` for its variables.
 
 ### Filter settings on the right scale
