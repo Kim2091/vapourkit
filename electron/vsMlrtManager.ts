@@ -1,12 +1,13 @@
 // electron/vsMlrtManager.ts
 import { sendEvent } from './ipc/send';
 import { BrowserWindow } from 'electron';
-import { VS_MLRT_VERSION, PYPI_EXTRA_INDEX_ARGS } from './constants';
+import { VS_MLRT_VERSION, PYPI_EXTRA_INDEX_ARGS, PATHS } from './constants';
 import { pipInstall, throwIfFailed, withPipLock } from './pip';
 import { logger } from './logger';
 import { applyPluginCompatibilityFixes } from './legacyCleanup';
 import { configManager } from './configManager';
 import { getProvider, type BackendId } from './providers/registry';
+import { lockForEnvironment } from './pythonEnv/version';
 
 export type VsMlrtComponent = 'tensorrt';
 
@@ -21,6 +22,21 @@ export type VsMlrtProgressCallback = (progress: VsMlrtDownloadProgress) => void;
 const COMPONENT_BACKEND: Record<VsMlrtComponent, BackendId> = {
   'tensorrt': 'tensorrt',
 };
+
+/**
+ * pip's arguments for the update dialog's install, beside the requirements.
+ *
+ * Most of the provider's requirements name no version, so `--upgrade` would
+ * move them to whatever is newest on PyPI, off the lock that launch
+ * reconciles the environment to (lockReconcile.ts), right before every
+ * engine is rebuilt on them. Instead the lock goes in as a constraints file,
+ * as the plugin install passes it (pythonLock.ts applyLock): each package
+ * lands on, or is moved back to, its locked release. Without a lock (a
+ * Python nobody generated one for) nothing beyond the requirements moves.
+ */
+export function vsMlrtInstallArgs(lockFile: string | null): string[] {
+  return [...PYPI_EXTRA_INDEX_ARGS, ...(lockFile ? ['-c', lockFile] : [])];
+}
 
 /**
  * Installs the vs-mlrt inference plugins from PyPI.
@@ -85,22 +101,24 @@ export class VsMlrtManager {
       }
     };
 
+    const vendor = configManager.getPluginsGpuVendor() ?? configManager.getGpuVendor() ?? 'nvidia';
+    const { lockFile } = lockForEnvironment(vendor, PATHS.SITE_PACKAGES);
+    logger.info(lockFile ? `Installing to the lock ${lockFile}` : 'No lock for this environment; installing unconstrained');
+
     const step = `Installing ${componentName}`;
     // The compatibility fixes rewrite the plugins folder, so they run inside
     // the same hold of the environment as the install.
     await withPipLock(async () => {
       throwIfFailed(await pipInstall(requirements, {
         step,
-        extraArgs: ['--upgrade', ...PYPI_EXTRA_INDEX_ARGS],
+        extraArgs: vsMlrtInstallArgs(lockFile),
         onLine: processLine,
       }), step);
 
       // Re-resolve the ort/ort-cuda duplicate a reinstall may have recreated.
       // Prefer the vendor the installed set targets; the 'nvidia' fallback
       // covers configs predating vendor tracking.
-      await applyPluginCompatibilityFixes(
-        configManager.getPluginsGpuVendor() ?? configManager.getGpuVendor() ?? 'nvidia'
-      );
+      await applyPluginCompatibilityFixes(vendor);
     }, { label: 'vs-mlrt update' });
 
     progressCallback?.({ progress: 100, message: `${componentName} installed successfully!` });

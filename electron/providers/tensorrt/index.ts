@@ -35,7 +35,8 @@ export const tensorrtProvider: InferenceProvider = {
     // TensorRT native libs (tensorrt-cu13-libs) are pinned by vapoursynth-mlrt-trt.
     // Naming tensorrt-cu13 alongside it keeps the Python bindings (imported by
     // include/build_trt_engine.py, vs_undistort, and vs_colorfix[tensorrt]) in
-    // lockstep when pip upgrades vapoursynth-mlrt-trt across TensorRT releases.
+    // lockstep when vapoursynth-mlrt-trt moves across TensorRT releases. The
+    // unversioned names are held by the lock (vsMlrtManager.vsMlrtInstallArgs).
     return [
       `vapoursynth-mlrt-trt==${VS_MLRT_VERSION}`,
       'tensorrt-cu13',
