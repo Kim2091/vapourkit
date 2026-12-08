@@ -18,7 +18,21 @@ export const VAPOURSYNTH_VERSION = '82';
  */
 export const API3_UNSUPPORTED = /uses API 3, which is no longer supported/i;
 
-const API3_PLUGIN_PATH_LINE = /^(?:Warning|Critical):\s+Plugin\s+(.+?)\s+uses API 3, which is no longer supported\.\s*$/gim;
+/** VapourSynth's error for a namespace no loaded plugin registered. */
+const MISSING_NAMESPACE = /No attribute with the name \w+ exists/i;
+
+/**
+ * True when a refused API 3 plugin can be what failed: the core refused one
+ * and the script then asked for a namespace that is not there. A refused
+ * plugin is only skipped, so with any other error the notices are noise: a
+ * MIGraphX run that failed for its own reason was reported as the API 3
+ * bm3dcpu/bm3dhip plugins it never used (issue #20).
+ */
+export function api3PluginCanBeTheCause(output: string): boolean {
+  return API3_UNSUPPORTED.test(output) && MISSING_NAMESPACE.test(output);
+}
+
+const API3_PLUGIN_PATH_LINE =/^(?:Warning|Critical):\s+Plugin\s+(.+?)\s+uses API 3, which is no longer supported\.\s*$/gim;
 
 /**
  * Explains an unbridged API 3 plugin error on R80+ (names the offending DLL(s)

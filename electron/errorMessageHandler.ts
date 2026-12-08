@@ -1,7 +1,7 @@
 import { filterFailureHint } from './filterDiagnostics';
 // electron/errorMessageHandler.ts
 import { logger } from './logger';
-import { API3_UNSUPPORTED, describeCoreTooNew } from './vapoursynthCore';
+import { api3PluginCanBeTheCause, describeApi3PluginError } from './vapoursynthCore';
 import { stripPluginLoadWarnings } from './vapourSynthErrorFormatter';
 import { describeNvencDriverError, parseNvencDriverError } from './nvencCheck';
 
@@ -51,10 +51,11 @@ export class ErrorMessageHandler {
         '(it needs an RX 6800 / RDNA3 or newer GPU and a current AMD driver). Switch the inference backend to DirectML or NCNN.';
     }
 
-    // A core past the pin fails with "No attribute with the name ort exists",
-    // which names the wrong cause; see vapoursynthPin.ts.
-    if (API3_UNSUPPORTED.test(stderr)) {
-      return describeCoreTooNew();
+    // A refused API 3 plugin surfaces as "No attribute with the name ort
+    // exists", which names the wrong cause. Its notices alone are not the
+    // error: the core skips the plugin and carries on.
+    if (api3PluginCanBeTheCause(stderr)) {
+      return describeApi3PluginError(stderr);
     }
 
     // ffmpeg's NVENC refusing an old driver ends in "Output file is empty",

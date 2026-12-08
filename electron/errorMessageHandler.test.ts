@@ -115,6 +115,27 @@ describe('ErrorMessageHandler.extractErrorMessage: noise and NVENC', () => {
     expect(ErrorMessageHandler.extractErrorMessage(stderr)).not.toContain('API3');
   });
 
+  // R82 refuses these outright; issue #20's wheel-installed bm3d plugins.
+  const refused = (dll: string) =>
+    `Warning: Plugin C:\\vk\\vapoursynth\\plugins\\${dll} uses API 3, which is no longer supported.`;
+
+  it('does not blame refused API 3 plugins for a failure that does not need them', () => {
+    const stderr = [refused('bm3dcpu\\bm3dcpu.dll'), refused('bm3dhip\\bm3dhip.dll'),
+      'Script evaluation failed:', 'Python exception: vsmigx: failed to compile the model'].join('\r\n');
+    const result = ErrorMessageHandler.extractErrorMessage(stderr);
+    expect(result).not.toContain('API 3');
+    expect(result).not.toContain('newer than');
+    expect(result).toContain('vsmigx: failed to compile the model');
+  });
+
+  it('explains refused API 3 plugins when the script asks for a namespace that is missing', () => {
+    const stderr = [refused('bm3dcpu\\bm3dcpu.dll'), 'Script evaluation failed:',
+      'Python exception: No attribute with the name bm3dcpu exists. Did you mistype a plugin namespace or forget to install a plugin?'].join('\n');
+    const result = ErrorMessageHandler.extractErrorMessage(stderr);
+    expect(result).toContain('bm3dcpu.dll');
+    expect(result).toContain('API 3');
+  });
+
   it('explains an NVIDIA driver too old for NVENC instead of "Output file is empty"', () => {
     const stderr = [
       '[h264_nvenc @ 000002bc1db72000] Driver does not support the required nvenc API version. Required: 13.1 Found: 13.0',

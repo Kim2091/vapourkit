@@ -248,7 +248,10 @@ export async function applyPluginCompatibilityFixes(
         await fs.writeFile(path.join(pluginsDir, 'migx', 'manifest.vs'), '[VapourSynth Manifest V1]\n', 'utf8');
       }
     }
-    await syncApi3Bridge(pluginsDir, { platform, crashingFiles: CRASHING_PLUGIN_FILES });
+    const bridged = await syncApi3Bridge(pluginsDir, { platform, crashingFiles: CRASHING_PLUGIN_FILES });
+    if (bridged.wrapped.length > 0) {
+      logger.info(`Bridged ${bridged.wrapped.length} API 3 plugin(s): ${bridged.wrapped.join(', ')}`);
+    }
   }
 }
 

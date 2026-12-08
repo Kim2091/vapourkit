@@ -213,6 +213,23 @@ export async function dropFromManifest(dir: string, pluginsDir: string, stem: st
 }
 
 /**
+ * Hands a plugin bridged in place back to the autoloader once it no longer
+ * needs the bridge: a native API 4 build replaced it, in a folder whose
+ * manifest.vs the bridge took it out of. A pip upgrade rewrites the wheel's
+ * own manifest; this covers one it does not (one the bridge wrote, or
+ * migx/ after a release whose vsmigx.dll is API 4).
+ */
+async function restoreToAutoload(dir: string, pluginsDir: string, fileName: string, layout: BridgeLayout): Promise<void> {
+  if (path.resolve(dir) === path.resolve(pluginsDir)) return;
+  if (!fileName.toLowerCase().endsWith(layout.ext)) return;
+  if (await layout.inspect(path.join(dir, fileName)) !== 'api4') return;
+  const stem = fileName.slice(0, -layout.ext.length);
+  const stems = await readManifestStems(dir);
+  if (!stems || stems.some(entry => layout.key(entry) === layout.key(stem))) return;
+  await fs.writeFile(path.join(dir, 'manifest.vs'), ['[VapourSynth Manifest V1]', ...stems, stem].join('\n') + '\n', 'utf8');
+}
+
+/**
  * The plugin files VapourSynth's autoloader would load: every library in the
  * plugins root and in each subfolder - only the ones its manifest.vs lists,
  * when it has one. bm3dcpu/ carries libbm3dcpu.so and
@@ -329,12 +346,35 @@ export async function syncApi3Bridge(
   const inPlace = layout.subfolders === 'in-place'
     ? pendingMoves.filter(src => path.dirname(src) !== pluginsDir)
     : [];
+  // One shim per stem: a root plugin bridged through targets/ or another
+  // folder's plugin may already hold it. Replacing that sidecar would unload
+  // the plugin it points at, so the newcomer stays unbridged instead.
+  const takenStems = new Set<string>();
+  for (const src of pendingMoves.filter(file => !inPlace.includes(file))) {
+    takenStems.add(layout.key(path.basename(src).slice(0, -layout.ext.length)));
+  }
+  if (await fs.pathExists(targetsDir)) {
+    for (const name of await fs.readdir(targetsDir)) {
+      if (name.toLowerCase().endsWith(layout.ext)) takenStems.add(layout.key(name.slice(0, -layout.ext.length)));
+    }
+  }
+  const unbridged: string[] = [];
   for (const src of inPlace) {
     const fileName = path.basename(src);
     const stem = fileName.slice(0, -layout.ext.length);
-    await fs.ensureDir(compatDir);
     const rel = path.relative(compatDir, src).split(path.sep).join('/');
-    await fs.writeFile(path.join(compatDir, `${stem}${API3_TARGET_EXT}`), `${rel}\n`, 'utf8');
+    const sidecarPath = path.join(compatDir, `${stem}${API3_TARGET_EXT}`);
+    const existing = (await fs.readFile(sidecarPath, 'utf8').catch(() => '')).trim();
+    if (takenStems.has(layout.key(stem)) || (existing && layout.key(existing) !== layout.key(rel))) {
+      unbridged.push(path.relative(pluginsDir, src));
+      continue;
+    }
+    takenStems.add(layout.key(stem));
+    await fs.ensureDir(compatDir);
+    if (existing !== rel) {
+      await fs.writeFile(sidecarPath, `${rel}\n`, 'utf8');
+      logger.info(`Bridging API 3 plugin ${path.relative(pluginsDir, src)} in place through ${API3_COMPAT_DIRNAME}`);
+    }
     const dir = path.dirname(src);
     if (await readManifestStems(dir) === null) {
       // Without a manifest the core tries every DLL here, the API 3 one too
@@ -346,6 +386,10 @@ export async function syncApi3Bridge(
     } else {
       await dropFromManifest(dir, pluginsDir, stem);
     }
+  }
+  if (unbridged.length > 0) {
+    logger.warn(`Not bridging API 3 plugin(s) whose name a bridged plugin already uses: ${unbridged.join(', ')}. ` +
+      'VapourSynth skips them; only scripts that use them are affected.');
   }
   const toMove = pendingMoves.filter(src => !inPlace.includes(src));
 
@@ -397,6 +441,7 @@ export async function syncApi3Bridge(
       if (!targetRel || await layout.inspect(resolvedTarget) !== 'api3') {
         await fs.remove(sidecarPath).catch(() => {});
         await fs.remove(shimPath).catch(() => {});
+        if (targetRel) await restoreToAutoload(path.dirname(resolvedTarget), pluginsDir, path.basename(resolvedTarget), layout);
         removedStale.push(`${stem}${layout.ext}`);
         continue;
       }

@@ -44,6 +44,27 @@ describe('formatVapourSynthValidationError', () => {
     );
   });
 
+  it('does not put refused API 3 plugins ahead of an unrelated error (issue #20)', () => {
+    const output = [
+      'Warning: Plugin C:\\vk\\plugins\\bm3dcpu\\bm3dcpu.dll uses API 3, which is no longer supported.',
+      'Warning: Plugin C:\\vk\\plugins\\bm3dhip\\bm3dhip.dll uses API 3, which is no longer supported.',
+      'Script evaluation failed:',
+      'Python exception: MIGraphX: failed to parse the model',
+    ].join('\r\n');
+
+    expect(formatVapourSynthValidationError(output)).toBe(
+      'Script evaluation failed:\nPython exception: MIGraphX: failed to parse the model',
+    );
+  });
+
+  it('does not name refused API 3 plugins when vspipe stopped without an error of its own', () => {
+    const output = 'Warning: Plugin C:\\vk\\plugins\\bm3dcpu\\bm3dcpu.dll uses API 3, which is no longer supported.';
+
+    expect(formatVapourSynthValidationError(output)).toBe(
+      'VapourSynth failed before producing output. Check the log for details.',
+    );
+  });
+
   it('explains unbridged API 3 plugins instead of the misleading missing-namespace error', () => {
     const output = [
       'Warning: Plugin c:\\vk\\plugins\\EEDI2.dll uses API 3, which is no longer supported.',

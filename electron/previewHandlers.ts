@@ -21,7 +21,7 @@ import { DependencyManager } from './dependencyManager';
 import { FFmpegManager } from './ffmpegManager';
 import { VsViewManager } from './vsViewManager';
 import { PreviewSession } from './previewSession';
-import { API3_UNSUPPORTED, describeCoreTooNew } from './vapoursynthCore';
+import { api3PluginCanBeTheCause, describeApi3PluginError } from './vapoursynthCore';
 import { parseApi3PluginUses } from './api3UseWarning';
 import { buildScriptConfig, type ScriptEvaluator } from './videoJobs';
 
@@ -183,11 +183,13 @@ export function registerPreviewHandlers(
       try {
         outputs = await session.open(scriptPath, PREVIEW_CACHE_MB);
       } catch (error) {
-        // A core too new for the installed plugins only says so on stderr;
-        // the traceback it leads to names the wrong cause.
-        if (!superseded() && API3_UNSUPPORTED.test(session.recentStderr)) {
-          const errorMsg = error instanceof Error ? error.message : String(error);
-          throw new Error(`${describeCoreTooNew()}\n\n${errorMsg}`);
+        // A refused API 3 plugin only says so on stderr; the missing-namespace
+        // traceback it leads to names the wrong cause. With any other error
+        // its notice is noise: the core skipped the plugin and carried on.
+        const errorMsg = error instanceof Error ? error.message : String(error);
+        if (!superseded() && !errorMsg.includes('API 3')
+          && api3PluginCanBeTheCause(`${session.recentStderr}\n${errorMsg}`)) {
+          throw new Error(`${describeApi3PluginError(session.recentStderr)}\n\n${errorMsg}`);
         }
         throw error;
       }

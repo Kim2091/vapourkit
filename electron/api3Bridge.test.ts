@@ -189,6 +189,66 @@ describe('syncApi3Bridge', () => {
     expect(after.removedStale).toContain('vsort.dll');
     await expect(fs.access(path.join(compat, 'vsort.api3target'))).rejects.toThrow();
     await expect(fs.access(path.join(compat, 'vsort.dll'))).rejects.toThrow();
+    // ...and hands it back to the autoloader the bridge took it from.
+    expect(await fs.readFile(path.join(pluginsDir, 'ort', 'manifest.vs'), 'utf8')).toBe('[VapourSynth Manifest V1]\nvsort\n');
+  });
+
+  describe('the BM3D wheels vsjetpack[full,amd] installs (issue #20)', () => {
+    const read = (rel: string) => fs.readFile(path.join(pluginsDir, rel), 'utf8');
+    const exists = (rel: string) => fs.access(path.join(pluginsDir, rel)).then(() => true, () => false);
+    const sync = () => syncApi3Bridge(pluginsDir, { bridgeSourceDir: bridgeDir, platform: 'win32' });
+
+    // The layout of the vapoursynth-bm3dcpu 2.17 and vapoursynth-bm3dhip
+    // 2.17.5 win_amd64 wheels; both plugin DLLs export API 3 only.
+    beforeEach(async () => {
+      await fs.mkdir(path.join(pluginsDir, 'bm3dcpu'));
+      await fs.writeFile(path.join(pluginsDir, 'bm3dcpu', 'bm3dcpu.dll'), makeFakePeDll(['VapourSynthPluginInit']));
+      await fs.writeFile(path.join(pluginsDir, 'bm3dcpu', 'bm3dcpu.zn4.dll'), makeFakePeDll(['VapourSynthPluginInit']));
+      await fs.writeFile(path.join(pluginsDir, 'bm3dcpu', 'manifest.vs'), '[VapourSynth Manifest V1]\nbm3dcpu\n');
+      await fs.mkdir(path.join(pluginsDir, 'bm3dhip'));
+      await fs.writeFile(path.join(pluginsDir, 'bm3dhip', 'bm3dhip.dll'), makeFakePeDll(['VapourSynthPluginInit']));
+      await fs.writeFile(path.join(pluginsDir, 'bm3dhip', 'amdhip64_7.dll'), makeFakePeDll(['hipInit']));
+      await fs.writeFile(path.join(pluginsDir, 'bm3dhip', 'manifest.vs'), '[VapourSynth Manifest V1]\nbm3dhip\n');
+    });
+
+    it('bridges both in place and takes them out of their manifests', async () => {
+      const res = await sync();
+
+      expect([...res.wrapped].sort()).toEqual(['bm3dcpu.dll', 'bm3dhip.dll']);
+      expect(await read('api3_compat/bm3dhip.api3target')).toBe('../bm3dhip/bm3dhip.dll\n');
+      expect(await read('api3_compat/manifest.vs')).toBe('[VapourSynth Manifest V1]\nbm3dcpu\nbm3dhip\n');
+      // bm3dhip.dll imports the amdhip64_7.dll beside it
+      expect(await exists('bm3dhip/bm3dhip.dll')).toBe(true);
+      expect(await read('bm3dhip/manifest.vs')).toBe('[VapourSynth Manifest V1]\n');
+      expect(await read('bm3dcpu/manifest.vs')).toBe('[VapourSynth Manifest V1]\n');
+    });
+
+    it('repeats the fix after a pip reinstall restores a manifest', async () => {
+      await sync();
+      await fs.writeFile(path.join(pluginsDir, 'bm3dcpu', 'manifest.vs'), '[VapourSynth Manifest V1]\nbm3dcpu\n');
+      expect([...(await sync()).wrapped].sort()).toEqual(['bm3dcpu.dll', 'bm3dhip.dll']);
+      expect(await read('bm3dcpu/manifest.vs')).toBe('[VapourSynth Manifest V1]\n');
+    });
+
+    it('drops the sidecar when the package is uninstalled', async () => {
+      await sync();
+      await fs.rm(path.join(pluginsDir, 'bm3dhip'), { recursive: true });
+
+      const res = await sync();
+      expect(res.wrapped).toEqual(['bm3dcpu.dll']);
+      expect(await exists('api3_compat/bm3dhip.api3target')).toBe(false);
+      expect(await exists('api3_compat/bm3dhip.dll')).toBe(false);
+    });
+
+    it('leaves a second plugin with a taken name unbridged instead of repointing the shim', async () => {
+      await fs.writeFile(path.join(pluginsDir, 'bm3dcpu.dll'), makeFakePeDll(['VapourSynthPluginInit']));
+
+      const res = await sync();
+      expect([...res.wrapped].sort()).toEqual(['bm3dcpu.dll', 'bm3dhip.dll']);
+      expect(await exists('api3_compat/targets/bm3dcpu.dll')).toBe(true);
+      expect(await exists('api3_compat/bm3dcpu.api3target')).toBe(false);
+      expect(await read('bm3dcpu/manifest.vs')).toBe('[VapourSynth Manifest V1]\nbm3dcpu\n');
+    });
   });
 });
 

@@ -1,5 +1,5 @@
 import { filterFailureHint } from './filterDiagnostics';
-import { API3_UNSUPPORTED, describeApi3PluginError } from './vapoursynthCore';
+import { api3PluginCanBeTheCause, describeApi3PluginError } from './vapoursynthCore';
 
 // VapourSynth emits one of these non-fatal notices for every legacy API3
 // plugin it autoloads. They are kept in the full vspipe log, but must not
@@ -31,12 +31,12 @@ export function stripPluginLoadWarnings(output: string): string {
 /**
  * Removes known non-fatal VapourSynth plugin startup warnings from an error
  * presented to the user. All other warnings, output, and tracebacks remain.
- * A core past the pin gets its explanation first.
+ * A missing namespace with refused API 3 plugins gets their explanation first.
  */
 export function formatVapourSynthValidationError(output: string): string {
   const filtered = stripPluginLoadWarnings(output);
 
-  if (API3_UNSUPPORTED.test(output)) {
+  if (api3PluginCanBeTheCause(output)) {
     const explanation = describeApi3PluginError(output);
     return filtered ? `${explanation}\n\n${filtered}` : explanation;
   }
