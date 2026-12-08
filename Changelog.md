@@ -32,6 +32,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - **Include encoder** sends the frames through your video encoder settings, without audio or a file, to see whether encoding is the limit.
 - **Time models alone** runs each TensorRT model by itself afterwards, on the GPU with no copies, at the same size and streams, and says how much of that the run reached.
 - Copy the report as text or save it as JSON. Every report is also kept with the logs.
+- **Fixed since RC2:** a profile run that failed before it started left nvidia-smi running.
 
 ### AviSynth plugins (Windows)
 - Plugins → AviSynth plugins imports 64-bit C++ AviSynth and AviSynth+ plugin DLLs through VapourSynth's `core.avs`. Each function that takes one clip becomes a filter template under AviSynth, with its arguments as settings. Empty settings use the plugin's defaults.

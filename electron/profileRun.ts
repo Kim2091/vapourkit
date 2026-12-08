@@ -67,7 +67,8 @@ const lastLines = (text: string, count = 6) => text.trim().split(/\r?\n|\r/).fil
 export async function runProfile(options: ProfileRunOptions): Promise<{ report: ProfileReport; text: string }> {
   const graphPath = profileGraphPathFor(options.scriptPath);
   const monitor = options.monitor;
-  let monitored = false;
+  // Abandoned unless the run finishes: also when it fails before vspipe starts.
+  let monitored = !!monitor;
   try {
     const stages = profileStages(await fs.promises.readFile(options.scriptPath, 'utf8'));
     if (stages.length === 0) throw new Error('The script was not made for a profile run.');
@@ -104,7 +105,6 @@ export async function runProfile(options: ProfileRunOptions): Promise<{ report: 
         ffmpeg.stderr?.on('data', (data: Buffer) => { ffmpegOutput = (ffmpegOutput + data.toString()).slice(-MAX_STDERR); });
       }
       times.startedAt = Date.now();
-      monitored = !!monitor;
       monitor?.started({ vspipe: vspipe.pid, ffmpeg: ffmpeg?.pid });
 
       let output = '';

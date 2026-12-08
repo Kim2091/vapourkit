@@ -119,6 +119,21 @@ describe('runProfile', () => {
     await expect(runProfile({ vspipePath: path.join(dir, 'no-such-vspipe'), scriptPath, window: { start: 0, end: 9 } })).rejects.toThrow(/not made for a profile run/);
   });
 
+  it('abandons the monitor when the run fails before vspipe starts', async () => {
+    const events: string[] = [];
+    const monitor: ProfileMonitor = {
+      started: () => events.push('started'), firstFrame: () => {}, lastFrame: () => {},
+      finish: () => { throw new Error('not expected'); }, abandon: () => events.push('abandoned'),
+    };
+    const plain = path.join(dir, 'plain.vpy');
+    fs.writeFileSync(plain, 'import vapoursynth as vs\n');
+    const missing = path.join(dir, 'missing.vpy');
+    for (const scriptPath of [plain, missing]) {
+      await expect(runProfile({ vspipePath: path.join(dir, 'no-such-vspipe'), scriptPath, window: { start: 0, end: 9 }, monitor })).rejects.toThrow();
+    }
+    expect(events).toEqual(['abandoned', 'abandoned']);
+  });
+
   it('fails when vspipe cannot be started, and leaves no graph file', async () => {
     const scriptPath = path.join(dir, 'p.vpy');
     fs.writeFileSync(scriptPath, SCRIPT);

@@ -27,7 +27,7 @@ import { addModelCeilings, hasTensorRtModel } from './modelCeiling';
 import { HOST } from './platform/host';
 import { startProfileMonitor } from './profileMonitor';
 import { formatProfileReport, type ProfileReport } from './profileReport';
-import { runProfile } from './profileRun';
+import { runProfile, type ProfileMonitor } from './profileRun';
 import { QueueItemLogger } from './queueItemLogger';
 import type { VapourSynthScriptGenerator } from './scriptGenerator';
 import { UpscaleExecutor } from './upscaleExecutor';
@@ -76,6 +76,8 @@ export function registerProfileHandlers(
       itemLogger.write(message);
     };
     let scriptPath: string | null = null;
+    // Stopped in finally too: a run that fails before it starts never stops it.
+    let monitor: ProfileMonitor | null = null;
     try {
       progress({ phase: 'script', message: 'Writing the measuring script' });
       const { timeline } = request;
@@ -123,7 +125,7 @@ export function registerProfileHandlers(
 
       const env = setupVSEnvironment(pythonPath);
       const helper = path.join(getBundledBasePath(), 'include', 'vk_profile.py');
-      const monitor = await startProfileMonitor({
+      monitor = await startProfileMonitor({
         gpuDevice: gpuDeviceFor(getGpuChoice()),
         ...(HOST === 'win32' ? { python: { executable: pythonPath, script: helper, env } } : {}),
       });
@@ -175,6 +177,7 @@ export function registerProfileHandlers(
       logger.error(`Measure failed: ${message}`);
       return { success: false as const, error: message };
     } finally {
+      monitor?.abandon();
       if (scriptPath) await scriptGenerator.cleanupScript(scriptPath).catch(error => logger.warn('Script cleanup deferred:', error));
       upscaleJob.release(job);
       itemLogger.close();
