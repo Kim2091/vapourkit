@@ -70,6 +70,8 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 
 ### Performance
 - Two AI models in a row pass the picture between them in RGB. It used to be converted to YUV and straight back on the CPU, about 2 ms a frame at 1080p and 8 ms at 4K. A filter after a model, a preview tab and the end of the chain get YUV as before.
+- Idle GPU spikes are gone. The GPU meter animated for half a second after every 3-second reading, and every reading re-rendered the whole window and reloaded every open code editor. The animated frames were the load the meter then reported, so with the app open long enough it kept itself busy. An idle window now draws one frame per changed reading (about 3 frames in 12 s, was 50 to 100).
+- The grading scopes draw into one image per repaint instead of one rectangle per sample (about 23 million calls during a 6-second trackball drag, now about 700), and grade the sample once for all four scopes. Scope repaints take about half the time.
 
 ### Security
 - A strict content security policy, a sandboxed renderer and navigation guards.

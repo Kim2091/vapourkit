@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
 import CodeMirror from '@uiw/react-codemirror';
 import { python } from '@codemirror/lang-python';
 import { EditorView, Decoration, ViewPlugin, ViewUpdate, WidgetType } from '@codemirror/view';
@@ -83,6 +83,36 @@ const linkPlugin = ViewPlugin.fromClass(
   }
 );
 
+/**
+ * Module-level so it is the same object every render. react-codemirror
+ * reconfigures the whole editor whenever basicSetup, extensions or onChange
+ * change identity: re-parsing the document and rebuilding the gutter. Built
+ * inline, that happened on every render of every step card, and anything that
+ * re-rendered App (the GPU meter, every three seconds) paid it per editor.
+ */
+const BASIC_SETUP = {
+  lineNumbers: true,
+  highlightActiveLineGutter: true,
+  highlightSpecialChars: true,
+  foldGutter: false,
+  dropCursor: true,
+  allowMultipleSelections: true,
+  indentOnInput: true,
+  bracketMatching: true,
+  closeBrackets: true,
+  autocompletion: true,
+  rectangularSelection: true,
+  crosshairCursor: true,
+  highlightActiveLine: true,
+  highlightSelectionMatches: true,
+  closeBracketsKeymap: true,
+  searchKeymap: true,
+  foldKeymap: false,
+  completionKeymap: true,
+  lintKeymap: true,
+  drawSelection: true,
+} as const;
+
 export const PythonCodeEditor = memo(({
   value,
   onChange,
@@ -92,7 +122,6 @@ export const PythonCodeEditor = memo(({
   minHeight = '120px',
   className = '',
 }: PythonCodeEditorProps) => {
-  console.log('rerendering PythonCodeEditor');
   const editorRef = useRef<any>(null);
 
   // Create custom dark theme with syntax highlighting
@@ -170,14 +199,21 @@ export const PythonCodeEditor = memo(({
     { tag: t.invalid, color: '#ff0000' },
   ]), []);
 
-  // Create extensions array
-  const extensions: Extension[] = [
+  // Stable for the same reason as BASIC_SETUP: a new array (and a new
+  // python() language instance) per render reconfigured the editor each time.
+  const extensions = useMemo<Extension[]>(() => [
     python(),
     linkPlugin,
     EditorView.lineWrapping,
     customDarkTheme,
     syntaxHighlighting(customHighlightStyle),
-  ];
+  ], [customDarkTheme, customHighlightStyle]);
+
+  // Callers pass an inline arrow; read it through a ref so a new one does not
+  // count as a new onChange to react-codemirror.
+  const onChangeRef = useRef(onChange);
+  onChangeRef.current = onChange;
+  const handleChange = useCallback((next: string) => onChangeRef.current(next), []);
 
   // Handle auto-resize
   useEffect(() => {
@@ -199,31 +235,10 @@ export const PythonCodeEditor = memo(({
         value={value}
         height="auto"
         extensions={extensions}
-        onChange={onChange}
+        onChange={handleChange}
         onBlur={onBlur}
         editable={!disabled}
-        basicSetup={{
-          lineNumbers: true,
-          highlightActiveLineGutter: true,
-          highlightSpecialChars: true,
-          foldGutter: false,
-          dropCursor: true,
-          allowMultipleSelections: true,
-          indentOnInput: true,
-          bracketMatching: true,
-          closeBrackets: true,
-          autocompletion: true,
-          rectangularSelection: true,
-          crosshairCursor: true,
-          highlightActiveLine: true,
-          highlightSelectionMatches: true,
-          closeBracketsKeymap: true,
-          searchKeymap: true,
-          foldKeymap: false,
-          completionKeymap: true,
-          lintKeymap: true,
-          drawSelection: true,
-        }}
+        basicSetup={BASIC_SETUP}
         placeholder={placeholder}
         style={{
           opacity: disabled ? 0.5 : 1,

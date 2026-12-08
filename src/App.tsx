@@ -69,7 +69,6 @@ import { useAccentColor } from './hooks/useAccentColor';
 import { useMainColor } from './hooks/useMainColor';
 import { useDiscordRichPresence } from './hooks/useDiscordRichPresence';
 import { useDiscordActivity } from './hooks/useDiscordActivity';
-import { useGpuStats } from './hooks/useGpuStats';
 import { useResizableColumn } from './hooks/useResizableColumn';
 import { useGradeWorkspace } from './hooks/useGradeWorkspace';
 import { useLutImport } from './hooks/useLutImport';
@@ -101,9 +100,6 @@ function parseFrameSize(resolution: string | undefined): { width: number; height
 function App() {
   // Ref to preserve scroll position in right panel
   const rightPanelRef = useRef<HTMLDivElement>(null);
-
-  // GPU stats polling (always-on, independent of processing)
-  const gpuStats = useGpuStats();
 
   // Runtime TensorRT engine builds happening inside vspipe. These take minutes
   // and produce no other feedback, so the main process forwards the [vk-build]
@@ -1724,7 +1720,6 @@ function App() {
           onUndo={handleUndo}
           onRedo={handleRedo}
           privacyMode={privacyMode}
-          gpuStats={gpuStats}
         />
 
         {/* Notification Bar for Uninitialized Models */}

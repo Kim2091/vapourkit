@@ -12,6 +12,7 @@ import { memo, useMemo, useState, useRef, useEffect, type ReactNode } from 'reac
 import { Cpu, ChevronDown, Check, X, FileCheck2, Undo, Redo, Lock, FolderOpen, Download, Upload } from 'lucide-react';
 import type { BackendId } from '../electron.d';
 import { BACKENDS, getBackendDescriptor } from '../utils/backends';
+import { useGpuStats } from '../hooks/useGpuStats';
 
 interface TitleStripProps {
   isProcessing: boolean;
@@ -29,7 +30,6 @@ interface TitleStripProps {
   onUndo?: () => void;
   onRedo?: () => void;
   privacyMode: boolean;
-  gpuStats?: { gpuMemoryUsed: number; gpuMemoryTotal: number; gpuUtilization: number } | null;
 }
 
 const WORKFLOW_BTN = 'inline-flex items-center gap-1.5 h-[26px] px-2 rounded-md border border-ink-750 bg-ink-850 text-[12px] text-ink-400 hover:text-ink-200 hover:border-ink-700 transition-colors flex-shrink-0 disabled:opacity-40 disabled:cursor-not-allowed focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500';
@@ -50,7 +50,10 @@ const Meter = ({ label, percent, value, tone }: {
   <div className="flex items-center gap-1.5">
     <span className="text-[10px] font-display uppercase tracking-[0.1em] text-ink-500 leading-none">{label}</span>
     <div className="w-[60px] h-[5px] rounded-full bg-ink-800 overflow-hidden">
-      <div className={`h-full rounded-full transition-all duration-500 ${tone.bar}`} style={{ width: `${percent}%` }} />
+      {/* No tween. A 500ms width transition ran a burst of animation frames
+          (layout, paint, composite) after every 3s poll, which is the GPU
+          load the meter then reported, which moved the bar again. */}
+      <div className={`h-full rounded-full ${tone.bar}`} style={{ width: `${Math.min(100, Math.max(0, percent))}%` }} />
     </div>
     <span className={`text-[12px] font-medium tabular-nums ${tone.text}`}>{value}</span>
   </div>
@@ -71,8 +74,10 @@ export const TitleStrip = memo<TitleStripProps>(({
   onUndo,
   onRedo,
   privacyMode,
-  gpuStats,
 }: TitleStripProps) => {
+  // Polled here rather than in App, so a reading re-renders this strip and
+  // nothing else.
+  const gpuStats = useGpuStats();
   const vramPercent = useMemo(() => {
     if (gpuStats?.gpuMemoryUsed != null && gpuStats?.gpuMemoryTotal) {
       return Math.round((gpuStats.gpuMemoryUsed / gpuStats.gpuMemoryTotal) * 100);
