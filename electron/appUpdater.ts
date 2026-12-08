@@ -29,6 +29,7 @@ import {
   swapPaths,
   swapScriptArgs,
   takeSwapResult,
+  writeSwapPlan,
   type PendingSwap,
 } from './portableSwap';
 
@@ -179,6 +180,14 @@ async function stagePortable(archive: string, version: string): Promise<{ root: 
 async function swapPortable(staged: { root: string; version: string }): Promise<UpdateResult> {
   const paths = swapPaths(installDir());
   const pending: PendingSwap = { version: staged.version, from: app.getVersion() };
+  // Only the app's own files are swapped; the user's beside the exe stay.
+  try {
+    const plan = writeSwapPlan(paths, staged.root, exeName());
+    logger.info(`Swap plan: moving out ${plan.moveOut.join(', ')}${plan.keepAside.length ? `; keeping ${plan.keepAside.map(k => `${k.name} as ${k.as}`).join(', ')}` : ''}`);
+  } catch (error) {
+    logger.warn('Could not plan the portable swap:', error);
+    return { success: false, error: `The update could not be prepared: ${error instanceof Error ? error.message : String(error)}` };
+  }
   await fs.promises.writeFile(paths.script, SWAP_SCRIPT, 'utf8');
   await fs.promises.writeFile(paths.pending, JSON.stringify(pending), 'utf8');
   await fs.promises.rm(paths.result, { force: true });

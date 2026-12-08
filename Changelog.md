@@ -65,6 +65,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 ### Updates and installation
 - Update from inside the app. The portable build updates in place and rolls back if the update fails.
 - **Fixed since RC2:** a Setup install on Windows was taken for the portable build, so an in-app update would have swapped the folder and removed the uninstaller instead of running the installer.
+- **Fixed since RC2:** updating the portable build deleted everything you kept beside `Vapourkit.exe` (a `models` or `output` folder, finished videos). The update now replaces only the app's own files and leaves the rest where it is. Something of yours with the same name as a file in the new build is kept beside it as "name (before update)". The version you update from does the swap, so this holds for updates from 2.2.0 on; an RC updating itself to 2.2.0 still runs its old swap, so move your own files out of its folder first.
 - A release candidate is offered the release it leads to (2.2.0-RC2 is offered 2.2.0). It used to wait for the next version after that.
 - The Python environment is locked per platform, GPU vendor and Python version, and repaired at launch when it drifts from the lock.
 - Electron 45.

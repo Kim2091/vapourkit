@@ -7,15 +7,20 @@
 //
 //   1. The verified archive is extracted into .vapourkit-update\staging,
 //      inside the install folder so every move stays on one volume.
-//   2. The script waits for Vapourkit to exit, moves everything in the
-//      install folder except data\ (and its own folder) into backup\, and
-//      moves the staged files in. A file still locked a moment after exit
-//      (antivirus, Explorer) undoes the moves and retries.
+//   2. The script waits for Vapourkit to exit, moves the app's own files in
+//      the install folder into backup\, and moves the staged files in. Which
+//      entries are the app's is planned beforehand (planSwap): the ones a
+//      Vapourkit build ships, and whatever the new build has a name for.
+//      Anything else beside the exe (the user's own folders and files) is
+//      left where it is. A file still locked a moment after exit (antivirus,
+//      Explorer) undoes the moves and retries.
 //   3. It starts the new version, which writes `confirmed` once its window
 //      has loaded (confirmPortableUpdate). If that file does not appear, or
 //      the new version exits first, the script removes the new files, puts
 //      the backup back and starts the old version, which tells the user.
-//   4. On success it deletes backup\ and staging\.
+//   4. On success it deletes backup\ and staging\, after renaming back into
+//      the install folder anything of the user's that the new build took the
+//      name of, and lists what it installed (installed.txt) for the next swap.
 //
 // data\ (Python, plugins, models, settings) is never moved, so nothing is
 // reinstalled either way. result.json and swap.log stay behind for the next
@@ -36,6 +41,10 @@ export interface SwapPaths {
   confirmed: string;
   result: string;
   log: string;
+  /** What the script moves out and keeps (planSwap), as JSON. */
+  plan: string;
+  /** The entries the last confirmed swap installed, one per line. */
+  installed: string;
 }
 
 export function swapPaths(installDir: string): SwapPaths {
@@ -50,6 +59,8 @@ export function swapPaths(installDir: string): SwapPaths {
     confirmed: join(workDir, 'confirmed'),
     result: join(workDir, 'result.json'),
     log: join(workDir, 'swap.log'),
+    plan: join(workDir, 'plan.json'),
+    installed: join(workDir, 'installed.txt'),
   };
 }
 
@@ -87,6 +98,85 @@ export function stagedRoot(
     if (exists(join(inner, exeName))) return inner;
   }
   return null;
+}
+
+/**
+ * The top-level entries of the Windows portable build besides the exe, as
+ * electron-builder lays them out for the Electron versions Vapourkit has
+ * shipped with (the 7z is win-unpacked). An entry of these names in the
+ * install folder is the app's own and is replaced by an update.
+ */
+export const APP_ENTRIES: readonly string[] = [
+  'chrome_100_percent.pak', 'chrome_200_percent.pak', 'd3dcompiler_47.dll', 'dxcompiler.dll', 'dxil.dll',
+  'electron_wer.dll', 'ffmpeg.dll', 'icudtl.dat', 'libEGL.dll', 'libGLESv2.dll', 'LICENSE.electron.txt',
+  'LICENSES.chromium.html', 'locales', 'resources', 'resources.pak', 'snapshot_blob.bin', 'swiftshader',
+  'v8_context_snapshot.bin', 'vk_swiftshader.dll', 'vk_swiftshader_icd.json', 'vulkan-1.dll',
+];
+
+/** Entries the swap never touches: the data folder and the swap's own folder. */
+const NEVER_MOVED = ['data', SWAP_DIR_NAME];
+
+export interface SwapPlan {
+  /** Entries of the install folder that go to backup\ while the new build moves in. */
+  moveOut: string[];
+  /**
+   * Of those, the ones no Vapourkit build put there but the new build has a
+   * name for: the user's. Once the swap is confirmed each is moved back
+   * into the install folder under `as` instead of being deleted.
+   */
+  keepAside: { name: string; as: string }[];
+}
+
+/**
+ * Which entries of the install folder the swap moves out: the app's own
+ * (APP_ENTRIES, the exe, and what the last swap installed) and anything the
+ * new build has a name for. Everything else (a `models` or `output` folder,
+ * finished videos) stays where it is. Windows names are compared without
+ * case.
+ */
+export function planSwap(
+  installEntries: readonly string[],
+  stagedEntries: readonly string[],
+  previouslyInstalled: readonly string[],
+  exe: string,
+): SwapPlan {
+  const key = (name: string) => name.toLowerCase();
+  const never = new Set(NEVER_MOVED.map(key));
+  const ours = new Set([...APP_ENTRIES, ...previouslyInstalled, exe].map(key));
+  const staged = new Set(stagedEntries.map(key));
+  const taken = new Set([...installEntries, ...stagedEntries].map(key));
+  const moveOut: string[] = [];
+  const keepAside: { name: string; as: string }[] = [];
+  for (const name of installEntries) {
+    const k = key(name);
+    if (never.has(k) || (!ours.has(k) && !staged.has(k))) continue;
+    moveOut.push(name);
+    if (ours.has(k)) continue;
+    const dot = name.lastIndexOf('.');
+    const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ''];
+    let as = `${stem} (before update)${ext}`;
+    for (let i = 2; taken.has(key(as)); i++) as = `${stem} (before update ${i})${ext}`;
+    taken.add(key(as));
+    keepAside.push({ name, as });
+  }
+  return { moveOut, keepAside };
+}
+
+/** The entries the last confirmed swap installed; empty when none is recorded. */
+export function readInstalledList(paths: SwapPaths): string[] {
+  try {
+    return fs.readFileSync(paths.installed, 'utf8').replace(/^\uFEFF/, '')
+      .split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  } catch {
+    return [];
+  }
+}
+
+/** Plans the swap of `stagedRootDir` into the install folder and writes the plan for the script. */
+export function writeSwapPlan(paths: SwapPaths, stagedRootDir: string, exe: string): SwapPlan {
+  const plan = planSwap(fs.readdirSync(paths.installDir), fs.readdirSync(stagedRootDir), readInstalledList(paths), exe);
+  fs.writeFileSync(paths.plan, JSON.stringify(plan), 'utf8');
+  return plan;
 }
 
 /** Arguments for powershell.exe to run the swap script. */
@@ -157,6 +247,8 @@ $confirm = Join-Path $WorkDir 'confirmed'
 $pending = Join-Path $WorkDir 'pending.json'
 $resultFile = Join-Path $WorkDir 'result.json'
 $logFile = Join-Path $WorkDir 'swap.log'
+$planFile = Join-Path $WorkDir 'plan.json'
+$installedFile = Join-Path $WorkDir 'installed.txt'
 $keep = @('data', (Split-Path -Leaf $WorkDir))
 $version = ''
 try { $version = (Get-Content -LiteralPath $pending -Raw | ConvertFrom-Json).version } catch { }
@@ -169,12 +261,16 @@ function Finish([string]$outcome, [string]$detail) {
   @{ outcome = $outcome; detail = $detail; version = $version } | ConvertTo-Json | Set-Content -LiteralPath $resultFile -Encoding UTF8
   Remove-Item -LiteralPath $pending -Force -ErrorAction SilentlyContinue
 }
-function Move-Children([string]$from, [string]$to, [string[]]$skip, [System.Collections.ArrayList]$moved) {
+# Moves the named entries of $from (all of them when $names is $null) into $to.
+function Move-Children([string]$from, [string]$to, $names, [System.Collections.ArrayList]$moved) {
   New-Item -ItemType Directory -Force -Path $to | Out-Null
-  foreach ($item in @(Get-ChildItem -LiteralPath $from -Force)) {
-    if ($skip -contains $item.Name) { continue }
-    Move-Item -LiteralPath $item.FullName -Destination (Join-Path $to $item.Name)
-    [void]$moved.Add($item.Name)
+  if ($null -eq $names) { $names = @(Get-ChildItem -LiteralPath $from -Force | ForEach-Object { $_.Name }) }
+  foreach ($name in @($names)) {
+    if ($keep -contains $name) { continue }
+    $source = Join-Path $from $name
+    if (-not (Test-Path -LiteralPath $source)) { continue }
+    Move-Item -LiteralPath $source -Destination (Join-Path $to $name)
+    [void]$moved.Add($name)
   }
 }
 # Best effort, newest first: each name goes back where it came from.
@@ -204,15 +300,26 @@ Log "swap to $version starting"
 if ($WaitPid -gt 0) {
   try { Wait-Process -Id $WaitPid -Timeout 120 -ErrorAction Stop } catch { }
 }
+# Only the app's own entries move out (planSwap); the user's stay put.
+try {
+  $plan = Get-Content -LiteralPath $planFile -Raw -Encoding UTF8 | ConvertFrom-Json
+  $moveOut = @($plan.moveOut)
+  $keepAside = @($plan.keepAside)
+} catch {
+  Finish 'failed' "The update plan could not be read: $_"
+  Start-App | Out-Null
+  exit 1
+}
 
 $out = $null
 $in = $null
+$backupHeld = $false
 for ($attempt = 1; ; $attempt++) {
   $out = New-Object System.Collections.ArrayList
   $in = New-Object System.Collections.ArrayList
   try {
-    Move-Children $InstallDir $backup $keep $out
-    Move-Children $StagedRoot $InstallDir @() $in
+    Move-Children $InstallDir $backup $moveOut $out
+    Move-Children $StagedRoot $InstallDir $null $in
     break
   } catch {
     Log "swap attempt $attempt failed: $_"
@@ -236,7 +343,21 @@ while (-not (Test-Path -LiteralPath $confirm) -and -not $app.HasExited -and (Get
 
 if (Test-Path -LiteralPath $confirm) {
   Remove-Item -LiteralPath $confirm -Force -ErrorAction SilentlyContinue
-  Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue
+  # The user's own entries that the new build took the name of go back beside it, renamed.
+  foreach ($entry in $keepAside) {
+    if (-not $entry -or -not $entry.name) { continue }
+    $kept = Join-Path $backup $entry.name
+    if (-not (Test-Path -LiteralPath $kept)) { continue }
+    try {
+      Move-Item -LiteralPath $kept -Destination (Join-Path $InstallDir $entry.as)
+      Log "kept $($entry.name) as $($entry.as)"
+    } catch {
+      Log "could not keep $($entry.name) (left in $backup): $_"
+      $backupHeld = $true
+    }
+  }
+  if (-not $backupHeld) { Remove-Item -LiteralPath $backup -Recurse -Force -ErrorAction SilentlyContinue }
+  try { $in | Set-Content -LiteralPath $installedFile -Encoding UTF8 } catch { Log "could not list the installed files: $_" }
   Remove-Item -LiteralPath (Join-Path $WorkDir 'staging') -Recurse -Force -ErrorAction SilentlyContinue
   Finish 'updated' ''
   exit 0
