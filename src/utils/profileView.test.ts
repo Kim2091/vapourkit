@@ -2,7 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { describe, expect, it } from 'vitest';
 import { buildProfileReport } from '../../electron/profileReport';
-import type { ProfileStage } from '../../electron/scriptRenderer';
+import type { ProfileStage } from '../../electron/profileTypes';
 import { fill, headlineFigures, insideText, nodeLabel, profileSteps } from './profileView';
 
 const dir = path.join(__dirname, '..', '..', 'electron', '__fixtures__', 'profile');

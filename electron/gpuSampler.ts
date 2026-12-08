@@ -15,6 +15,7 @@
 
 import { spawn, type ChildProcess } from 'child_process';
 import type { GpuChoice } from './gpuSelection';
+import type { GpuFigures, GpuSummary } from './profileTypes';
 
 const NVIDIA_VENDOR_ID = 0x10de;
 
@@ -166,30 +167,8 @@ export class GpuSampler {
   }
 }
 
-export interface GpuFigures {
-  samples: number;
-  /** utilization.gpu, averaged. */
-  utilisation: number | null;
-  /** utilization.memory: how busy the memory controller was, not how full VRAM is. */
-  memoryActivity: number | null;
-  /** utilization.encoder: NVENC. One saturated session read 45 to 50% on an RTX 5080. */
-  encoder: number | null;
-  decoder: number | null;
-  /** The most VRAM in use, MiB. */
-  memoryUsedMiB: number | null;
-  memoryTotalMiB: number | null;
-}
-
-export interface GpuSummary {
-  /** The GPU asked for: a UUID, a PCI address or an index. */
-  device: string;
-  /** From the first frame to vspipe's exit. */
-  steady: GpuFigures;
-  /** From the start of the run to its first frame: script evaluation and engine loading. */
-  startup: GpuFigures;
-  /** Before vspipe started: what other programs were doing with the GPU. */
-  before: GpuFigures;
-}
+// Defined in profileTypes.ts, which the renderer can import.
+export type { GpuFigures, GpuSummary } from './profileTypes';
 
 const mean = (values: number[]) => (values.length > 0 ? values.reduce((sum, value) => sum + value, 0) / values.length : null);
 

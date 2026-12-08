@@ -18,9 +18,7 @@
 // against what it can hold: its streams for a model, one for a serial filter,
 // the thread pool for everything else.
 
-import type { ProfileStage } from './scriptRenderer';
-import type { GpuSummary } from './gpuSampler';
-import type { ProcessCpu } from './processCpu';
+import type { GpuSummary, ProcessCpu, ProfileStage } from './profileTypes';
 
 export interface TimingNode {
   id: string;

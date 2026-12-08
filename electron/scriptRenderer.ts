@@ -28,6 +28,7 @@ import {
   type Chain,
   type SideChainAlignment,
 } from './chainGraph';
+import type { ProfileStage } from './profileTypes';
 
 export type ModelType = 'vsr' | 'image';
 
@@ -171,20 +172,8 @@ export interface ScriptConfig {
   profile?: boolean;
 }
 
-/** What one marker of a profile script stands for. */
-export interface ProfileStage {
-  /** The marker's `_vk_stage` value. */
-  key: number;
-  /** The step it closes, or null for the source and the timeline. */
-  step: string | null;
-  part: 'source' | 'timeline' | 'side-source' | 'to-rgb' | 'model' | 'to-yuv' | 'filter';
-  /** The step's name as the user sees it. */
-  label: string;
-  /** '' for the main chain, otherwise the side chain or clip it belongs to. */
-  where: string;
-  /** A model's num_streams: how many threads can be at work in it. */
-  streams?: number;
-}
+// Defined in profileTypes.ts, which the renderer can import.
+export type { ProfileStage } from './profileTypes';
 
 const PROFILE_STAGES_LINE = '# vk-profile-stages: ';
 

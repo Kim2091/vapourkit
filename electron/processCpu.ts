@@ -13,6 +13,7 @@ import { spawn, type ChildProcess } from 'child_process';
 import * as fs from 'fs';
 import { HOST } from './platform/host';
 import type { Platform } from './platform/types';
+import type { ProcessCpu } from './profileTypes';
 
 /**
  * Linux reports /proc times in USER_HZ, which the kernel fixes at 100 for
@@ -115,11 +116,8 @@ export function busyThreads(readings: CpuReading[], from: number, to: number, mi
   return Math.max(0, (last.seconds - first.seconds) / wall);
 }
 
-export interface ProcessCpu {
-  name: string;
-  /** Average threads the process kept busy from the first frame to the end of the run; null when too short to tell. */
-  threads: number | null;
-}
+// Defined in profileTypes.ts, which the renderer can import.
+export type { ProcessCpu } from './profileTypes';
 
 /** Samples the CPU time of named processes over a run. */
 export class ProcessCpuSampler {
