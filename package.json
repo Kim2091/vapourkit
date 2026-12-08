@@ -72,6 +72,11 @@
     "build": {
         "appId": "com.aivideoupscaler.gui",
         "productName": "Vapourkit",
+        "publish": {
+            "provider": "github",
+            "owner": "Kim2091",
+            "repo": "vapourkit"
+        },
         "directories": {
             "output": "release"
         },

@@ -110,6 +110,16 @@ jobs:
       - name: Install the API 3 bridge build tools
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends meson ninja-build g++
       - run: npm run build:linux
+      # electron-updater reads app-update.yml in the package and latest-linux.yml
+      # in the release; build.publish in package.json makes electron-builder
+      # write both without a token.
+      - name: Check the updater metadata was written
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          test -s release/linux-unpacked/resources/app-update.yml
+          test -s release/latest-linux.yml
+          grep -q "Vapourkit-$version-x86_64.AppImage" release/latest-linux.yml
       - name: Check the AppImage carries the Linux API 3 bridge
         shell: bash
         run: |
@@ -180,6 +190,12 @@ jobs:
             if (!(Test-Path $file) -or (Get-Item $file).Length -eq 0) { throw "Missing package: $file" }
             Get-FileHash $file -Algorithm SHA256 | Format-List
           }
+          # The updater metadata: app-update.yml in the package, latest.yml and
+          # the blockmap beside the installer (build.publish in package.json).
+          foreach ($file in @("release/win-unpacked/resources/app-update.yml", "release/latest.yml", "release/Vapourkit-$version-SETUP.exe.blockmap")) {
+            if (!(Test-Path $file) -or (Get-Item $file).Length -eq 0) { throw "Missing updater metadata: $file" }
+          }
+          if (!(Select-String -Path release/latest.yml -SimpleMatch "Vapourkit-$version-SETUP.exe" -Quiet)) { throw 'latest.yml does not name the installer' }
           $app = Start-Process -FilePath "$PWD/release/win-unpacked/Vapourkit.exe" -ArgumentList '--version' -PassThru
           if (!$app.WaitForExit(30000)) {
             Stop-Process -Id $app.Id -Force
