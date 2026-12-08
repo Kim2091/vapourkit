@@ -31,7 +31,6 @@ export interface UpdateModeInput {
   execPath: string;
   /** process.resourcesPath */
   resourcesPath: string;
-  productName: string;
   exists: (file: string) => boolean;
   readFile: (file: string) => string;
   /** Whether the current user can replace this file. */
@@ -60,8 +59,12 @@ export function detectUpdateMode(input: UpdateModeInput): UpdateMode {
   if (input.platform === 'win32') {
     // The NSIS installer leaves its uninstaller beside the executable; the
     // portable archive has none. (Both carry app-update.yml, so that file
-    // cannot tell them apart.)
-    const uninstaller = path.win32.join(path.win32.dirname(input.execPath), `Uninstall ${input.productName}.exe`);
+    // cannot tell them apart.) electron-builder names both after the same
+    // productFilename: "Vapourkit.exe" and "Uninstall Vapourkit.exe". That is
+    // build.productName, which the packaged package.json does not carry, so
+    // app.getName() ("vapourkit-gui") cannot name the uninstaller.
+    const exe = path.win32.basename(input.execPath).replace(/\.exe$/i, '');
+    const uninstaller = path.win32.join(path.win32.dirname(input.execPath), `Uninstall ${exe}.exe`);
     return input.exists(uninstaller) ? 'auto' : 'portable';
   }
   if (input.platform === 'linux') {
@@ -72,14 +75,13 @@ export function detectUpdateMode(input: UpdateModeInput): UpdateMode {
 }
 
 /** The mode for this process. */
-export function currentUpdateMode(app: { isPackaged: boolean; getName(): string }): UpdateMode {
+export function currentUpdateMode(app: { isPackaged: boolean }): UpdateMode {
   return detectUpdateMode({
     platform: HOST,
     isPackaged: app.isPackaged,
     env: process.env,
     execPath: process.execPath,
     resourcesPath: process.resourcesPath ?? '',
-    productName: app.getName(),
     exists: file => fs.existsSync(file),
     readFile: file => fs.readFileSync(file, 'utf8'),
     writable: file => {

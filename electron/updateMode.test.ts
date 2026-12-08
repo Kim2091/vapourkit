@@ -1,5 +1,13 @@
+import * as fs from 'fs';
+import * as path from 'path';
 import { describe, expect, it } from 'vitest';
 import { detectUpdateMode, type UpdateModeInput } from './updateMode';
+
+const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'package.json'), 'utf8')) as {
+  name: string;
+  productName?: string;
+  build: { productName: string; executableName?: string; win?: { executableName?: string } };
+};
 
 function input(overrides: Partial<UpdateModeInput> & { files?: Record<string, string> } = {}): UpdateModeInput {
   const files = overrides.files ?? {};
@@ -9,7 +17,6 @@ function input(overrides: Partial<UpdateModeInput> & { files?: Record<string, st
     env: {},
     execPath: 'C:\\Users\\me\\AppData\\Local\\Programs\\Vapourkit\\Vapourkit.exe',
     resourcesPath: 'C:\\Users\\me\\AppData\\Local\\Programs\\Vapourkit\\resources',
-    productName: 'Vapourkit',
     exists: file => file in files,
     readFile: file => files[file] ?? '',
     writable: () => true,
@@ -27,6 +34,43 @@ describe('detectUpdateMode', () => {
 
   it('is portable for the unpacked 7z build', () => {
     expect(detectUpdateMode(input({ execPath: 'D:\\Tools\\Vapourkit\\Vapourkit.exe' }))).toBe('portable');
+  });
+
+  // The folders as electron-builder lays them out. It names the executable and
+  // NSIS's uninstaller after build.productName ("${productFilename}.exe" and
+  // "Uninstall ${productFilename}.exe"); the packaged package.json has only
+  // the npm name, so app.getName() is "vapourkit-gui" and cannot name either.
+  describe('Windows layouts', () => {
+    const product = pkg.build.win?.executableName ?? pkg.build.executableName ?? pkg.build.productName;
+    const common = [`${product}.exe`, 'ffmpeg.dll', 'resources.pak', 'resources\\app.asar', 'resources\\app-update.yml', 'resources\\elevate.exe'];
+    const layout = (dir: string, names: string[]) => input({
+      execPath: `${dir}\\${product}.exe`,
+      resourcesPath: `${dir}\\resources`,
+      files: Object.fromEntries(names.map(name => [`${dir}\\${name}`, ''])),
+    });
+
+    it('keeps the npm name apart from the product name', () => {
+      // A top-level productName would move userData (~/.config/vapourkit-gui).
+      expect(pkg.productName).toBeUndefined();
+      expect(pkg.name).toBe('vapourkit-gui');
+      expect(product).toBe('Vapourkit');
+    });
+
+    it('is auto for the Setup install, wherever it was installed', () => {
+      for (const dir of ['C:\\Users\\me\\AppData\\Local\\Programs\\Vapourkit', 'E:\\Apps\\Video Tools']) {
+        expect(detectUpdateMode(layout(dir, [...common, `Uninstall ${product}.exe`]))).toBe('auto');
+      }
+    });
+
+    it('is portable for the 7z extract, wherever it was extracted, data folder and all', () => {
+      for (const dir of ['C:\\Users\\me\\AppData\\Local\\Programs\\Vapourkit', 'D:\\Vapourkit-2.2.0', 'C:\\Program Files\\Vapourkit']) {
+        expect(detectUpdateMode(layout(dir, [...common, 'data\\config\\config.json']))).toBe('portable');
+      }
+    });
+
+    it('does not take an uninstaller named after the npm name for an install', () => {
+      expect(detectUpdateMode(layout('D:\\Vapourkit', [...common, `Uninstall ${pkg.name}.exe`]))).toBe('portable');
+    });
   });
 
   it('is auto for a writable AppImage', () => {
