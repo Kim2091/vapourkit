@@ -65,6 +65,19 @@ describe('isUpdateAvailable', () => {
     expect(isUpdateAvailable('0.17.0-nightly.2026-08-10', 'v0.16.1')).toBe(false);
   });
 
+  it('offers a release candidate the release it leads to', () => {
+    expect(isUpdateAvailable('2.2.0-RC2', 'v2.2.0')).toBe(true);
+    expect(isUpdateAvailable('2.2.0-rc.1', 'v2.2.0')).toBe(true);
+    expect(isUpdateAvailable('2.2.0-beta.3', 'v2.2.0')).toBe(true);
+    expect(isUpdateAvailable('2.2.0-RC2', 'v2.2.1')).toBe(true);
+  });
+
+  it('does not offer a release candidate an older release', () => {
+    expect(isUpdateAvailable('2.2.0-RC2', 'v2.1.0')).toBe(false);
+    expect(isUpdateAvailable('2.2.0-RC2', 'v2.2.0-RC1')).toBe(false);
+    expect(isUpdateAvailable('2.2.0-RC2', 'v2.2.0-RC3')).toBe(false);
+  });
+
   it('handles cores of different lengths', () => {
     expect(isUpdateAvailable('0.16', 'v0.16.1')).toBe(true);
     expect(isUpdateAvailable('0.16.1', 'v0.16')).toBe(false);

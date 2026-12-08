@@ -64,7 +64,8 @@ export function parseVersion(version: string): ParsedVersion {
  * NaN→0, making the same-version stable release look newer — nightly users were
  * endlessly prompted to "update" to the stable build they were cut from. A
  * nightly is only offered an update once a stable release with a strictly newer
- * base version exists.
+ * base version exists. A release candidate is offered the release of its own
+ * base version.
  */
 export function isUpdateAvailable(currentVersion: string, latestVersion: string): boolean {
   const current = parseVersion(currentVersion);
@@ -78,7 +79,14 @@ export function isUpdateAvailable(currentVersion: string, latestVersion: string)
     if (latestNum < currentNum) return false;
   }
 
-  return false;
+  // A release candidate (or alpha or beta) comes before the release it
+  // leads to, so 2.2.0-RC2 is offered 2.2.0. A nightly comes after.
+  return isPreview(current.prerelease) && latest.prerelease === null;
+}
+
+/** Whether a prerelease tag marks a build before its release: rc, alpha, beta. */
+function isPreview(prerelease: string | null): boolean {
+  return prerelease !== null && /^(rc|alpha|beta)(?![a-z])/i.test(prerelease);
 }
 
 /**
