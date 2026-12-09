@@ -8,6 +8,7 @@ import { PATHS } from './constants';
 import { handleDialogResult } from './ipcUtilities';
 import { configManager } from './configManager';
 import { probeExternalTrackFile } from './videoUtils';
+import { externalFilePick } from './mediaTracks';
 
 const AUDIO_EXTENSIONS = ['mka', 'flac', 'aac', 'm4a', 'opus', 'ac3', 'eac3', 'wav', 'mp3', 'ogg', 'oga', 'dts', 'thd', 'wma'];
 const SUBTITLE_EXTENSIONS = ['srt', 'ass', 'ssa', 'sup', 'vtt', 'sub', 'idx', 'mks'];
@@ -104,35 +105,16 @@ export function registerDialogHandlers() {
 
     const filePath = result.filePaths[0];
     const ext = path.extname(filePath).slice(1).toLowerCase();
-    const probedTrack = await probeExternalTrackFile(filePath);
-    const inferredType: 'audio' | 'subtitle' =
-      probedTrack?.type === 'audio' || probedTrack?.type === 'subtitle'
-        ? probedTrack.type
-        : SUBTITLE_EXTENSIONS.includes(ext)
+    const fallbackType: 'audio' | 'subtitle' = SUBTITLE_EXTENSIONS.includes(ext)
+      ? 'subtitle'
+      : AUDIO_EXTENSIONS.includes(ext)
+        ? 'audio'
+        : kind === 'subtitle'
           ? 'subtitle'
-          : AUDIO_EXTENSIONS.includes(ext)
-            ? 'audio'
-            : kind === 'subtitle'
-              ? 'subtitle'
-              : 'audio';
-
-    const probed = probedTrack
-      ? {
-          codec: probedTrack.codec,
-          ...(probedTrack.channels !== undefined ? { channels: probedTrack.channels } : {}),
-          ...(probedTrack.channelLayout ? { channelLayout: probedTrack.channelLayout } : {}),
-          ...(probedTrack.sampleRate !== undefined ? { sampleRate: probedTrack.sampleRate } : {}),
-          ...(probedTrack.bitrateKbps !== undefined ? { bitrateKbps: probedTrack.bitrateKbps } : {}),
-          ...(probedTrack.language ? { language: probedTrack.language } : {}),
-          ...(probedTrack.title ? { title: probedTrack.title } : {}),
-        }
-      : undefined;
-
-    return {
-      path: filePath,
-      type: inferredType,
-      ...(probed ? { probed } : {}),
-    };
+          : 'audio';
+    const pick = externalFilePick(filePath, await probeExternalTrackFile(filePath), fallbackType);
+    logger.info(`External file ${filePath}: ${pick.streams.length} audio/subtitle stream(s)`);
+    return pick;
   });
 
   handleContract('selectOutputFile', async ([defaultName]) => {

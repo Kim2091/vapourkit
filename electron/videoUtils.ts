@@ -108,17 +108,17 @@ async function runFfprobeTracks(filePath: string): Promise<ContainerTrack[] | nu
 }
 
 /**
- * Probes a single external audio or subtitle file and returns its first track, or null.
+ * Probes an external audio or subtitle file: every audio and subtitle
+ * stream in it (a Matroska file can hold several of each), or none.
  */
-export async function probeExternalTrackFile(filePath: string): Promise<ContainerTrack | null> {
+export async function probeExternalTrackFile(filePath: string): Promise<ContainerTrack[]> {
   const ffprobeTracks = await runFfprobeTracks(filePath);
   if (ffprobeTracks && ffprobeTracks.length > 0) {
-    return ffprobeTracks[0];
+    return ffprobeTracks;
   }
   const output = await runFfmpegProbe(filePath);
-  if (!output) return null;
-  const fallback = parseContainerTracks(output);
-  return fallback[0] ?? null;
+  if (!output) return [];
+  return parseContainerTracks(output);
 }
 
 /**

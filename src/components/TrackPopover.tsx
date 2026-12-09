@@ -9,7 +9,7 @@
 import { memo, useEffect, useRef } from 'react';
 import type { EncodingSettings, TrackAudioCodec, VideoInfo } from '../electron.d';
 import { LOSSY_TRACK_AUDIO_CODECS, TRACK_AUDIO_CODECS, resolveAudioTrackPlan, resolveSubtitleTrackPlan } from '../../electron/mediaTracks';
-import { buildEncodingDefaults, codecLabel, patchAudioLane, patchSubtitleLane, setBurnInTrack, toggleExclusiveDefault } from '../utils/trackStudio';
+import { buildEncodingDefaults, codecLabel, formatCodecLabel, patchAudioLane, patchSubtitleLane, setBurnInTrack, toggleExclusiveDefault } from '../utils/trackStudio';
 
 export interface TrackPopoverTarget {
   kind: 'audio' | 'subtitle';
@@ -80,7 +80,8 @@ export const TrackPopover = memo<TrackPopoverProps>(({ target, video, encoding, 
     ? patchAudioLane(encoding, lane.token, tracks, changes)
     : patchSubtitleLane(encoding, lane.token, tracks, changes));
   const codec: TrackAudioCodec = audio?.codec ?? 'aac';
-  const sourceCodec = lane.sourceTrack?.codec;
+  // A track from an added file has the codec its file was probed for.
+  const sourceCodec = lane.sourceTrack?.codec ?? lane.external?.probed?.codec;
 
   // Above the name when there is room, below otherwise.
   const above = target.anchor.top > 260;
@@ -102,7 +103,7 @@ export const TrackPopover = memo<TrackPopoverProps>(({ target, video, encoding, 
           {target.kind === 'audio' ? 'A' : 'S'}{target.index + 1}
         </span>
         <span className="text-[12.5px] font-medium text-ink-100 truncate">{target.name}</span>
-        {sourceCodec && <span className="text-[10.5px] px-1.5 rounded bg-ink-800 text-ink-400 flex-shrink-0">{sourceCodec.toUpperCase()}</span>}
+        {sourceCodec && <span className="text-[10.5px] px-1.5 rounded bg-ink-800 text-ink-400 flex-shrink-0">{formatCodecLabel(sourceCodec)}</span>}
         <button
           type="button"
           disabled={disabled}
@@ -176,7 +177,7 @@ export const TrackPopover = memo<TrackPopoverProps>(({ target, video, encoding, 
 
       {subtitle && mode === 'burn' && (
         <p className="text-[10.5px] text-warn-300 leading-snug">
-          {subtitle.sourceTrack && !isTextCodec(subtitle.sourceTrack.codec)
+          {sourceCodec && !isTextCodec(sourceCodec)
             ? 'Picture subtitles are scaled to the output and laid over it. On an edited timeline they are left out.'
             : 'Drawn onto the finished picture, after every step, at the output’s size.'}
         </p>

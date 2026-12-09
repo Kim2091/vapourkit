@@ -188,6 +188,12 @@ export interface ExternalTrack {
   id: string;
   type: 'audio' | 'subtitle';
   path: string;
+  /**
+   * Which stream of its type in the file (`N:a:k` / `N:s:k`). A file with
+   * several streams is added as one track per stream; tracks saved before
+   * that have none, and mean the file's first.
+   */
+  streamIndex?: number;
   enabled: boolean;
   action?: 'copy' | 'encode';
   codec?: TrackAudioCodec;
@@ -372,6 +378,72 @@ export function normalizeSubtitleTrackRules(value: unknown): SubtitleTrackRule[]
   return [...byOrdinal.values()].sort((a, b) => a.ordinal - b.ordinal);
 }
 
+/** One audio or subtitle stream of a file the user picked to add. */
+export interface ExternalStreamPick {
+  type: 'audio' | 'subtitle';
+  /** Its place among the file's streams of its type. */
+  streamIndex: number;
+  probed?: ExternalTrackProbed;
+  isDefault: boolean;
+  forced: boolean;
+}
+
+/** A file the user picked to add, with every audio and subtitle stream in it. */
+export interface ExternalFilePick {
+  path: string;
+  streams: ExternalStreamPick[];
+}
+
+export function externalProbedOf(track: ContainerTrack): ExternalTrackProbed {
+  return {
+    codec: track.codec,
+    ...(track.channels !== undefined ? { channels: track.channels } : {}),
+    ...(track.channelLayout ? { channelLayout: track.channelLayout } : {}),
+    ...(track.sampleRate !== undefined ? { sampleRate: track.sampleRate } : {}),
+    ...(track.bitrateKbps !== undefined ? { bitrateKbps: track.bitrateKbps } : {}),
+    ...(track.language ? { language: track.language } : {}),
+    ...(track.title ? { title: track.title } : {}),
+  };
+}
+
+/**
+ * Every audio and subtitle stream of a picked file, whichever kind the user
+ * asked to add: a Matroska audio file can carry subtitles too, and leaving
+ * them behind is not what adding the file means. A file the probe could not
+ * read is taken as one stream of `fallbackType`.
+ */
+export function externalFilePick(
+  filePath: string,
+  tracks: ContainerTrack[] | null | undefined,
+  fallbackType: 'audio' | 'subtitle',
+): ExternalFilePick {
+  const usable = (tracks ?? []).filter(track => track.type === 'audio' || track.type === 'subtitle');
+  if (usable.length === 0) {
+    return { path: filePath, streams: [{ type: fallbackType, streamIndex: 0, isDefault: false, forced: false }] };
+  }
+  return {
+    path: filePath,
+    streams: usable.map(track => ({
+      type: track.type,
+      streamIndex: track.ordinal,
+      probed: externalProbedOf(track),
+      isDefault: track.isDefault,
+      forced: track.forced,
+    })),
+  };
+}
+
+/** The stream of its type in an added file a track reads: its own, or the first. */
+export function externalStreamIndex(track: Pick<ExternalTrack, 'streamIndex'>): number {
+  return track.streamIndex ?? 0;
+}
+
+/** Text subtitles with styles that name fonts, which a Matroska file may carry as attachments. */
+export function isStyledSubtitleCodec(codec: string | undefined): boolean {
+  const lower = codec?.trim().toLowerCase();
+  return lower === 'ass' || lower === 'ssa';
+}
+
 function normalizeExternalProbed(value: unknown): ExternalTrackProbed | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const raw = value as Record<string, unknown>;
@@ -410,7 +482,17 @@ export function missingExternalTracks(
 
 /** What a run that stopped on a missing added track file says. */
 export function missingExternalTrackMessage(missing: ExternalTrack[]): string {
-  const names = missing.map(track => `the added ${track.type === 'audio' ? 'audio' : 'subtitle'} file ${track.path}`);
+  // A file added with several streams is one file to put back, named once.
+  const byPath = new Map<string, Set<ExternalTrack['type']>>();
+  for (const track of missing) {
+    const types = byPath.get(track.path) ?? new Set();
+    types.add(track.type);
+    byPath.set(track.path, types);
+  }
+  const names = [...byPath].map(([file, types]) => {
+    const kind = types.size > 1 ? 'audio and subtitle' : types.has('audio') ? 'audio' : 'subtitle';
+    return `the added ${kind} file ${file}`;
+  });
   return `Cannot find ${names.join(', and ')}. Put the file back, or remove the track in Audio & Subtitles.`;
 }
 
@@ -429,12 +511,17 @@ export function normalizeExternalTracks(value: unknown): ExternalTrack[] | undef
     const trackPath = raw.path.replace(/\0/g, '').trim();
     if (!trackPath) return null;
     const probed = normalizeExternalProbed(raw.probed);
+    const streamIndex = typeof raw.streamIndex === 'number' && Number.isInteger(raw.streamIndex)
+      && raw.streamIndex >= 0 && raw.streamIndex < 1024
+      ? { streamIndex: raw.streamIndex }
+      : {};
     if (raw.type === 'audio') {
       const action = raw.action === 'encode' ? 'encode' : 'copy';
       byId.set(id, {
         id,
         type: 'audio',
         path: trackPath,
+        ...streamIndex,
         enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
         action,
         ...normalizeAudioCommon(raw),
@@ -448,6 +535,7 @@ export function normalizeExternalTracks(value: unknown): ExternalTrack[] | undef
         id,
         type: 'subtitle',
         path: trackPath,
+        ...streamIndex,
         enabled: typeof raw.enabled === 'boolean' ? raw.enabled : true,
         ...(delayMs !== undefined ? { delayMs } : {}),
         ...(language !== undefined ? { language } : {}),

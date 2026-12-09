@@ -12,6 +12,8 @@ import {
   resolveSubtitleTrackPlan,
   missingExternalTrackMessage,
   missingExternalTracks,
+  externalFilePick,
+  externalStreamIndex,
   type ContainerTrack,
   type ExternalTrack,
 } from './mediaTracks';
@@ -226,5 +228,62 @@ describe('added track files that are gone', () => {
     expect(message).toContain('audio file /gone/dub.flac');
     expect(message).toContain('subtitle file /gone/en.srt');
     expect(message).toContain('Audio & Subtitles');
+  });
+});
+
+describe('an added file with several streams', () => {
+  const ffprobe = JSON.stringify({ streams: [
+    { index: 0, codec_type: 'audio', codec_name: 'flac', channels: 2, tags: { language: 'eng', title: 'English Enhanced' }, disposition: { default: 1, forced: 0 } },
+    { index: 1, codec_type: 'audio', codec_name: 'flac', channels: 2, tags: { language: 'hin', title: 'Hindi Enhanced' }, disposition: { default: 0 } },
+    { index: 2, codec_type: 'audio', codec_name: 'ac3', channels: 2, tags: { language: 'eng', title: 'English' }, disposition: { default: 0 } },
+    { index: 3, codec_type: 'audio', codec_name: 'flac', channels: 2, tags: { language: 'hin', title: 'Hindi' }, disposition: { default: 0 } },
+    { index: 4, codec_type: 'subtitle', codec_name: 'ass', tags: { language: 'eng' }, disposition: { default: 1 } },
+    { index: 5, codec_type: 'subtitle', codec_name: 'dvd_subtitle', tags: { language: 'eng' }, disposition: { default: 0, forced: 1 } },
+    { index: 6, codec_type: 'attachment', codec_name: 'ttf', tags: { filename: 'font.ttf', mimetype: 'font/ttf' } },
+  ] });
+
+  it('offers every audio and subtitle stream, each with its place among its type', () => {
+    const pick = externalFilePick('/m/show.mka', parseFfprobeTracks(ffprobe), 'audio');
+    expect(pick.path).toBe('/m/show.mka');
+    expect(pick.streams.map(s => [s.type, s.streamIndex, s.probed?.codec, s.probed?.language, s.probed?.title ?? null])).toEqual([
+      ['audio', 0, 'flac', 'eng', 'English Enhanced'],
+      ['audio', 1, 'flac', 'hin', 'Hindi Enhanced'],
+      ['audio', 2, 'ac3', 'eng', 'English'],
+      ['audio', 3, 'flac', 'hin', 'Hindi'],
+      ['subtitle', 0, 'ass', 'eng', null],
+      ['subtitle', 1, 'dvd_subtitle', 'eng', null],
+    ]);
+    expect(pick.streams.map(s => s.isDefault)).toEqual([true, false, false, false, true, false]);
+    expect(pick.streams[5].forced).toBe(true);
+  });
+
+  it('takes a file the probe could not read as one stream of the kind asked for', () => {
+    expect(externalFilePick('/m/a.srt', [], 'subtitle').streams).toEqual([{ type: 'subtitle', streamIndex: 0, isDefault: false, forced: false }]);
+    expect(externalFilePick('/m/a.bin', null, 'audio').streams[0].type).toBe('audio');
+  });
+
+  it('keeps each track\'s stream index when settings are read back, and reads none as the first', () => {
+    const tracks = normalizeExternalTracks([
+      { id: 'a', type: 'audio', path: '/m/show.mka', streamIndex: 2, enabled: true },
+      { id: 's', type: 'subtitle', path: '/m/show.mka', streamIndex: 1, enabled: true },
+      { id: 'old', type: 'audio', path: '/m/old.flac', enabled: true },
+      { id: 'bad', type: 'audio', path: '/m/bad.flac', streamIndex: -1, enabled: true },
+    ])!;
+    expect(tracks.map(t => t.streamIndex)).toEqual([2, 1, undefined, undefined]);
+    expect(tracks.map(externalStreamIndex)).toEqual([2, 1, 0, 0]);
+  });
+
+  it('names a gone file once however many of its tracks are on', () => {
+    const tracks: ExternalTrack[] = [
+      { id: 'a0', type: 'audio', path: '/gone/show.mka', streamIndex: 0, enabled: true },
+      { id: 'a1', type: 'audio', path: '/gone/show.mka', streamIndex: 1, enabled: true },
+      { id: 's0', type: 'subtitle', path: '/gone/show.mka', streamIndex: 0, enabled: true },
+    ];
+    const missing = missingExternalTracks(tracks, () => false);
+    expect(missing).toHaveLength(3);
+    const message = missingExternalTrackMessage(missing);
+    expect(message.match(/\/gone\/show\.mka/g)).toHaveLength(1);
+    expect(message).toContain('audio and subtitle file /gone/show.mka');
+    expect(missingExternalTracks(tracks, () => false, { audio: true, subtitle: true })).toEqual([]);
   });
 });

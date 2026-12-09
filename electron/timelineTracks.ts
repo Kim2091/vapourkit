@@ -14,7 +14,7 @@
 import * as path from 'path';
 import { samePath } from './chainGraph';
 import type { ResolvedAudioLane, ResolvedSubtitleLane, TrackAudioCodec } from './mediaTracks';
-import { LOSSY_TRACK_AUDIO_CODECS } from './mediaTracks';
+import { externalStreamIndex, LOSSY_TRACK_AUDIO_CODECS } from './mediaTracks';
 import type { TimelineAudio, TimelineAudioEncoding, TimelineAudioSource, TimelineCut, TimelineEdl } from './timelinePlan';
 
 const LAYOUTS: Record<number, string> = { 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' };
@@ -74,7 +74,7 @@ export function timelineTracksFor(params: {
     const layout = LAYOUTS[channels] ?? 'stereo';
     const rate = fallback!.sampleRate;
     const external = lane.origin === 'external' && lane.external ? lane.external.path : null;
-    const ordinal = external ? 0 : (lane.ordinal ?? 0);
+    const ordinal = lane.origin === 'external' && lane.external ? externalStreamIndex(lane.external) : (lane.ordinal ?? 0);
     const delay = lane.delayMs / 1000;
 
     const pieces: string[] = [];

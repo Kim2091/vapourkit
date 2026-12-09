@@ -460,7 +460,8 @@ function App() {
     if (forVideo !== encoding) {
       patchWorkflow({ encoding: forVideo });
       if (encoding.externalTracks?.length) {
-        addConsoleLog(`Removed ${encoding.externalTracks.length} added audio/subtitle file(s) that were set for another video`);
+        const files = new Set(encoding.externalTracks.map(track => track.path)).size;
+        addConsoleLog(`Removed ${files} added audio/subtitle file(s) that were set for another video`);
       }
     }
   };

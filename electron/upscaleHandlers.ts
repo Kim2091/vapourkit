@@ -34,7 +34,7 @@ import { buildScriptConfig, drainingUpscales, infoJob, upscaleJob, type ScriptEv
 import { parseTimelineEdl, timelineAudioEncoding, timelineEdlPathFor, type TimelineAudio } from './timelinePlan';
 import { samePath } from './chainGraph';
 import { cutSubtitlePathFor, isTextSubtitle, retimeSubtitles, subtitleExtractFormat, timelineTracksFor, type CutSubtitle } from './timelineTracks';
-import { missingExternalTrackMessage, missingExternalTracks, resolveAudioTrackPlan, resolveSubtitleTrackPlan, type ResolvedSubtitleLane } from './mediaTracks';
+import { externalStreamIndex, missingExternalTrackMessage, missingExternalTracks, resolveAudioTrackPlan, resolveSubtitleTrackPlan, type ResolvedSubtitleLane } from './mediaTracks';
 import { burnInPathFor, type BurnIn } from './subtitleBurnIn';
 import type { FFmpegConfig } from './ffmpegSettingsManager';
 import { execFile } from 'child_process';
@@ -43,12 +43,11 @@ import type { VideoProbe } from './videoUtils';
 
 const execFileAsync = promisify(execFile);
 
-/** A subtitle track as text, through ffmpeg: `ordinal` is the source's subtitle stream, or null for a whole file. */
-async function extractSubtitle(input: string, ordinal: number | null, format: 'srt' | 'ass'): Promise<string> {
+/** A subtitle track as text, through ffmpeg: `ordinal` is the file's subtitle stream. */
+async function extractSubtitle(input: string, ordinal: number, format: 'srt' | 'ass'): Promise<string> {
   const ffmpeg = FFmpegManager.getFFmpegPath();
   if (!ffmpeg) throw new Error('FFmpeg is not available to read the subtitles.');
-  const map = ordinal === null ? ['-map', '0:s:0'] : ['-map', `0:s:${ordinal}`];
-  const { stdout } = await execFileAsync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', input, ...map, '-f', format, '-'], {
+  const { stdout } = await execFileAsync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-i', input, '-map', `0:s:${ordinal}`, '-f', format, '-'], {
     encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
   });
   return stdout;
@@ -69,6 +68,11 @@ function runSubtitleLanes(ffmpegConfig: FFmpegConfig, sourceProbe: VideoProbe): 
     externalTracks: ffmpegConfig.externalTracks,
     subtitleTrackOrder: ffmpegConfig.subtitleTrackOrder,
   }).filter(lane => lane.enabled);
+}
+
+/** Which subtitle stream of its file a lane reads: the source's, or the added file's. */
+function laneStream(lane: ResolvedSubtitleLane): number {
+  return lane.origin === 'external' && lane.external ? externalStreamIndex(lane.external) : (lane.ordinal ?? 0);
 }
 
 /** A lane's codec: the source stream's, the probed external codec, or the file extension. */
@@ -111,13 +115,13 @@ async function prepareBurnIn(
     await checkBurnInFilters('text');
     const format = subtitleExtractFormat(codec);
     const file = burnInPathFor(scriptPath, format);
-    await fs.writeFile(file, await extractSubtitle(external ?? sourcePath, external ? null : (lane.ordinal ?? 0), format), 'utf-8');
+    await fs.writeFile(file, await extractSubtitle(external ?? sourcePath, laneStream(lane), format), 'utf-8');
     log(`Burning in subtitles "${name}" (${codec ?? 'text'})`);
     return { kind: 'text', file, delayMs: lane.delayMs };
   }
   await checkBurnInFilters('picture');
   log(`Burning in subtitles "${name}" (${codec ?? 'picture'}), scaled to the output`);
-  return { kind: 'picture', path: external ?? sourcePath, ordinal: external ? 0 : (lane.ordinal ?? 0), delayMs: lane.delayMs };
+  return { kind: 'picture', path: external ?? sourcePath, ordinal: laneStream(lane), delayMs: lane.delayMs };
 }
 
 /**
@@ -172,7 +176,7 @@ async function planTimelineTracks(
       continue;
     }
     const format = subtitleExtractFormat(codec);
-    const text = await extractSubtitle(external ?? sourcePath, external ? null : (lane.ordinal ?? 0), format);
+    const text = await extractSubtitle(external ?? sourcePath, laneStream(lane), format);
     // An added file is timed against the loaded video, so it is cut as that video is.
     const cut = retimeSubtitles(text, format, edl, sourcePath);
     if (lane.burnIn) {

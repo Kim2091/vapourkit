@@ -3,7 +3,7 @@
 // panel resolves them, so the two never disagree about what is in the output.
 
 import type { EncodingSettings, VideoInfo } from '../electron.d';
-import { resolveAudioTrackPlan, resolveSubtitleTrackPlan } from '../../electron/mediaTracks';
+import { externalStreamIndex, resolveAudioTrackPlan, resolveSubtitleTrackPlan } from '../../electron/mediaTracks';
 import { buildEncodingDefaults, formatTrackHeadline } from './trackStudio';
 import type { TrackRow } from '../components/TimelinePanel';
 
@@ -48,6 +48,7 @@ export function timelineTrackRows(
       isDefault: lane.isDefault,
       sourceOrdinal: lane.origin === 'source' ? lane.ordinal : undefined,
       externalPath: lane.origin === 'external' ? lane.external?.path : undefined,
+      externalStream: lane.origin === 'external' && lane.external ? externalStreamIndex(lane.external) : undefined,
     })),
     subtitles: subtitles.map((lane, index) => ({ name: name('subtitle', index, lane), enabled: lane.enabled, isDefault: lane.isDefault })),
   };

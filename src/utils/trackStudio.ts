@@ -2,8 +2,8 @@ import type {
   AudioTrackRule,
   ContainerTrack,
   EncodingSettings,
+  ExternalFilePick,
   ExternalTrack,
-  ExternalTrackProbed,
   SubtitleTrackRule,
   TrackAudioCodec,
 } from '../electron.d';
@@ -341,29 +341,52 @@ export function moveTrackInOrder(tokens: string[], token: string, delta: -1 | 1)
   return next;
 }
 
-export function addExternalTrackToEncoding(
+/**
+ * Adds a picked file as one track per audio and subtitle stream in it, all
+ * switched on: the user chose the file for what is in it, and a track they
+ * do not want is one click to mute. A stream the file marks default stays
+ * default only when no track of its type is default yet, so adding a file
+ * never takes the default from the video's own tracks. Returns the settings
+ * and the new tracks' tokens by type.
+ */
+export function addExternalFileToEncoding(
   encoding: EncodingSettings,
-  picked: { path: string; type: 'audio' | 'subtitle'; probed?: ExternalTrackProbed },
-  currentTokens: string[],
-): EncodingSettings {
-  const id = `ext_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  const track: ExternalTrack = {
-    id,
-    type: picked.type,
-    path: picked.path,
-    enabled: true,
-    ...(picked.type === 'audio' ? { action: 'copy' as const } : {}),
-    ...(picked.probed?.language ? { language: picked.probed.language } : {}),
-    ...(picked.probed?.title ? { title: picked.probed.title } : {}),
-    ...(picked.probed ? { probed: picked.probed } : {}),
-  };
-  const externalTracks = [...(encoding.externalTracks ?? []), track];
-  const orderKey = picked.type === 'audio' ? 'audioTrackOrder' : 'subtitleTrackOrder';
-  return {
+  picked: ExternalFilePick,
+  currentTokens: { audio: string[]; subtitle: string[] },
+  hasDefault: { audio: boolean; subtitle: boolean } = { audio: false, subtitle: false },
+): { encoding: EncodingSettings; added: { audio: string[]; subtitle: string[] } } {
+  const stamp = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
+  const tracks: ExternalTrack[] = [];
+  const added = { audio: [] as string[], subtitle: [] as string[] };
+  const defaultTaken = { ...hasDefault };
+  // Only a file with several streams needs a number on each id; one stream keeps the old form.
+  const several = picked.streams.length > 1;
+  picked.streams.forEach((stream, i) => {
+    const id = several ? `ext_${stamp}_${i}` : `ext_${stamp}`;
+    const isDefault = stream.isDefault && !defaultTaken[stream.type];
+    if (isDefault) defaultTaken[stream.type] = true;
+    tracks.push({
+      id,
+      type: stream.type,
+      path: picked.path,
+      streamIndex: stream.streamIndex,
+      enabled: true,
+      ...(stream.type === 'audio' ? { action: 'copy' as const } : {}),
+      ...(stream.probed?.language ? { language: stream.probed.language } : {}),
+      ...(stream.probed?.title ? { title: stream.probed.title } : {}),
+      ...(isDefault ? { isDefault: true } : {}),
+      ...(stream.type === 'subtitle' && stream.forced ? { forced: true } : {}),
+      ...(stream.probed ? { probed: stream.probed } : {}),
+    });
+    added[stream.type].push(`ext:${id}`);
+  });
+  const next: EncodingSettings = {
     ...encoding,
-    externalTracks,
-    [orderKey]: [...currentTokens, `ext:${id}`],
+    externalTracks: [...(encoding.externalTracks ?? []), ...tracks],
+    ...(added.audio.length > 0 ? { audioTrackOrder: [...currentTokens.audio, ...added.audio] } : {}),
+    ...(added.subtitle.length > 0 ? { subtitleTrackOrder: [...currentTokens.subtitle, ...added.subtitle] } : {}),
   };
+  return { encoding: next, added };
 }
 
 export function removeExternalTrackFromEncoding(
@@ -601,4 +624,11 @@ export function codecLabel(codec: TrackAudioCodec): string {
 export function basenameOfPath(filePath: string): string {
   const parts = filePath.split(/[\\/]/);
   return parts[parts.length - 1] || filePath;
+}
+
+/** The tooltip of an added track's badge: its file, and which stream of it when the file was added by stream. */
+export function externalBadgeTitle(external: ExternalTrack | undefined): string | undefined {
+  if (!external) return undefined;
+  if (external.streamIndex === undefined) return external.path;
+  return `${external.path} (${external.type} stream ${external.streamIndex + 1})`;
 }

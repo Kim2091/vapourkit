@@ -50,6 +50,8 @@ export interface TrackRow {
   sourceOrdinal?: number;
   /** External audio file path when this row comes from an added external track. */
   externalPath?: string;
+  /** Which audio stream of that file the row is. */
+  externalStream?: number;
 }
 
 interface TimelinePanelProps {
@@ -589,7 +591,7 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
     audioTrackList.forEach((row, rowIdx) => {
       if (!row.enabled) return;
       if (row.externalPath) {
-        add(row.externalPath, 0);
+        add(row.externalPath, row.externalStream ?? 0);
       } else {
         const ordinal = row.sourceOrdinal ?? rowIdx;
         for (const path of audioSourcePaths) add(path, ordinal);
@@ -1079,7 +1081,7 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
                       Audio tracks draw real peak waveforms sliced to [clip.in, clip.out). */}
                   {rows.list.filter(row => row.kind !== 'video').map(({ kind, audioIndex, label, row, top, height }) => {
                     const wfPath = row.externalPath ?? (p.item.kind === 'clip' ? p.item.source : null);
-                    const wfOrdinal = row.externalPath ? 0 : (row.sourceOrdinal ?? Math.max(0, audioIndex));
+                    const wfOrdinal = row.externalPath ? (row.externalStream ?? 0) : (row.sourceOrdinal ?? Math.max(0, audioIndex));
                     const hasSoundForRow = Boolean(row.externalPath) || Boolean(source?.hasAudio);
                     const clipPeaks = isClip && kind === 'audio' && hasSoundForRow && row.enabled && wfPath
                       ? waveformMap[`${wfPath}::${wfOrdinal}`]

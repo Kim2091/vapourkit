@@ -4,7 +4,9 @@ import type { VideoMetadata } from './videoMetadataExtractor';
 import type { OutputInfo } from './vspipeInfo';
 import type { FFmpegConfig } from './ffmpegSettingsManager';
 import {
+  externalStreamIndex,
   hasCustomTrackConfig,
+  isStyledSubtitleCodec,
   LOSSY_TRACK_AUDIO_CODECS,
   resolveAudioTrackPlan,
   resolveSubtitleTrackPlan,
@@ -88,6 +90,9 @@ export function isRgbFormat(pixelFormat: string | null | undefined): boolean {
 
 /** Containers whose video track takes its time base from -video_track_timescale. */
 const MOV_FAMILY = new Set(['.mp4', '.mov', '.m4v']);
+
+/** Containers that hold attachments, so the fonts a styled subtitle track names can go with it. WebM cannot. */
+const ATTACHMENT_CONTAINERS = new Set(['.mkv', '.mka', '.mks']);
 
 export interface PipeArgsInput {
   inputPath: string;
@@ -270,6 +275,21 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
     let nextInputIdx = 2;
     const delayedSourceInputs = new Map<number, number>();
     const externalInputByToken = new Map<string, number>();
+    // An added file is opened once for all of its tracks that share an
+    // offset: a Matroska file with four audio and two subtitle streams is one
+    // input, mapped as N:a:0..3 and N:s:0..1.
+    const externalInputs = new Map<string, number>();
+    const ensureExternalInput = (file: string, offsetMs: number): number => {
+      const key = `${offsetMs}|${file}`;
+      const existing = externalInputs.get(key);
+      if (existing !== undefined) return existing;
+      const idx = nextInputIdx++;
+      externalInputs.set(key, idx);
+      pushTrimArgs(ffmpegArgs, audioTrim);
+      if (offsetMs !== 0) ffmpegArgs.push('-itsoffset', (offsetMs / 1000).toFixed(3));
+      ffmpegArgs.push('-i', file);
+      return idx;
+    };
 
     const ensureDelayedSourceInput = (delayMs: number): number => {
       if (delayMs === 0) return 1;
@@ -284,13 +304,9 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
 
     for (const lane of resolvedAudio) {
       if (lane.origin === 'external' && lane.external) {
-        const idx = nextInputIdx++;
-        externalInputByToken.set(lane.token, idx);
-        pushTrimArgs(ffmpegArgs, audioTrim);
-        if (lane.effectiveAction === 'copy' && lane.delayMs !== 0) {
-          ffmpegArgs.push('-itsoffset', (lane.delayMs / 1000).toFixed(3));
-        }
-        ffmpegArgs.push('-i', lane.external.path);
+        // An encoded track is delayed by its filter; a copied one by its input.
+        const offset = lane.effectiveAction === 'copy' ? lane.delayMs : 0;
+        externalInputByToken.set(lane.token, ensureExternalInput(lane.external.path, offset));
       } else if (lane.effectiveAction === 'copy' && lane.delayMs !== 0) {
         ensureDelayedSourceInput(lane.delayMs);
       }
@@ -298,13 +314,7 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
 
     for (const lane of resolvedSubtitles) {
       if (lane.origin === 'external' && lane.external) {
-        const idx = nextInputIdx++;
-        externalInputByToken.set(lane.token, idx);
-        pushTrimArgs(ffmpegArgs, audioTrim);
-        if (lane.delayMs !== 0) {
-          ffmpegArgs.push('-itsoffset', (lane.delayMs / 1000).toFixed(3));
-        }
-        ffmpegArgs.push('-i', lane.external.path);
+        externalInputByToken.set(lane.token, ensureExternalInput(lane.external.path, lane.delayMs));
       } else if (lane.delayMs !== 0) {
         ensureDelayedSourceInput(lane.delayMs);
       }
@@ -316,16 +326,10 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
     if (burn?.kind === 'text') {
       burnGraph = textBurnInGraph(burn, audioTrim.start ?? 0, taken!.filter);
     } else if (burn?.kind === 'picture') {
-      let burnInput: number;
-      if (burn.path === inputPath) {
-        burnInput = ensureDelayedSourceInput(burn.delayMs);
-      } else {
-        burnInput = nextInputIdx++;
-        pushTrimArgs(ffmpegArgs, audioTrim);
-        if (burn.delayMs !== 0) ffmpegArgs.push('-itsoffset', (burn.delayMs / 1000).toFixed(3));
-        ffmpegArgs.push('-i', burn.path);
-      }
-      burnGraph = pictureBurnInGraph(burnInput, burn.path === inputPath ? burn.ordinal : 0, outputInfo.resolution, taken!.filter);
+      const burnInput = burn.path === inputPath
+        ? ensureDelayedSourceInput(burn.delayMs)
+        : ensureExternalInput(burn.path, burn.delayMs);
+      burnGraph = pictureBurnInGraph(burnInput, burn.ordinal, outputInfo.resolution, taken!.filter);
     }
     if (burnGraph) ffmpegArgs.push('-filter_complex', burnGraph);
 
@@ -337,7 +341,7 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
         : lane.effectiveAction === 'copy' && lane.delayMs !== 0
           ? delayedSourceInputs.get(lane.delayMs)!
           : 1;
-      const streamOrdinal = lane.origin === 'external' ? 0 : (lane.ordinal ?? 0);
+      const streamOrdinal = lane.origin === 'external' && lane.external ? externalStreamIndex(lane.external) : (lane.ordinal ?? 0);
       ffmpegArgs.push('-map', `${inIdx}:a:${streamOrdinal}?`);
     }
     for (const lane of resolvedSubtitles) {
@@ -346,9 +350,18 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
         : lane.delayMs !== 0
           ? delayedSourceInputs.get(lane.delayMs)!
           : 1;
-      const streamOrdinal = lane.origin === 'external' ? 0 : (lane.ordinal ?? 0);
+      const streamOrdinal = lane.origin === 'external' && lane.external ? externalStreamIndex(lane.external) : (lane.ordinal ?? 0);
       ffmpegArgs.push('-map', `${inIdx}:s:${streamOrdinal}?`);
     }
+    // A styled (ASS) track from an added file names fonts the file carries
+    // as attachments; without them a player falls back to its own and the
+    // styling is lost. They go with it into a container that holds them.
+    const fontInputs = ATTACHMENT_CONTAINERS.has(path.extname(outputPath).toLowerCase())
+      ? [...new Set(resolvedSubtitles
+          .filter(lane => lane.origin === 'external' && lane.external && isStyledSubtitleCodec(lane.external.probed?.codec ?? path.extname(lane.external.path).slice(1)))
+          .map(lane => externalInputByToken.get(lane.token)!))]
+      : [];
+    for (const idx of fontInputs) ffmpegArgs.push('-map', `${idx}:t?`);
 
     const effectiveVideoArgs = ffmpegConfig.encodingMode === 'advanced'
       ? rawVideoArgs
@@ -399,6 +412,8 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
         ffmpegArgs.push(`-disposition:a:${outIdx}`, lane.isDefault ? 'default' : '0');
       });
     }
+
+    if (fontInputs.length > 0) ffmpegArgs.push('-c:t', 'copy');
 
     if (resolvedSubtitles.length === 0) {
       if (!effectiveVideoArgs.includes('-sn')) {

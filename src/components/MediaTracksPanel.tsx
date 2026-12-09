@@ -22,9 +22,10 @@ import {
   type ResolvedSubtitleLane,
 } from '../../electron/mediaTracks';
 import {
-  addExternalTrackToEncoding,
+  addExternalFileToEncoding,
   buildEncodingDefaults,
   codecLabel,
+  externalBadgeTitle,
   formatAudioOutputBadge,
   formatTrackHeadline,
   formatTrackSectionMeta,
@@ -116,12 +117,17 @@ export const MediaTracksPanel = memo<MediaTracksPanelProps>(({
     try {
       const picked = await window.electronAPI.selectExternalTrack({ kind });
       if (!picked) return;
-      const currentTokens = picked.type === 'audio' ? audioTokens : subtitleTokens;
-      const updated = addExternalTrackToEncoding(encoding, picked, currentTokens);
-      const newToken = updated[picked.type === 'audio' ? 'audioTrackOrder' : 'subtitleTrackOrder']?.slice(-1)[0];
+      const { encoding: updated, added } = addExternalFileToEncoding(
+        encoding,
+        picked,
+        { audio: audioTokens, subtitle: subtitleTokens },
+        { audio: audioLanes.some(l => l.isDefault), subtitle: subtitleLanes.some(l => l.isDefault) },
+      );
       onChange(updated);
-      if (newToken) {
-        setExpandedTokens(prev => ({ ...prev, [`${picked.type}:${newToken}`]: true }));
+      // One new track opens for its settings; a file of several stays a list to read.
+      const tokens = [...added.audio.map(t => `audio:${t}`), ...added.subtitle.map(t => `subtitle:${t}`)];
+      if (tokens.length === 1) {
+        setExpandedTokens(prev => ({ ...prev, [tokens[0]]: true }));
       }
     } finally {
       setPickingKind(null);
@@ -440,6 +446,7 @@ const AudioLaneCard = memo<{
           </span>
         )}
         <span
+          title={externalBadgeTitle(lane.external)}
           className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold flex-shrink-0 ${
             isExternal
               ? 'bg-accent-500/20 text-accent-300 border border-accent-500/30'
@@ -851,6 +858,7 @@ const SubtitleLaneCard = memo<{
           </span>
         )}
         <span
+          title={externalBadgeTitle(lane.external)}
           className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold flex-shrink-0 ${
             isExternal
               ? 'bg-accent-500/20 text-accent-300 border border-accent-500/30'

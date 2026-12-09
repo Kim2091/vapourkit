@@ -262,6 +262,74 @@ describe('a timeline run', () => {
   });
 });
 
+describe('an added file with several streams', () => {
+  const videoOnly = { hasAudio: false, hasSubtitles: false, dar: '4:3', duration: 10, startTime: 0, audioStreams: 0, subtitleStreams: 0 };
+  const mka = 'C:/show.mka';
+  const ext = (id: string, type: 'audio' | 'subtitle', streamIndex: number | undefined, codec: string, over: Record<string, unknown> = {}) => ({
+    id, type, path: mka, enabled: true, ...(streamIndex !== undefined ? { streamIndex } : {}),
+    ...(type === 'audio' ? { action: 'copy' as const } : {}), probed: { codec }, ...over,
+  });
+  const tracks = [
+    ext('a0', 'audio', 0, 'flac', { language: 'eng', title: 'English Enhanced' }),
+    ext('a1', 'audio', 1, 'flac', { language: 'hin', title: 'Hindi Enhanced' }),
+    ext('a2', 'audio', 2, 'ac3', { language: 'eng', title: 'English' }),
+    ext('a3', 'audio', 3, 'flac', { language: 'hin', title: 'Hindi' }),
+    ext('s0', 'subtitle', 0, 'ass', { language: 'eng' }),
+    ext('s1', 'subtitle', 1, 'dvd_subtitle', { language: 'eng' }),
+  ];
+  const run = (outputPath: string, externalTracks: unknown[], over: Partial<PipeArgsInput> = {}) => buildPipeFFmpegArgs({
+    inputPath: 'C:/show.mkv', outputPath, metadata: videoOnly, sourceTracks: [], outputInfo: cfr,
+    ffmpegConfig: { videoArgs: ['-c:v', 'libx264'], externalTracks: externalTracks as never },
+    audioTrim: noTrim, previewEnabled: false, ...over,
+  });
+
+  it('opens the file once and maps each of its streams by its place in the file', () => {
+    const args = run('C:/out.mkv', tracks);
+    expect(args.filter(a => a === mka)).toHaveLength(1);
+    const joined = args.join(' ');
+    expect(joined).toContain('-map 0:v:0 -map 2:a:0? -map 2:a:1? -map 2:a:2? -map 2:a:3? -map 2:s:0? -map 2:s:1?');
+    expect(joined).toContain('-metadata:s:a:1 language=hin -metadata:s:a:1 title=Hindi Enhanced');
+    expect(joined).toContain('-metadata:s:a:2 language=eng -metadata:s:a:2 title=English');
+  });
+
+  it('brings the file\'s fonts along with its ASS track into Matroska', () => {
+    const args = run('C:/out.mkv', tracks).join(' ');
+    expect(args).toContain('-map 2:t?');
+    expect(args).toContain('-c:t copy');
+  });
+
+  it('leaves the fonts out of containers without attachments, and when no ASS track is kept', () => {
+    expect(run('C:/out.mp4', tracks)).not.toContain('2:t?');
+    expect(run('C:/out.webm', tracks)).not.toContain('2:t?');
+    const noAss = tracks.map(t => (t.id === 's0' ? { ...t, enabled: false } : t));
+    expect(run('C:/out.mkv', noAss)).not.toContain('2:t?');
+    expect(run('C:/out.mkv', noAss)).not.toContain('-c:t');
+  });
+
+  it('opens the file again only for a copied track with its own delay', () => {
+    const delayed = tracks.map(t => (t.id === 'a1' ? { ...t, delayMs: 250 } : t));
+    const args = run('C:/out.mkv', delayed);
+    expect(args.filter(a => a === mka)).toHaveLength(2);
+    const joined = args.join(' ');
+    expect(joined).toContain('-itsoffset 0.250 -i C:/show.mka');
+    expect(joined).toContain('-map 2:a:0? -map 3:a:1? -map 2:a:2?');
+  });
+
+  it('reads the first stream of a track saved before tracks had a stream index', () => {
+    const args = run('C:/out.mkv', [ext('old', 'audio', undefined, 'flac')]).join(' ');
+    expect(args).toContain('-map 2:a:0?');
+  });
+
+  it('lays a picture track from the added file over the output from its own stream, sharing the input', () => {
+    const burnTracks = tracks.map(t => (t.id === 's1' ? { ...t, burnIn: true } : t));
+    const args = run('C:/out.mkv', burnTracks, { burnIn: { kind: 'picture', path: mka, ordinal: 1, delayMs: 0 } });
+    expect(valueOf(args, '-filter_complex')).toBe(
+      '[2:s:1]scale=1920:1080[vkburnsub];[0:v][vkburnsub]overlay=eof_action=pass:format=auto[vkburn]');
+    expect(args.filter(a => a === mka)).toHaveLength(1);
+    expect(args).not.toContain('2:s:1?');
+  });
+});
+
 describe('subtitles burned into the picture', () => {
   const sourceTracks = [
     { type: 'subtitle' as const, index: 2, ordinal: 0, codec: 'subrip', language: 'eng', isDefault: true, forced: false },

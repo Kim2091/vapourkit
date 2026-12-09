@@ -52,7 +52,7 @@ import type { BackendId } from '../providers/descriptors';
 import { pipelineSettingsSchema, type PipelineSettings } from '../pipelineSettings';
 import type { EncodingSettings } from '../encodingSettings';
 import type { TemplateDecision } from '../templateReconcile';
-import type { ContainerTrack, ExternalTrackProbed } from '../mediaTracks';
+import type { ContainerTrack, ExternalFilePick } from '../mediaTracks';
 import type { SideChainAlignment } from '../chainGraph';
 import type { RepositoryEntry } from '../filterRepositoryTypes';
 import type { AvsImportResult, AvsPluginsState } from '../avsPluginsTypes';
@@ -270,11 +270,7 @@ export const ipcContract = {
   selectReferenceVideo: def('select-reference-video', none)<string | null>(),
   selectOnnxFile: def('select-onnx-file', none)<string | null>(),
   selectTemplateFile: def('select-template-file', none)<string | null>(),
-  selectExternalTrack: def('select-external-track', z.tuple([z.object({ kind: z.enum(['audio', 'subtitle', 'any']).optional() }).optional()]))<{
-    path: string;
-    type: 'audio' | 'subtitle';
-    probed?: ExternalTrackProbed;
-  } | null>(),
+  selectExternalTrack: def('select-external-track', z.tuple([z.object({ kind: z.enum(['audio', 'subtitle', 'any']).optional() }).optional()]))<ExternalFilePick | null>(),
   selectOutputFile: def('select-output-file', z.tuple([z.string()]))<string | null>(),
   selectWorkflowFile: def('select-workflow-file', z.tuple([z.enum(['open', 'save'])]))<string | null>(),
   selectFolder: def('select-folder', none)<string | null>(),

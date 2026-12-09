@@ -8,7 +8,7 @@ import type {
   SubtitleTrackRule,
   TrackAudioCodec,
 } from '../electron/encodingSettings';
-import type { ContainerTrack, ExternalTrackProbed } from '../electron/mediaTracks';
+import type { ContainerTrack, ExternalFilePick, ExternalTrackProbed } from '../electron/mediaTracks';
 import type { SettingsProfile as StoredSettingsProfile, ProfileSettings as StoredProfileSettings } from '../electron/settingsProfiles';
 import type { Capabilities } from '../electron/platform/capabilities';
 import type { ContractApi, EventApi, ImportModelParams, InitializeModelParams, ModelBuildResult, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
@@ -53,6 +53,7 @@ export type {
   BackendId,
   ContainerTrack,
   EncodingSettings,
+  ExternalFilePick,
   ExternalTrack,
   ExternalTrackProbed,
   FilterBackend,

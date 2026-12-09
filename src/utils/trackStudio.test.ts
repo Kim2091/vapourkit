@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ContainerTrack, EncodingSettings } from '../electron.d';
 import { DEFAULT_ENCODING } from '../../electron/encodingSettings';
 import {
-  addExternalTrackToEncoding,
+  addExternalFileToEncoding,
   formatCodecLabel,
   formatLanguageName,
   formatTrackHeadline,
@@ -60,11 +60,11 @@ describe('trackStudio helpers', () => {
   });
 
   it('adds, reorders and removes external tracks', () => {
-    let enc = addExternalTrackToEncoding(
+    let enc = addExternalFileToEncoding(
       DEFAULT_ENCODING,
-      { path: 'C:/audio/commentary.mka', type: 'audio', probed: { codec: 'opus', channels: 2 } },
-      ['src:0', 'src:1'],
-    );
+      { path: 'C:/audio/commentary.mka', streams: [{ type: 'audio', streamIndex: 0, probed: { codec: 'opus', channels: 2 }, isDefault: false, forced: false }] },
+      { audio: ['src:0', 'src:1'], subtitle: ['src:0'] },
+    ).encoding;
     const extId = enc.externalTracks![0].id;
     expect(enc.audioTrackOrder).toEqual(['src:0', 'src:1', `ext:${extId}`]);
 
@@ -75,6 +75,58 @@ describe('trackStudio helpers', () => {
     enc = removeExternalTrackFromEncoding(enc, 'audio', extId);
     expect(enc.externalTracks).toBeUndefined();
     expect(enc.audioTrackOrder).toEqual(['src:0', 'src:1']);
+  });
+
+  it('adds every audio and subtitle stream of a picked file as its own track', () => {
+    const picked = {
+      path: '/media/show.mka',
+      streams: [
+        { type: 'audio' as const, streamIndex: 0, probed: { codec: 'flac', language: 'eng', title: 'English Enhanced' }, isDefault: true, forced: false },
+        { type: 'audio' as const, streamIndex: 1, probed: { codec: 'flac', language: 'hin', title: 'Hindi Enhanced' }, isDefault: false, forced: false },
+        { type: 'audio' as const, streamIndex: 2, probed: { codec: 'ac3', language: 'eng', title: 'English' }, isDefault: false, forced: false },
+        { type: 'subtitle' as const, streamIndex: 0, probed: { codec: 'ass', language: 'eng' }, isDefault: true, forced: false },
+        { type: 'subtitle' as const, streamIndex: 1, probed: { codec: 'dvd_subtitle', language: 'eng' }, isDefault: false, forced: true },
+      ],
+    };
+    const { encoding: enc, added } = addExternalFileToEncoding(DEFAULT_ENCODING, picked, { audio: [], subtitle: [] });
+    expect(enc.externalTracks).toHaveLength(5);
+    expect(enc.externalTracks!.map(t => [t.type, t.streamIndex, t.path])).toEqual([
+      ['audio', 0, '/media/show.mka'],
+      ['audio', 1, '/media/show.mka'],
+      ['audio', 2, '/media/show.mka'],
+      ['subtitle', 0, '/media/show.mka'],
+      ['subtitle', 1, '/media/show.mka'],
+    ]);
+    expect(new Set(enc.externalTracks!.map(t => t.id)).size).toBe(5);
+    expect(enc.externalTracks!.every(t => t.enabled)).toBe(true);
+    expect(enc.audioTrackOrder).toEqual(added.audio);
+    expect(enc.subtitleTrackOrder).toEqual(added.subtitle);
+    expect(added.audio).toHaveLength(3);
+    expect(added.subtitle).toHaveLength(2);
+
+    const audio = resolveAudioTrackPlan({ externalTracks: enc.externalTracks, audioTrackOrder: enc.audioTrackOrder, defaults: { mode: 'simple', audioCodec: 'copy' } });
+    expect(audio.map(l => [l.language, l.title, l.isDefault])).toEqual([
+      ['eng', 'English Enhanced', true],
+      ['hin', 'Hindi Enhanced', false],
+      ['eng', 'English', false],
+    ]);
+    const subs = resolveSubtitleTrackPlan({ externalTracks: enc.externalTracks, subtitleTrackOrder: enc.subtitleTrackOrder });
+    expect(subs.map(l => [l.isDefault, l.forced])).toEqual([[true, false], [false, true]]);
+  });
+
+  it('leaves the default with the video when it already has one', () => {
+    const picked = {
+      path: '/media/show.mka',
+      streams: [
+        { type: 'audio' as const, streamIndex: 0, probed: { codec: 'flac' }, isDefault: true, forced: false },
+        { type: 'subtitle' as const, streamIndex: 0, probed: { codec: 'ass' }, isDefault: true, forced: false },
+      ],
+    };
+    const { encoding: enc } = addExternalFileToEncoding(
+      DEFAULT_ENCODING, picked, { audio: ['src:0'], subtitle: [] }, { audio: true, subtitle: false },
+    );
+    expect(enc.externalTracks!.map(t => t.isDefault ?? false)).toEqual([false, true]);
+    expect(enc.audioTrackOrder).toEqual(['src:0', `ext:${enc.externalTracks![0].id}`]);
   });
 
   it('reports container compatibility and batch external warnings', () => {
