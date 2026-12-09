@@ -88,6 +88,8 @@ export const TrackPopover = memo<TrackPopoverProps>(({ target, video, encoding, 
   const style = {
     left: Math.max(8, target.anchor.left),
     ...(above ? { bottom: window.innerHeight - target.anchor.top + 6 } : { top: target.anchor.bottom + 6 }),
+    // Kept inside the window; what does not fit scrolls.
+    maxHeight: Math.max(120, above ? target.anchor.top - 14 : window.innerHeight - target.anchor.bottom - 14),
   };
 
   return (
@@ -95,7 +97,7 @@ export const TrackPopover = memo<TrackPopoverProps>(({ target, video, encoding, 
       ref={ref}
       role="dialog"
       aria-label={`${target.name} settings`}
-      className="fixed z-50 w-[300px] rounded-lg border border-ink-700 bg-ink-850 shadow-xl shadow-black/50 p-3 flex flex-col gap-2.5"
+      className="fixed z-50 w-[300px] overflow-y-auto rounded-lg border border-ink-700 bg-ink-850 shadow-xl shadow-black/50 p-3 flex flex-col gap-2.5"
       style={style}
     >
       <div className="flex items-center gap-2 min-w-0">

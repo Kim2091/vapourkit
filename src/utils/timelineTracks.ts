@@ -53,3 +53,25 @@ export function timelineTrackRows(
     subtitles: subtitles.map((lane, index) => ({ name: name('subtitle', index, lane), enabled: lane.enabled, isDefault: lane.isDefault })),
   };
 }
+
+/**
+ * How tall the timeline's track rows are drawn. Left alone they fit every
+ * row, but only up to a share of the window: a video with many audio and
+ * subtitle tracks (an added .mka brings each of its own) would otherwise push
+ * the preview and the side panels out of a small window. The rows scroll
+ * past that. A height the user dragged to is kept, within half the window.
+ */
+export function trackAreaHeightFor(params: {
+  /** The height the user dragged the pane to, or null to fit the rows. */
+  custom: number | null;
+  /** The ruler and every row, at their natural height. */
+  content: number;
+  windowHeight: number;
+  min: number;
+  max: number;
+}): number {
+  const { custom, content, windowHeight, min, max } = params;
+  const clamp = (value: number, hi: number) => Math.max(min, Math.min(hi, value));
+  if (custom !== null) return clamp(custom, Math.min(max, Math.round(windowHeight * 0.5)));
+  return Math.min(content, clamp(Math.round(windowHeight * 0.3), max));
+}

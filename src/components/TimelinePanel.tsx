@@ -20,6 +20,7 @@ import {
 } from 'lucide-react';
 import type { Filter } from '../electron.d';
 import { getPortableModelName } from '../utils/modelUtils';
+import { trackAreaHeightFor } from '../utils/timelineTracks';
 import {
   dropPoints,
   itemLength,
@@ -326,6 +327,12 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
     }
   });
   const [resizingPane, setResizingPane] = useState(false);
+  const [windowHeight, setWindowHeight] = useState(() => window.innerHeight);
+  useEffect(() => {
+    const onResize = () => setWindowHeight(window.innerHeight);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   useEffect(() => {
     try {
@@ -355,7 +362,11 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
     + audioTrackList.length * (DEFAULT_AUDIO_H + ROW_GAP)
     + subTrackList.length * (SUBTITLE_H + ROW_GAP)
     + 6;
-  const extraTrackHeight = customTrackAreaH !== null ? Math.max(0, customTrackAreaH - (RULER_H + baseRowsHeight)) : 0;
+  // A dragged height, held within the window as it is now.
+  const shownCustomH = customTrackAreaH === null ? null : trackAreaHeightFor({
+    custom: customTrackAreaH, content: 0, windowHeight, min: MIN_TRACK_AREA_H, max: MAX_TRACK_AREA_H,
+  });
+  const extraTrackHeight = shownCustomH !== null ? Math.max(0, shownCustomH - (RULER_H + baseRowsHeight)) : 0;
   const videoH = Math.min(92, DEFAULT_VIDEO_H + Math.round(extraTrackHeight * 0.42));
   const audioH = Math.min(78, DEFAULT_AUDIO_H + Math.round((extraTrackHeight * 0.58) / Math.max(1, audioTrackList.length)));
 
@@ -372,7 +383,9 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
     return { list, height: top - RULER_H };
   }, [audioTrackList, subTrackList, videoH, audioH]);
   const tracksHeight = rows.height;
-  const trackAreaHeight = customTrackAreaH ?? (RULER_H + tracksHeight);
+  const trackAreaHeight = shownCustomH ?? trackAreaHeightFor({
+    custom: null, content: RULER_H + tracksHeight, windowHeight, min: MIN_TRACK_AREA_H, max: MAX_TRACK_AREA_H,
+  });
 
   const paneResizeCleanupRef = useRef<(() => void) | null>(null);
   useEffect(() => () => { paneResizeCleanupRef.current?.(); }, []);
