@@ -44,7 +44,7 @@ import {
 import { Section, SectionButton } from './Section';
 
 const FIELD =
-  'w-full h-7 bg-ink-900 border border-ink-750 rounded px-2 text-[11px] text-ink-200 focus:outline-none focus:border-accent-500 disabled:opacity-50';
+  'w-full min-w-0 h-7 bg-ink-900 border border-ink-750 rounded px-2 text-[11px] text-ink-200 focus:outline-none focus:border-accent-500 disabled:opacity-50';
 
 const BITRATE_OPTIONS = [96, 128, 160, 192, 256, 320, 384, 448, 640];
 
@@ -185,7 +185,7 @@ export const MediaTracksPanel = memo<MediaTracksPanelProps>(({
 
   return (
     <Section title="Audio & subtitles" meta={sectionMeta}>
-      <fieldset disabled={disabled} className="p-3 space-y-3 text-xs disabled:opacity-50">
+      <fieldset disabled={disabled} className="min-w-0 p-3 space-y-3 text-xs disabled:opacity-50">
         {sourceTracks === undefined && !encoding.externalTracks?.length ? (
           <p className="text-ink-400">
             Track information is unavailable. Reload the video after repairing FFmpeg in setup, or attach an external track below.
@@ -462,9 +462,9 @@ const AudioLaneCard = memo<{
           className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-500 rounded px-0.5"
         >
           <div className="flex items-baseline gap-1.5 min-w-0">
-            <span className="text-[11.5px] font-medium text-ink-100 truncate">{headline.primary}</span>
+            <span className="max-w-full flex-shrink-0 text-[11.5px] font-medium text-ink-100 truncate">{headline.primary}</span>
             {headline.secondary && (
-              <span className="text-[10.5px] text-ink-400 truncate">· {headline.secondary}</span>
+              <span className="min-w-0 text-[10.5px] text-ink-400 truncate">· {headline.secondary}</span>
             )}
           </div>
           <div className="flex items-center gap-1.5 min-w-0 text-[10.5px] mt-0.5">
@@ -559,7 +559,7 @@ const AudioLaneCard = memo<{
       {expanded && (
         <div className="px-2.5 py-2 border-t border-ink-800 bg-ink-950/60 space-y-2 text-[11px]">
           <div className="grid grid-cols-2 gap-2">
-            <label className="block">
+            <label className="block min-w-0">
               <span className="text-[10px] text-ink-400 block mb-0.5">Mode</span>
               <select
                 className={FIELD}
@@ -579,7 +579,7 @@ const AudioLaneCard = memo<{
             </label>
 
             {showEncodeOptions ? (
-              <label className="block">
+              <label className="block min-w-0">
                 <span className="text-[10px] text-ink-400 block mb-0.5">Codec</span>
                 <select
                   className={FIELD}
@@ -595,7 +595,7 @@ const AudioLaneCard = memo<{
                 </select>
               </label>
             ) : (
-              <label className="block">
+              <label className="block min-w-0">
                 <span className="text-[10px] text-ink-400 block mb-0.5">Sync offset (ms)</span>
                 <div className="flex gap-1">
                   <input
@@ -628,7 +628,7 @@ const AudioLaneCard = memo<{
           {showEncodeOptions && (
             <div className="grid grid-cols-3 gap-2">
               {showBitrate && (
-                <label className="block">
+                <label className="block min-w-0">
                   <span className="text-[10px] text-ink-400 block mb-0.5">Bitrate</span>
                   <select
                     className={FIELD}
@@ -641,7 +641,7 @@ const AudioLaneCard = memo<{
                   </select>
                 </label>
               )}
-              <label className="block">
+              <label className="block min-w-0">
                 <span className="text-[10px] text-ink-400 block mb-0.5">Channels</span>
                 <select
                   className={FIELD}
@@ -655,7 +655,7 @@ const AudioLaneCard = memo<{
                   <option value={8}>7.1 surround</option>
                 </select>
               </label>
-              <label className="block">
+              <label className="block min-w-0">
                 <span className="text-[10px] text-ink-400 block mb-0.5">Sync (ms)</span>
                 <input
                   type="number"
@@ -715,7 +715,7 @@ const AudioLaneCard = memo<{
 
           {/* Language & Title */}
           <div className="grid grid-cols-3 gap-2">
-            <label className="block">
+            <label className="block min-w-0">
               <span className="text-[10px] text-ink-400 block mb-0.5">Language</span>
               <input
                 type="text"
@@ -726,7 +726,7 @@ const AudioLaneCard = memo<{
                 onChange={e => onPatchRule({ language: e.target.value === '' ? undefined : sanitizeTrackLanguage(e.target.value) ?? lane.language })}
               />
             </label>
-            <label className="block col-span-2">
+            <label className="block min-w-0 col-span-2">
               <span className="text-[10px] text-ink-400 block mb-0.5">Stream title</span>
               <input
                 type="text"
@@ -874,29 +874,29 @@ const SubtitleLaneCard = memo<{
           className="min-w-0 flex-1 text-left focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent-500 rounded px-0.5"
         >
           <div className="flex items-baseline gap-1.5 min-w-0">
-            <span className="text-[11.5px] font-medium text-ink-100 truncate">{headline.primary}</span>
+            <span className="max-w-full flex-shrink-0 text-[11.5px] font-medium text-ink-100 truncate">{headline.primary}</span>
             {headline.secondary && (
-              <span className="text-[10.5px] text-ink-400 truncate">· {headline.secondary}</span>
+              <span className="min-w-0 text-[10.5px] text-ink-400 truncate">· {headline.secondary}</span>
             )}
           </div>
           <div className="flex items-center gap-1.5 min-w-0 text-[10.5px] mt-0.5">
             {specText && <span className="text-ink-400 truncate">{specText}</span>}
             {!lane.enabled ? (
-              <span className="text-bad-400 font-medium">{specText ? '→ Removed' : 'Removed'}</span>
+              <span className="flex-shrink-0 whitespace-nowrap text-bad-400 font-medium">{specText ? '→ Removed' : 'Removed'}</span>
             ) : (
               <>
                 {lane.burnIn && (
-                  <span className="px-1 rounded text-[9.5px] font-medium bg-warn-900/40 border border-warn-600/40 text-warn-300">
+                  <span className="flex-shrink-0 whitespace-nowrap px-1 rounded text-[9.5px] font-medium bg-warn-900/40 border border-warn-600/40 text-warn-300">
                     Burned in
                   </span>
                 )}
                 {lane.forced && (
-                  <span className="px-1 rounded text-[9.5px] font-medium bg-chain-900/50 border border-chain-600/40 text-chain-300">
+                  <span className="flex-shrink-0 whitespace-nowrap px-1 rounded text-[9.5px] font-medium bg-chain-900/50 border border-chain-600/40 text-chain-300">
                     Forced
                   </span>
                 )}
                 {lane.delayMs !== 0 && (
-                  <span className="text-ink-400 font-mono">
+                  <span className="flex-shrink-0 whitespace-nowrap text-ink-400 font-mono">
                     {lane.delayMs > 0 ? `+${lane.delayMs}` : lane.delayMs}ms
                   </span>
                 )}
@@ -980,7 +980,7 @@ const SubtitleLaneCard = memo<{
       {expanded && (
         <div className="px-2.5 py-2 border-t border-ink-800 bg-ink-950/60 space-y-2 text-[11px]">
           <div className="grid grid-cols-3 gap-2">
-            <label className="block">
+            <label className="block min-w-0">
               <span className="text-[10px] text-ink-400 block mb-0.5">Language</span>
               <input
                 type="text"
@@ -991,7 +991,7 @@ const SubtitleLaneCard = memo<{
                 onChange={e => onPatchRule({ language: e.target.value === '' ? undefined : sanitizeTrackLanguage(e.target.value) ?? lane.language })}
               />
             </label>
-            <label className="block">
+            <label className="block min-w-0">
               <span className="text-[10px] text-ink-400 block mb-0.5">Sync (ms)</span>
               <input
                 type="number"
@@ -1006,7 +1006,7 @@ const SubtitleLaneCard = memo<{
                 }}
               />
             </label>
-            <label className="block">
+            <label className="block min-w-0">
               <span className="text-[10px] text-ink-400 block mb-0.5">Title</span>
               <input
                 type="text"

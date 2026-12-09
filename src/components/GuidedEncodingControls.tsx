@@ -6,7 +6,7 @@ export function GuidedEncodingControls({ value, onChange, onProcessingFormatChan
   onProcessingFormatChange: (format: string) => void; outputFormat: string; disabled: boolean;
 }) {
   const patch = (change: Partial<SimpleEncoding>) => onChange({ ...value, ...change });
-  return <fieldset disabled={disabled} className="space-y-3 text-xs disabled:opacity-50">
+  return <fieldset disabled={disabled} className="min-w-0 space-y-3 text-xs disabled:opacity-50">
     {value.codec !== 'prores' && <>
       <label className="block">Rate control
         <select className={field} aria-label="Rate control" value={value.rateControl ?? 'quality'} onChange={e => patch({ rateControl: e.target.value as 'quality' | 'bitrate' })}>
