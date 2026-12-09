@@ -22,6 +22,8 @@ export type BurnIn =
     file: string;
     /** The track's delay: positive shows each line later. */
     delayMs: number;
+    /** The fonts the file carried for a styled track, beside the script, for libass. */
+    fontsDir?: string;
   }
   | {
     kind: 'picture';
@@ -35,6 +37,44 @@ export type BurnIn =
 /** Where a run's burn-in subtitles are written, beside its script. */
 export function burnInPathFor(scriptPath: string, format: 'srt' | 'ass'): string {
   return path.join(path.dirname(scriptPath), `${path.basename(scriptPath)}.burn.${format}`);
+}
+
+/** Where the fonts a burned-in styled track names are put, beside the script. */
+export function burnInFontsDirFor(scriptPath: string): string {
+  return path.join(path.dirname(scriptPath), `${path.basename(scriptPath)}.burn.fonts`);
+}
+
+const FONT_EXTENSIONS = new Set(['ttf', 'otf', 'ttc', 'otc', 'woff', 'woff2']);
+
+/**
+ * The font attachments in `ffprobe -show_streams` JSON: each one's place
+ * among the file's attachments (`-dump_attachment:t:N`) and the extension to
+ * write it under. A Matroska file with styled subtitles carries the fonts
+ * the styles name; libass, drawing an extracted copy, finds them only if
+ * they are written out.
+ */
+export function fontAttachmentsOf(json: string): Array<{ index: number; ext: string }> {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(json);
+  } catch {
+    return [];
+  }
+  const streams = (parsed as { streams?: unknown })?.streams;
+  if (!Array.isArray(streams)) return [];
+  const fonts: Array<{ index: number; ext: string }> = [];
+  let index = 0;
+  for (const raw of streams) {
+    if (!raw || typeof raw !== 'object' || (raw as { codec_type?: unknown }).codec_type !== 'attachment') continue;
+    const tags = ((raw as { tags?: unknown }).tags ?? {}) as Record<string, unknown>;
+    const mimetype = typeof tags.mimetype === 'string' ? tags.mimetype.toLowerCase() : '';
+    const filename = typeof tags.filename === 'string' ? tags.filename.toLowerCase() : '';
+    const fileExt = filename.includes('.') ? filename.slice(filename.lastIndexOf('.') + 1) : '';
+    const isFont = FONT_EXTENSIONS.has(fileExt) || /font|truetype|opentype|sfnt/.test(mimetype);
+    if (isFont) fonts.push({ index, ext: FONT_EXTENSIONS.has(fileExt) ? fileExt : /opentype|otf/.test(mimetype) ? 'otf' : 'ttf' });
+    index++;
+  }
+  return fonts;
 }
 
 const VIDEO_FILTER_FLAGS = new Set(['-vf', '-filter:v', '-filter:v:0']);
@@ -77,7 +117,7 @@ export function textBurnInGraph(burn: Extract<BurnIn, { kind: 'text' }>, start: 
   const moved = Math.abs(shift) >= 0.0005;
   const chain = [
     ...(moved ? [`setpts=${movedPts(shift)}`] : []),
-    `subtitles=filename=${name}`,
+    `subtitles=filename=${name}${burn.fontsDir ? `:fontsdir=${path.basename(burn.fontsDir)}` : ''}`,
     ...(moved ? [`setpts=${movedPts(-shift)}`] : []),
     ...(after ? [after] : []),
   ];

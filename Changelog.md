@@ -24,6 +24,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 
 ### Burn subtitles into the picture
 - **B** on a subtitle track draws it onto the finished frame, after every step, so it stays sharp over upscaling and blur. Works with text and picture subtitles.
+- **Fixed since RC2:** a burned-in ASS track was drawn in a fallback font, not the fonts attached to its file. The attached fonts are now used, whether the track is in the video or an added file.
 
 ### Measure a workflow
 - **Measure**, next to Benchmark in Output, runs 60, 150 or 300 frames of the workflow from the playhead (or from the segment's start) and shows which step holds the run back. Nothing is written.

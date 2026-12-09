@@ -9,6 +9,7 @@ import { nvencPreflight } from './nvencPreflight';
 import { nvencEncoderOf } from './encodingSupport';
 import { BrowserWindow, dialog } from 'electron';
 import * as fs from 'fs-extra';
+import * as path from 'path';
 import { logger } from './logger';
 import { authorizePath } from './pathSecurity';
 import { PATHS } from './constants';
@@ -34,8 +35,8 @@ import { buildScriptConfig, drainingUpscales, infoJob, upscaleJob, type ScriptEv
 import { parseTimelineEdl, timelineAudioEncoding, timelineEdlPathFor, type TimelineAudio } from './timelinePlan';
 import { samePath } from './chainGraph';
 import { cutSubtitlePathFor, isTextSubtitle, retimeSubtitles, subtitleExtractFormat, timelineTracksFor, type CutSubtitle } from './timelineTracks';
-import { externalStreamIndex, missingExternalTrackMessage, missingExternalTracks, resolveAudioTrackPlan, resolveSubtitleTrackPlan, type ResolvedSubtitleLane } from './mediaTracks';
-import { burnInPathFor, type BurnIn } from './subtitleBurnIn';
+import { externalStreamIndex, isStyledSubtitleCodec, missingExternalTrackMessage, missingExternalTracks, resolveAudioTrackPlan, resolveSubtitleTrackPlan, type ResolvedSubtitleLane } from './mediaTracks';
+import { burnInFontsDirFor, burnInPathFor, fontAttachmentsOf, type BurnIn } from './subtitleBurnIn';
 import type { FFmpegConfig } from './ffmpegSettingsManager';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
@@ -68,6 +69,37 @@ function runSubtitleLanes(ffmpegConfig: FFmpegConfig, sourceProbe: VideoProbe): 
     externalTracks: ffmpegConfig.externalTracks,
     subtitleTrackOrder: ffmpegConfig.subtitleTrackOrder,
   }).filter(lane => lane.enabled);
+}
+
+/**
+ * The fonts `input` carries, written into the run's fonts folder for libass,
+ * or undefined when it has none (or they could not be read: the track is
+ * still drawn, in libass's fallback font).
+ */
+async function writeBurnInFonts(input: string, scriptPath: string, log: (line: string) => void): Promise<string | undefined> {
+  const ffmpeg = FFmpegManager.getFFmpegPath();
+  const ffprobe = FFmpegManager.getFFprobePath?.();
+  if (!ffmpeg || !ffprobe) return undefined;
+  try {
+    const { stdout } = await execFileAsync(ffprobe, ['-v', 'quiet', '-print_format', 'json', '-show_streams', '-select_streams', 't', input], {
+      encoding: 'utf8', maxBuffer: 16 * 1024 * 1024,
+    });
+    const fonts = fontAttachmentsOf(stdout);
+    if (fonts.length === 0) return undefined;
+    const dir = burnInFontsDirFor(scriptPath);
+    await fs.ensureDir(dir);
+    // Written under names of our own: an attachment's file name is the file's to choose.
+    const dumps = fonts.flatMap(font => [`-dump_attachment:t:${font.index}`, path.join(dir, `font${font.index}.${font.ext}`)]);
+    // ffmpeg writes the attachments as it opens the file, then stops for want of an output.
+    await execFileAsync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...dumps, '-i', input], { encoding: 'utf8' }).catch(() => undefined);
+    const written = (await fs.readdir(dir).catch(() => [] as string[])).length;
+    if (written === 0) return undefined;
+    log(`Using ${written} font(s) attached to ${path.basename(input)} for the burned-in subtitles`);
+    return dir;
+  } catch (error) {
+    logger.warn(`Could not read the fonts attached to ${input}:`, error);
+    return undefined;
+  }
 }
 
 /** Which subtitle stream of its file a lane reads: the source's, or the added file's. */
@@ -117,7 +149,8 @@ async function prepareBurnIn(
     const file = burnInPathFor(scriptPath, format);
     await fs.writeFile(file, await extractSubtitle(external ?? sourcePath, laneStream(lane), format), 'utf-8');
     log(`Burning in subtitles "${name}" (${codec ?? 'text'})`);
-    return { kind: 'text', file, delayMs: lane.delayMs };
+    const fontsDir = isStyledSubtitleCodec(codec) ? await writeBurnInFonts(external ?? sourcePath, scriptPath, log) : undefined;
+    return { kind: 'text', file, delayMs: lane.delayMs, ...(fontsDir ? { fontsDir } : {}) };
   }
   await checkBurnInFilters('picture');
   log(`Burning in subtitles "${name}" (${codec ?? 'picture'}), scaled to the output`);
@@ -184,7 +217,8 @@ async function planTimelineTracks(
       const file = burnInPathFor(scriptPath, format);
       await fs.writeFile(file, cut, 'utf-8');
       log(`Timeline: burning in subtitles "${name}", cut with the edit`);
-      burnIn = { kind: 'text', file, delayMs: lane.delayMs };
+      const fontsDir = isStyledSubtitleCodec(codec) ? await writeBurnInFonts(external ?? sourcePath, scriptPath, log) : undefined;
+      burnIn = { kind: 'text', file, delayMs: lane.delayMs, ...(fontsDir ? { fontsDir } : {}) };
       continue;
     }
     const file = cutSubtitlePathFor(scriptPath, subtitles.length, format);
