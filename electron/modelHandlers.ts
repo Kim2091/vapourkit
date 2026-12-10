@@ -15,6 +15,7 @@ import { sendModelImportProgress } from './ipcUtilities';
 import { handleContract } from './ipc/handle';
 import { resolveProvider } from './providers/registry';
 import { precisionOf, withPrecisionSuffix } from './modelPrecision';
+import { EngineBuildError } from './engineBuildFailure';
 import type { EngineBuildParams, InferenceProvider, ModelBuildJob } from './providers/types';
 
 // Module-level build job reference for cancellation support
@@ -285,17 +286,20 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
 
       } catch (error) {
         const errorMsg = error instanceof Error ? error.message : 'Unknown error';
+        const details = error instanceof EngineBuildError ? error.details : undefined;
         logger.error('Model initialization failed:', errorMsg);
         
         sendEvent(mainWindow, 'onModelInitProgress', {
           type: 'error',
           progress: 0,
-          message: `Initialization failed: ${errorMsg}`
+          message: `Initialization failed: ${errorMsg}`,
+          details,
         });
         
         return {
           success: false,
-          error: errorMsg
+          error: errorMsg,
+          details,
         };
       }
     });
@@ -442,13 +446,15 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
 
       } catch (error) {
         const errorMsg = error instanceof Error ? error.message : 'Unknown error';
+        const details = error instanceof EngineBuildError ? error.details : undefined;
         logger.error('Model import failed:', errorMsg);
         await undoFailedImport(imported);
-        sendModelImportProgress(mainWindow, 'error', 0, `Import failed: ${errorMsg}`);
+        sendEvent(mainWindow, 'onModelImportProgress', { type: 'error', progress: 0, message: `Import failed: ${errorMsg}`, details });
         
         return {
           success: false,
-          error: errorMsg
+          error: errorMsg,
+          details,
         };
       }
     });

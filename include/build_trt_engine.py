@@ -1901,7 +1901,11 @@ def main(argv):
     except Exception as error:
         print(f'Error: TensorRT engine build failed: {error}', file=sys.stderr)
         if 'target' in locals():
-            print('The candidate was rejected; the existing engine was kept.', file=sys.stderr)
+            # Say only what is true: a first build has no engine to keep.
+            if os.path.exists(target):
+                print('The new engine was not used; the engine that was already there was kept.', file=sys.stderr)
+            else:
+                print('No engine was written.', file=sys.stderr)
             if os.path.exists(target + '.validation-report.json'):
                 print('Validation report: ' + target + '.validation-report.json', file=sys.stderr)
         return 1

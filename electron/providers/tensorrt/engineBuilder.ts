@@ -15,6 +15,7 @@ import { ensureEngineBuilderScript } from '../../trtexecShim';
 import { parseVkBuildLine } from '../../engineBuildProtocol';
 import { appendBounded } from '../../installFlow';
 import { LineSplitter } from '../../lineSplitter';
+import { EngineBuildError, describeEngineBuildFailure } from '../../engineBuildFailure';
 import type { EngineBuildOutcome, EngineBuildParams, ModelBuildJob } from '../types';
 
 // These were present in older generated commands. Keep stale custom command
@@ -193,10 +194,10 @@ export class TrtEngineBuildJob implements ModelBuildJob {
     }
     args = args.filter(arg => !REMOVED_TRT_BUILD_ARGS.has(arg));
     const bf16 = args.includes('--bf16');
+    // A plain sentence up front (engineBuildFailure.ts), the builder's output as details.
     const withHint = (error: unknown): unknown => {
       if (!(error instanceof Error)) return error;
-      const hint = bf16FailureHint(error.message, bf16);
-      return hint ? new Error(`${hint}\n\n${error.message}`) : error;
+      return new EngineBuildError(describeEngineBuildFailure(error.message, bf16FailureHint(error.message, bf16)));
     };
 
     try {

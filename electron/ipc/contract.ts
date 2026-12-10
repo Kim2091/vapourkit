@@ -228,6 +228,8 @@ export interface ModelBuildResult {
   success: boolean;
   enginePath?: string;
   error?: string;
+  /** A failed build's output, for "Details"; error is the plain summary. */
+  details?: string;
 }
 
 const modelCategory = z.union([z.string(), z.array(z.string())]);

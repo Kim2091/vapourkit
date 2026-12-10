@@ -17,6 +17,7 @@ vi.mock('../../trtexecShim', () => ({ ensureEngineBuilderScript: vi.fn(async () 
 
 import { spawn } from 'child_process';
 import { BF16_FAILURE_HINT, bf16FailureHint, customBuildArgs, defaultBuildArgs, TrtEngineBuildJob } from './engineBuilder';
+import { EngineBuildError } from '../../engineBuildFailure';
 import type { EngineBuildParams } from '../types';
 
 class FakeChild extends EventEmitter {
@@ -111,9 +112,12 @@ describe('TrtEngineBuildJob', () => {
     expect(retryArgs.some(arg => arg.includes('Shapes='))).toBe(false);
   });
 
-  it('throws a real failure with both streams in the message', async () => {
+  it('throws a real failure with a plain summary, and both streams in its details', async () => {
     scriptedBuilds({ stdout: 'parsed\n', stderr: 'Error: out of memory\n', code: 2 });
-    await expect(new TrtEngineBuildJob().build(params)).rejects.toThrow(/code 2: Error: out of memory\nparsed/);
+    const error = await new TrtEngineBuildJob().build(params).then(() => new Error('built'), (e: Error) => e) as EngineBuildError;
+    expect(error).toBeInstanceOf(EngineBuildError);
+    expect(error.message).toBe('The TensorRT engine build failed.');
+    expect(error.details).toMatch(/code 2: Error: out of memory\nparsed/);
   });
 
   // From a user's log: a BF16 build whose ConvTranspose had no BF16 tactic.
@@ -123,7 +127,7 @@ describe('TrtEngineBuildJob', () => {
     scriptedBuilds({ stderr: bf16DeadEnd, code: 1 });
     const error = await new TrtEngineBuildJob().build({ ...params, useBf16: true }).then(() => new Error("built"), (e: Error) => e);
     expect(error.message.startsWith(BF16_FAILURE_HINT)).toBe(true);
-    expect(error.message).toContain('refusing to guess');
+    expect((error as EngineBuildError).details).toContain('refusing to guess');
   });
 
   it('gives the advice for a custom command that asks for --bf16, and not for other failures', async () => {

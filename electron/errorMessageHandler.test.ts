@@ -35,6 +35,18 @@ describe('ErrorMessageHandler.extractErrorMessage', () => {
     expect(ErrorMessageHandler.extractErrorMessage(stderr)).toMatch(/^The GPU ran out of video memory/);
   });
 
+  it('explains DirectML refusing a model operation at session start', () => {
+    // The shape of the error from a laptop test (a model with 9-dimension tensors).
+    const stderr = 'vapoursynth.Error: Exception during initialization: '
+      + 'D:\\a\\_work\\1\\s\\onnxruntime\\core\\providers\\dml\\DmlExecutionProvider\\src\\AbiCustomRegistry.cpp(519)\\onnxruntime_pybind11_state.pyd!00007FFB: '
+      + '(caller: 00007FFB) Exception(1) tid(3e4c) 80070057 The parameter is incorrect.\n';
+    const message = ErrorMessageHandler.extractErrorMessage(stderr);
+    expect(message).toMatch(/^DirectML could not start this model/);
+    expect(message).toContain('more than 8 dimensions');
+    // Not every invalid-parameter error is this one.
+    expect(ErrorMessageHandler.extractErrorMessage('Error: 80070057 The parameter is incorrect.')).not.toMatch(/DirectML could not start/);
+  });
+
   it('does not show the FFmpeg version banner as the error', () => {
     const stderr = 'ffmpeg version 2026-10-22-git full_build Copyright (c) 2000-2026 the FFmpeg developers\n'
       + '  built with gcc 16.2.0\n  configuration: --enable-gpl\n'

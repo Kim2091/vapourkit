@@ -43,6 +43,15 @@ export class ErrorMessageHandler {
         + 'and close other programs that use the GPU.';
     }
 
+    // DirectML refusing an operation of the model as the session starts
+    // (its custom operator registry answers E_INVALIDARG). A tensor with
+    // more than 8 dimensions is one model that does this.
+    if (/AbiCustomRegistry\.cpp\(\d+\)/.test(stderr) && /80070057|parameter is incorrect/i.test(stderr)) {
+      return 'DirectML could not start this model: it refused one of the model\'s operations ("The parameter is incorrect"). '
+        + 'The model uses something DirectML can\'t run, for example a tensor with more than 8 dimensions. '
+        + 'Another backend, or a model exported differently, may work.';
+    }
+
     // vsmigx loads the HIP runtime lazily, on the first MIGraphX call. When
     // the GPU or driver can't run it, the load failure kills vspipe outright
     // (no Python exception), leaving only this line to go on.

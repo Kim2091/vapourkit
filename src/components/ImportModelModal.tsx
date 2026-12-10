@@ -6,6 +6,12 @@ import { getBackendDescriptor } from '../utils/backends';
 import { BF16_PRECISION_HINT } from '../utils/precisionHints';
 import { ModalSectionHeader } from './ModalSectionHeader';
 import { ModalShell } from './ModalShell';
+import { InstallFailureDetails } from './InstallFailureDetails';
+
+/** A failed import's message without the "Import failed:" the line above already says. */
+export function importErrorSummary(message: string): string {
+  return message.replace(/^Import failed:\s*/, '');
+}
 
 // Shared recipes — see ActionBar.tsx / SettingsModal.tsx.
 const LABEL = 'block text-[10px] font-display font-semibold uppercase tracking-[0.09em] text-ink-500 mb-1';
@@ -392,7 +398,7 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
               aria-label="Model import progress"
             />
             <div className="flex items-center justify-between gap-3">
-              <span className="text-[12.5px] font-medium text-ink-200 truncate">{importProgress.message}</span>
+              <span className="text-[12.5px] font-medium text-ink-200 truncate">{importProgress.type === 'error' ? 'Import failed' : importProgress.message}</span>
               <div className="flex items-center gap-2 flex-shrink-0">
                 <span className="text-[12px] font-mono tabular-nums text-ink-400">{importProgress.progress}%</span>
                 {isImporting && importProgress.type === 'converting' && (
@@ -407,10 +413,14 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
               </div>
             </div>
             {importProgress.type === 'error' && (
-              <p className="text-bad-400 text-[11.5px] mt-1.5 flex items-center gap-1.5">
-                <XCircle className="w-3.5 h-3.5 flex-shrink-0" />
-                {importProgress.message}
-              </p>
+              <>
+                <p className="text-bad-400 text-[11.5px] leading-relaxed mt-1.5 flex items-start gap-1.5">
+                  <XCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
+                  <span className="min-w-0 whitespace-pre-wrap break-words">{importErrorSummary(importProgress.message)}</span>
+                </p>
+                {/* The builder's output stays behind Details: the sentence above is what most people need. */}
+                <InstallFailureDetails failure={{ summary: importProgress.message, evidence: importProgress.details }} />
+              </>
             )}
           </div>
         )}

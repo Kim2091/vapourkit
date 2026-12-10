@@ -333,6 +333,8 @@ export interface ModelBuildProgress {
   /** Set when a static-shape build only worked without shape arguments. */
   detectedShape?: string;
   detectedStatic?: boolean;
+  /** For an error: the builder's output, shown behind "Details" (message is the plain summary). */
+  details?: string;
 }
 
 /** An API 3 plugin a script called, which runs through the compatibility bridge. */
