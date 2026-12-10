@@ -3,6 +3,7 @@ import {
   layoutChains,
   readableFrom,
   resolveReference,
+  samePath,
   sideChainLetter,
   sideChainOutput,
   stepTag,
@@ -105,5 +106,33 @@ describe('what a named input can read', () => {
     const fromGrade = readableFrom(steps, find(steps, 'grade'));
     expect(fromGrade.steps).toEqual([]);
     expect(fromGrade.chains.map(c => c.id)).toEqual(['dvd']);
+  });
+});
+
+describe('samePath', () => {
+  it('compares drive paths without case, either slash', () => {
+    expect(samePath('D:\\Video\\B1_t01.mkv', 'd:/video/b1_t01.MKV')).toBe(true);
+    expect(samePath('C:\\a\\', 'c:\\A')).toBe(true);
+  });
+
+  it('compares network shares without case, server and share included', () => {
+    expect(samePath('\\\\NAS\\Media\\Show\\Ep1.mkv', '\\\\nas\\media\\show\\ep1.MKV')).toBe(true);
+    expect(samePath('\\\\Server\\Share\\x.mkv', '//server/share/X.mkv')).toBe(true);
+    expect(samePath('//server/share/X.mkv', '\\\\Server\\Share\\x.mkv')).toBe(true);
+    expect(samePath('\\\\server\\share\\a.mkv', '\\\\server\\share\\b.mkv')).toBe(false);
+    expect(samePath('\\\\server1\\share\\a.mkv', '\\\\server2\\share\\a.mkv')).toBe(false);
+  });
+
+  it('reads Windows long-path prefixes as the path they name', () => {
+    expect(samePath('\\\\?\\C:\\Videos\\a.mkv', 'c:\\videos\\A.mkv')).toBe(true);
+    expect(samePath('\\\\?\\UNC\\Server\\Share\\a.mkv', '\\\\server\\share\\A.mkv')).toBe(true);
+  });
+
+  it('keeps POSIX paths case-sensitive', () => {
+    expect(samePath('/home/k/a.mkv', '/home/k/A.mkv')).toBe(false);
+    expect(samePath('/home/k/a.mkv', '/home/k/a.mkv')).toBe(true);
+    expect(samePath('//host/x', '//host/X')).toBe(false);
+    expect(samePath('/', '/')).toBe(true);
+    expect(samePath(undefined, 'a')).toBe(false);
   });
 });

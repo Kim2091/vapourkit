@@ -66,9 +66,18 @@ export interface SideChainAlignment {
 /** Whether two paths name the same file, as the OS that wrote them compares them. */
 export function samePath(a: string | undefined, b: string | undefined): boolean {
   if (!a || !b) return false;
-  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '');
-  // Windows paths compare without case; a POSIX path never has a drive letter.
-  const windows = /^[A-Za-z]:\//.test(norm(a));
+  // Windows' long-path prefixes name the same file as the path without them:
+  // \\?\C:\x is C:\x, and \\?\UNC\server\share is \\server\share.
+  const norm = (p: string) => p.replace(/\\/g, '/')
+    .replace(/^\/\/[?.]\/UNC\//i, '//')
+    .replace(/^\/\/[?.]\/(?=[A-Za-z]:\/)/, '')
+    .replace(/(.)\/+$/, '$1');
+  // Windows paths compare without case: a drive path (C:\) or a share
+  // (\\server\share). A POSIX path has no drive letter and does not start
+  // with a backslash; //server/share alone could be either, so it counts as
+  // Windows when the other path is.
+  const isWindows = (p: string) => /^[A-Za-z]:\//.test(norm(p)) || p.startsWith('\\\\');
+  const windows = isWindows(a) || isWindows(b);
   return windows ? norm(a).toLowerCase() === norm(b).toLowerCase() : norm(a) === norm(b);
 }
 
