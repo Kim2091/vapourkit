@@ -216,7 +216,7 @@ export const FilterSelectorModal = memo<FilterSelectorModalProps>(({
               type="button"
               onClick={() => setShowRepository(true)}
               className="h-7 px-2.5 rounded inline-flex items-center gap-1.5 text-[11.5px] font-semibold bg-accent-500/10 border border-accent-500/40 text-accent-300 hover:bg-accent-500/20 transition-colors"
-              title="Browse and install VapourSynth plugins from VSRepo"
+              title="Browse and install VapourSynth filter packages from PyPI"
             >
               <Download className="w-3.5 h-3.5" />
               Get More Filters

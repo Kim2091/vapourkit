@@ -132,7 +132,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - `--self-test` renders a clip end to end on both packaged builds in CI, and on Windows checks that AviSynth support is present. It also downloads and installs the pinned FFmpeg build on every CI run, checks that its AV1 encoder is SVT-AV1-Essential, and renders CPU AV1 (10-bit) next to the H.264 render. The generated scripts have golden tests on both platforms.
 
 ### Browse more VapourSynth filters
-- The VS filter picker can browse VSRepo, show API/platform compatibility and source links, and install compatible plugins or scripts with their dependencies.
+- **Get More Filters** in the VS filter picker browses VapourSynth packages on PyPI and vs-wheels, shows API/platform compatibility and source links, and installs compatible plugins or scripts with their dependencies.
 - Downloads are hash-checked and tested in a temporary Python process before publication. Existing files are preserved, verified dependencies are reused, and app-managed inference packages and BestSource stay under Vapourkit's installer.
 - The browser uses the picker layout: filter by status, type and category, sort by name, release date, installed or compatible first, and see why a package can't be installed. Packages with loose registry metadata (such as the NNEDI3 weights) are no longer dropped, so their dependents install.
 
@@ -182,7 +182,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - **Fixed since RC2:** importing a model whose file name says one precision (`..._fp32.onnx`) and building it at another kept that name: an FP16 engine was called `..._fp32.engine`, and the FP16 and FP32 builds of the same file shared one name. A build at another precision than the name says now adds it (`..._fp32_fp16.engine`); a name that already says the build precision is kept as it is (`foo_bf16.onnx` built as BF16 is still `foo_bf16.engine`). Engines built before keep working under their names. BF16 engines named `<model>_bf16.engine` are now matched to `<model>.onnx` too, so that ONNX no longer looks unbuilt.
 
 ### Choose which GPU runs inference
-Settings → Inference Backend → GPU picks the GPU, and every backend uses it. Until now each backend took its API's first GPU, and those differ: DirectML and NCNN often landed on a laptop's integrated GPU while TensorRT used the NVIDIA one.
+Settings → Engine & GPU → GPU Device picks the GPU, and every backend uses it. Until now each backend took its API's first GPU, and those differ: DirectML and NCNN often landed on a laptop's integrated GPU while TensorRT used the NVIDIA one.
 - TensorRT, MIGraphX and PyTorch-based filters see only the chosen GPU, so engine and program builds happen on it too
 - DirectML and NCNN are given the chosen GPU's number in their own API. Custom filters that call `vk_backend()` follow the setting as well
 - If a backend can't run on the chosen GPU (TensorRT on an AMD or Intel GPU, say), Settings says so and that backend keeps its default GPU
