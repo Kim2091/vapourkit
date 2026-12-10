@@ -23,36 +23,69 @@ ENGINE_ABI = 1
 _IDENTITY = None
 
 
+def _same_file(stream, path):
+    """Whether the open lock file is still the one at `path` (a finished build removes it)."""
+    try: return os.path.samestat(os.fstat(stream.fileno()), os.stat(path))
+    except OSError: return False
+
+
 @contextmanager
 def engine_build_lock(engine, timeout=1800):
-    """Serialize builds of one engine across processes; the OS releases locks on exit."""
-    with open(str(engine) + '.prepare.lock', 'a+b') as stream:
-        stream.seek(0, 2)
-        if stream.tell() == 0: stream.write(b'\0'); stream.flush()
-        deadline = time.monotonic() + timeout
-        waiting = False
-        while True:
-            try:
-                stream.seek(0)
-                if os.name == 'nt':
-                    import msvcrt
-                    msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
-                else:
-                    import fcntl
-                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                break
-            except OSError as error:
-                if error.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK): raise
-                if not waiting:
-                    print('[vk-cache] Waiting for another process to prepare ' + Path(engine).name, file=sys.stderr, flush=True)
-                    waiting = True
-                if time.monotonic() >= deadline: raise RuntimeError('Timed out waiting for model preparation. Check the other preview/build task.') from error
-                time.sleep(0.1)
-        try: yield
-        finally:
+    """Serialize builds of one engine across processes; the OS releases locks on exit.
+
+    The lock file is removed when the build ends, so none is left beside the
+    engine. A process that was waiting on the removed file sees that it is no
+    longer the one at the path and takes the lock again on the current one
+    (POSIX); Windows refuses to remove a file another process has open, so
+    there it stays until the last build that had it open ends.
+    """
+    lock_path = str(engine) + '.prepare.lock'
+    deadline = time.monotonic() + timeout
+    waiting = False
+    while True:
+        stream = open(lock_path, 'a+b')
+        try:
+            stream.seek(0, 2)
+            if stream.tell() == 0: stream.write(b'\0'); stream.flush()
+            while True:
+                try:
+                    stream.seek(0)
+                    if os.name == 'nt':
+                        import msvcrt
+                        msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+                    else:
+                        import fcntl
+                        fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError as error:
+                    if error.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK): raise
+                    if not waiting:
+                        print('[vk-cache] Waiting for another process to prepare ' + Path(engine).name, file=sys.stderr, flush=True)
+                        waiting = True
+                    if time.monotonic() >= deadline: raise RuntimeError('Timed out waiting for model preparation. Check the other preview/build task.') from error
+                    time.sleep(0.1)
+        except BaseException:
+            stream.close()
+            raise
+        if os.name == 'nt' or _same_file(stream, lock_path): break
+        # The build that held it finished and removed the file: lock the new one.
+        stream.close()
+    try: yield
+    finally:
+        try:
+            if os.name != 'nt':
+                # Removed while still held, so a waiter on this file finds it gone.
+                try: os.remove(lock_path)
+                except OSError: pass
             stream.seek(0)
             if os.name == 'nt': msvcrt.locking(stream.fileno(), msvcrt.LK_UNLCK, 1)
             else: fcntl.flock(stream, fcntl.LOCK_UN)
+        finally:
+            stream.close()
+            if os.name == 'nt':
+                # Fails while another build has the file open; that one removes it.
+                try: os.remove(lock_path)
+                except OSError: pass
 
 
 def temporal_window(clip, frames):

@@ -1,9 +1,11 @@
 """CPU tests for real ONNX contracts and mocked CUDA/plugin boundaries."""
 import importlib.util
 import json
+import os
 from pathlib import Path
 import sys
 import tempfile
+import time
 import types
 import unittest
 from unittest.mock import patch, MagicMock
@@ -309,6 +311,42 @@ class ModelRuntimeTests(unittest.TestCase):
         with patch.object(runtime, 'temporal_window', return_value=[centre] * 5) as window, patch.object(runtime, 'raw_model', side_effect=lambda clips, *a: clips):
             self.assertEqual(len(runtime.load_model([centre] * 3, engine, 2)), 5)
         window.assert_called_once_with(centre, 5)
+
+    def test_the_engine_build_lock_leaves_no_file_behind(self):
+        engine = self.root / 'model_fp16.engine'
+        lock_file = Path(str(engine) + '.prepare.lock')
+        with runtime.engine_build_lock(engine):
+            self.assertTrue(lock_file.exists())
+        self.assertFalse(lock_file.exists())
+        # Also when the build fails.
+        with self.assertRaises(ValueError):
+            with runtime.engine_build_lock(engine):
+                raise ValueError('build failed')
+        self.assertFalse(lock_file.exists())
+
+    @unittest.skipIf(os.name == 'nt', 'flock: two opens in one process exclude each other only on POSIX')
+    def test_a_waiting_build_takes_the_lock_on_the_current_file_after_the_first_removes_it(self):
+        import threading
+        engine = self.root / 'model_fp16.engine'
+        lock_file = Path(str(engine) + '.prepare.lock')
+        events = []
+        def second():
+            with runtime.engine_build_lock(engine, timeout=10):
+                events.append(('second holds', lock_file.exists()))
+                # A third build now has to wait for this one, on the same file.
+                third = open(lock_file, 'a+b')
+                import fcntl
+                try:
+                    with self.assertRaises(OSError): fcntl.flock(third, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                finally: third.close()
+        with runtime.engine_build_lock(engine):
+            thread = threading.Thread(target=second)
+            thread.start()
+            time.sleep(0.3)
+            events.append(('first ends', None))
+        thread.join(10)
+        self.assertEqual(events, [('first ends', None), ('second holds', True)])
+        self.assertFalse(lock_file.exists())
 
     def test_rgb_builds_take_the_engine_build_lock(self):
         from contextlib import contextmanager
