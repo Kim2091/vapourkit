@@ -37,6 +37,7 @@ import {
   canImportModules,
   createPipPathAlias,
   EnvLock,
+  getPipArgs,
   pipInstall,
   pipList,
   pipUninstall,
@@ -95,6 +96,14 @@ describe('LineSplitter', () => {
     expect(lines).toEqual(['Collecting torch', 'Downloading x']);
     splitter.flush();
     expect(lines).toEqual(['Collecting torch', 'Downloading x', 'last']);
+  });
+});
+
+describe('getPipArgs', () => {
+  it('points get-pip at the app\'s own pip cache, not the one in the user profile', () => {
+    expect(getPipArgs('C:\\vk\\data\\get-pip.py')).toEqual([
+      'C:\\vk\\data\\get-pip.py', '--no-warn-script-location', '--cache-dir', 'C:\\vk\\data\\pip-cache', '--retries', '5',
+    ]);
   });
 });
 

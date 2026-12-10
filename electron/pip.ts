@@ -423,10 +423,19 @@ export async function pipUninstall(packages: string[], options: PipWriteOptions)
   }).catch(cancelOnLockAbort);
 }
 
+/**
+ * The argument list of get-pip.py. It hands them to the pip install it runs,
+ * so it uses the app's own cache like every other install rather than the
+ * one in the user profile.
+ */
+export function getPipArgs(scriptPath: string): string[] {
+  return [scriptPath, '--no-warn-script-location', '--cache-dir', PATHS.PIP_CACHE, ...PIP_NETWORK_ARGS];
+}
+
 /** get-pip.py, which installs pip into an environment that has none. */
 export function runGetPip(scriptPath: string, options: { step: string }): Promise<PipOutcome> {
   return withPipLock(
-    () => runPython([scriptPath, '--no-warn-script-location', ...PIP_NETWORK_ARGS], {
+    () => runPython(getPipArgs(scriptPath), {
       step: options.step, cwd: PATHS.APP_DATA, logLines: true, workload: true,
     }),
     { label: options.step },

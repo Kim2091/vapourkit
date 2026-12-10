@@ -84,6 +84,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - The Python environment is locked per platform, GPU vendor and Python version, and repaired at launch when it drifts from the lock.
 - **Fixed since RC2:** "Update and clear" in the vs-mlrt update dialog upgraded the TensorRT engine builder's packages (TensorRT, ModelOpt, onnxscript, onnxslim, polygraphy and others) to their newest releases, off the lock, just before engines were rebuilt on them, and the next launch downloaded them again to move them back. It now installs the locked versions.
 - **Fixed since RC2:** the vs-mlrt update dialog counted and cleared only the engines at the top of the models folder, so engines of imported model packages (in `models/packages/...`) were missed: the dialog could say there was nothing to clear, and those old engines stayed in use. It now finds and clears every engine in the models folder, with its build manifest, and leaves the ONNX files and weights alone.
+- **Fixed since RC2:** installing pip into a new Python environment (get-pip) used pip's cache in your user profile instead of Vapourkit's own `pip-cache` folder, which every other install uses and which is cleared after a plugin install.
 - Electron 45.
 
 ### Preview
