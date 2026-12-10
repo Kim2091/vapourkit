@@ -155,6 +155,29 @@ export function rulerStep(pxPerFrame: number, fps: number, minPx = 76): number {
   return steps.find(step => step * pxPerSecond >= minPx) ?? steps[steps.length - 1];
 }
 
+/**
+ * The ruler's labels for the stretch in view (`left` and `width` in pixels),
+ * and the spacing of the unlabelled marks between them. A label sits on the
+ * first frame at or after its moment: at 23.976 fps, 30 s falls between
+ * frames 719 and 720, and frame 720 reads 00:30 where 719 read 00:29.
+ */
+export function rulerTicks(pxPerFrame: number, fps: number, left: number, width: number): {
+  ticks: { frame: number; label: string }[];
+  minorStepPx: number;
+} {
+  const stepSeconds = rulerStep(pxPerFrame, fps);
+  const stepFrames = stepSeconds === 0 ? Math.max(1, Math.ceil(76 / pxPerFrame)) : stepSeconds * fps;
+  const first = Math.max(0, Math.floor(left / pxPerFrame / stepFrames) - 1);
+  const last = Math.ceil((left + width) / pxPerFrame / stepFrames) + 1;
+  const ticks: { frame: number; label: string }[] = [];
+  for (let i = first; i <= last; i++) {
+    const frame = Math.max(0, Math.ceil(i * stepFrames - 1e-6));
+    ticks.push({ frame, label: timelineTimecode(frame, fps, stepSeconds === 0) });
+  }
+  const stepPx = stepFrames * pxPerFrame;
+  return { ticks, minorStepPx: stepPx >= 28 ? stepPx / 2 : 0 };
+}
+
 /** One poster per file, fetched once. A miss is remembered too. */
 const posters = new Map<string, Promise<string | null>>();
 function posterFor(path: string): Promise<string | null> {
@@ -615,19 +638,10 @@ export const TimelinePanel = memo<TimelinePanelProps>(({
   const waveformMap = useWaveforms(waveformRequests);
 
   // Ruler labels for what is in view only: an hour at frame scale is a lot of labels.
-  const { ticks, minorStepPx } = useMemo(() => {
-    const stepSeconds = rulerStep(pxPerFrame, fps);
-    const stepFrames = stepSeconds === 0 ? Math.max(1, Math.ceil(76 / pxPerFrame)) : stepSeconds * fps;
-    const first = Math.max(0, Math.floor(viewport.left / pxPerFrame / stepFrames) - 1);
-    const last = Math.ceil((viewport.left + viewport.width) / pxPerFrame / stepFrames) + 1;
-    const out: { frame: number; label: string }[] = [];
-    for (let i = first; i <= last; i++) {
-      const frame = Math.round(i * stepFrames);
-      out.push({ frame, label: timelineTimecode(frame, fps, stepSeconds === 0) });
-    }
-    const stepPx = stepFrames * pxPerFrame;
-    return { ticks: out, minorStepPx: stepPx >= 28 ? stepPx / 2 : 0 };
-  }, [pxPerFrame, fps, viewport.left, viewport.width]);
+  const { ticks, minorStepPx } = useMemo(
+    () => rulerTicks(pxPerFrame, fps, viewport.left, viewport.width),
+    [pxPerFrame, fps, viewport.left, viewport.width],
+  );
 
   const moving = gesture?.kind === 'move' ? gesture : null;
   const dropMarker = moving ? withItem(timeline, moving.id, moving.point) : null;

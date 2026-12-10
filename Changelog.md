@@ -27,6 +27,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - **Fixed since RC2:** on an edited timeline, a kept ASS subtitle track lost the fonts attached to its file, so players drew it in a fallback font. The fonts now go into an MKV (or MKA/MKS) output with it, from the video or the added file the track came from. The same now holds for the video's own ASS track on an unedited video, which only carried an added file's fonts before.
 - **Fixed since RC2:** a video opened from a network share was not recognised as the same file when the share, folder or file name was written with different capitals, or with a long-path prefix, so an edited timeline could leave out its subtitles. Share paths now compare without case, as Windows does.
 - **Fixed since RC2:** on an edited timeline, an audio track set to Copy still read "→ Copy" in Audio & Subtitles, though a cut track is always encoded. It now reads what is written, such as "→ AAC 192k (cut)" (the audio setting in Output; Opus in WebM), and its tooltip, its expanded card and the track's popover on the timeline say why.
+- **Fixed since RC2:** at 23.976 fps the timeline ruler read 00:29, 00:39 and so on where 00:30 and 00:40 belonged. Each label now sits on the first frame at or after its second.
 
 ### Burn subtitles into the picture
 - **B** on a subtitle track draws it onto the finished frame, after every step, so it stays sharp over upscaling and blur. Works with text and picture subtitles.
