@@ -207,6 +207,12 @@ const RULES: Rule[] = [
 
 const RETRY_WARNING = /^\s*WARNING: Retrying \(Retry\(/;
 
+// How pip names a pin from a constraints file in a conflict. Vapourkit passes
+// constraints only from its own lock (pythonLock.ts, vsMlrtManager.ts), so
+// such a conflict is between the app's own pins and what is installed, not
+// something the user added.
+const LOCK_CONSTRAINT = /\bThe user requested \(constraint\)/i;
+
 // How pip says it never got a usable answer from the index. When every
 // attempt failed, the retry warnings are the only record of why.
 const INDEX_UNREACHABLE = [
@@ -314,6 +320,7 @@ function summaryFor(
   step: string | undefined,
   exitCode: number | null | undefined,
   platform: NodeJS.Platform,
+  lockConflict = false,
 ): string {
   const failed = subject(step);
   const linux = platform === 'linux';
@@ -345,6 +352,7 @@ function summaryFor(
     case 'no-matching-distribution':
       return `${failed} because a required package version is not available for this system. Check your connection and retry; if it keeps happening, report it with the log.`;
     case 'dependency-conflict':
+      if (lockConflict) return `${failed} because a package version this Vapourkit release is set to use does not fit the packages installed now. Restart Vapourkit, which brings its packages up to date at launch, then retry; if it happens again, open Plugins and click Partial reinstall, or report it with the log.`;
       return `${failed} because the requested packages need incompatible versions of a shared dependency. If you installed extra Python packages yourself, remove them; otherwise report it with the log.`;
     case 'python-missing':
       if (linux) return `${failed} because the Python Vapourkit's environment runs on could not be found; the host Python may have been removed or upgraded. Restart Vapourkit, which runs setup again and rebuilds the environment.`;
@@ -375,7 +383,8 @@ export function classifyInstallError(
     if (matches.length > 0) {
       return {
         kind: rule.kind,
-        summary: summaryFor(rule.kind, context?.step, context?.exitCode, platform),
+        summary: summaryFor(rule.kind, context?.step, context?.exitCode, platform,
+          rule.kind === 'dependency-conflict' && lines.some(line => LOCK_CONSTRAINT.test(line))),
         evidence: evidenceAround(lines, matches),
       };
     }

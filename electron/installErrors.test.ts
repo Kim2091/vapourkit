@@ -184,6 +184,25 @@ describe('classifyInstallError: precedence', () => {
     expect(classifyInstallError(output).kind).toBe('pip-missing');
   });
 
+  it("does not blame user-installed packages for a conflict with Vapourkit's own lock", () => {
+    // The vs-mlrt update dialog of 2.2.0 on an install updated from 2.1.0.
+    const output = [
+      'ERROR: Cannot install nvidia-modelopt==0.46.1 because these package versions have conflicting dependencies.',
+      'The conflict is caused by:',
+      '    nvidia-modelopt 0.46.1 depends on torch>=2.8',
+      '    The user requested (constraint) torch==2.14.1+cu130',
+      'Additionally, some packages in these conflicts have no matching distributions available for your environment:',
+      '    torch',
+      'ERROR: ResolutionImpossible: for help visit https://pip.pypa.io/en/latest/topics/dependency-resolution/#dealing-with-dependency-conflicts',
+    ].join('\n');
+    const result = classifyInstallError(output, { step: 'Installing vs-mlrt TensorRT v17.1.1' });
+    expect(result.kind).toBe('dependency-conflict');
+    expect(result.summary).not.toMatch(/yourself/);
+    expect(result.summary).toMatch(/Restart Vapourkit/);
+    expect(result.summary).toMatch(/Partial reinstall/);
+    expect(classifyInstallError(SAMPLES['dependency-conflict']).summary).toMatch(/installed extra Python packages yourself/);
+  });
+
   it('prefers a dependency conflict over the "no version satisfies" it can print', () => {
     const output = SAMPLES['dependency-conflict'] + '\nERROR: Could not find a version that satisfies the requirement numpy>=2.0';
     expect(classifyInstallError(output).kind).toBe('dependency-conflict');
