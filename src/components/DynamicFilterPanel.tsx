@@ -79,7 +79,7 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
   isProcessing,
   availableModels = [],
   defaultBackend = 'tensorrt',
-  defaultNumStreams = 2,
+  defaultNumStreams = 1,
   showBackendOverrides = false,
   onFiltersChange: onFiltersChangeProp,
   onSaveTemplate,

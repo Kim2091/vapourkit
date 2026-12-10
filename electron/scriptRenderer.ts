@@ -226,7 +226,7 @@ function assertFiniteNum(value: unknown, label: string): number {
 }
 
 function sanitizeNumStreams(value: unknown): number {
-  if (value === undefined || value === null) return 2;
+  if (value === undefined || value === null) return 1;
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 64) {
     throw new Error(`Invalid numStreams value: ${String(value)}`);
   }
@@ -830,7 +830,7 @@ export class ScriptRenderer {
     code += `${CLIP} = core.std.Expr(${CLIP}, expr=['x 0 max 1 min'])\n`;
     code += mark('to-rgb');
 
-    // Determine num_streams value (default to 2 if not specified)
+    // Determine num_streams value (default 1: a second stream can fill VRAM and run slower)
     const callOptions = { numStreams: sanitizeNumStreams(numStreams), useFp32, platform: this.platform };
 
     // Generate model inference code based on model type

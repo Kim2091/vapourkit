@@ -256,7 +256,7 @@ export function useVideoProcessing({
     selectedModel: string,
     defaultBackend: BackendId,
     filters: Filter[],
-    numStreams: number = 2,
+    numStreams: number = 1,
     segment?: SegmentSelection,
     benchmarkMode: boolean = false,
     /** An edited timeline to render in place of the loaded video, which then only names the output. */

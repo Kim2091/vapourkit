@@ -71,7 +71,7 @@ if clip.format.id != vs.RGBH:
         clip = core.resize.Bilinear(clip, format=vs.RGBH, matrix_in_s="709", primaries_in_s="709", transfer_in_s="709")
 clip = core.std.Expr(clip, expr=['x 0 max 1 min'])
 # Single-frame upscaling (non-temporal architecture)
-clip = core.ncnn.Model(clip, network_path="/home/user/.config/vapourkit-gui/data/models/say \"hi\" $& 'x'.onnx", num_streams=2, device_id=vk_device_id("ncnn"), fp16=True)
+clip = core.ncnn.Model(clip, network_path="/home/user/.config/vapourkit-gui/data/models/say \"hi\" $& 'x'.onnx", num_streams=1, device_id=vk_device_id("ncnn"), fp16=True)
 
 # Convert to YUV for filter compatibility
 clip = core.resize.Point(clip, format=vs.YUV444P16, matrix_s="709", primaries_s="709", transfer_s="709")

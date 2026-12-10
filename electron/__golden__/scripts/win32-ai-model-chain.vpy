@@ -81,7 +81,7 @@ if clip.format.id != vs.RGBH:
 clip = core.std.Expr(clip, expr=['x 0 max 1 min'])
 # Single-frame upscaling (non-temporal architecture)
 import vk_model_runtime as _vk_models
-clip = _vk_models.load_model(clip, "C:/Vapourkit/data/models/1x_clean_fp16.engine", streams=2)
+clip = _vk_models.load_model(clip, "C:/Vapourkit/data/models/1x_clean_fp16.engine", streams=1)
 
 # Left in RGB: the next step is a model too
 
@@ -97,7 +97,7 @@ if clip.format.id != vs.RGBS:
 clip = core.std.Expr(clip, expr=['x 0 max 1 min'])
 # Single-frame upscaling (non-temporal architecture)
 import vk_model_runtime as _vk_models
-clip = _vk_models.load_model(clip, "C:/Vapourkit/data/models/2x_model_fp32.engine", streams=2)
+clip = _vk_models.load_model(clip, "C:/Vapourkit/data/models/2x_model_fp32.engine", streams=1)
 
 # Convert to YUV for filter compatibility
 clip = core.resize.Point(clip, format=vs.YUV444P16, matrix_s="709", primaries_s="709", transfer_s="709")

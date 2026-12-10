@@ -174,7 +174,7 @@ describe('profile markers', () => {
   it('take the default stream count when a model sets none', () => {
     const stages = profileStages(render([model('a')], { profile: true, numStreams: 4 }));
     expect(stages.find(stage => stage.part === 'model')?.streams).toBe(4);
-    expect(profileStages(render([model('a')], { profile: true })).find(stage => stage.part === 'model')?.streams).toBe(2);
+    expect(profileStages(render([model('a')], { profile: true })).find(stage => stage.part === 'model')?.streams).toBe(1);
   });
 
   it('say which side chain a stage belongs to', () => {

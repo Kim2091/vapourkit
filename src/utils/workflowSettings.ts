@@ -56,7 +56,7 @@ export const DEFAULT_SETTINGS: WorkflowSettings = {
   outputFormat: 'mkv',
   videoCompareArgs: '-W',
   defaultBackend: 'tensorrt',
-  numStreams: 2,
+  numStreams: 1,
   segment: WHOLE_VIDEO,
   colorimetry: DEFAULT_COLORIMETRY,
 };

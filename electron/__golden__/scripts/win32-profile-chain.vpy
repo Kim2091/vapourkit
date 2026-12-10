@@ -74,7 +74,7 @@ clip = core.std.Expr(clip, expr=['x 0 max 1 min'])
 clip = core.std.SetFrameProps(clip, _vk_stage="1")
 # Single-frame upscaling (non-temporal architecture)
 import vk_model_runtime as _vk_models
-clip = _vk_models.load_model(clip, "C:/Vapourkit/data/models/1x_clean_fp16.engine", streams=2)
+clip = _vk_models.load_model(clip, "C:/Vapourkit/data/models/1x_clean_fp16.engine", streams=1)
 clip = core.std.SetFrameProps(clip, _vk_stage="2")
 
 # Left in RGB: the next step is a model too
@@ -90,7 +90,7 @@ clip = core.std.Expr(clip, expr=['x 0 max 1 min'])
 clip = core.std.SetFrameProps(clip, _vk_stage="3")
 # Single-frame upscaling (non-temporal architecture)
 import vk_model_runtime as _vk_models
-clip = _vk_models.load_model(clip, "C:/Vapourkit/data/models/2x_model_fp32.engine", streams=2)
+clip = _vk_models.load_model(clip, "C:/Vapourkit/data/models/2x_model_fp32.engine", streams=1)
 clip = core.std.SetFrameProps(clip, _vk_stage="4")
 
 # Convert to YUV for filter compatibility
@@ -101,7 +101,7 @@ clip = core.std.SetFrameProps(clip, _vk_stage="5")
 clip = core.std.BoxBlur(clip)
 clip = core.std.SetFrameProps(clip, _vk_stage="6")
 
-# vk-profile-stages: [{"key":0,"step":null,"part":"source","label":"Source","where":""},{"key":1,"step":"ai-0","part":"to-rgb","label":"1x_clean_fp16","where":""},{"key":2,"step":"ai-0","part":"model","label":"1x_clean_fp16","where":"","streams":2},{"key":3,"step":"ai-1","part":"to-rgb","label":"2x_model_fp32","where":""},{"key":4,"step":"ai-1","part":"model","label":"2x_model_fp32","where":"","streams":2},{"key":5,"step":"ai-1","part":"to-yuv","label":"2x_model_fp32","where":""},{"key":6,"step":"custom-2","part":"filter","label":"Box Blur","where":""}]
+# vk-profile-stages: [{"key":0,"step":null,"part":"source","label":"Source","where":""},{"key":1,"step":"ai-0","part":"to-rgb","label":"1x_clean_fp16","where":""},{"key":2,"step":"ai-0","part":"model","label":"1x_clean_fp16","where":"","streams":1},{"key":3,"step":"ai-1","part":"to-rgb","label":"2x_model_fp32","where":""},{"key":4,"step":"ai-1","part":"model","label":"2x_model_fp32","where":"","streams":1},{"key":5,"step":"ai-1","part":"to-yuv","label":"2x_model_fp32","where":""},{"key":6,"step":"custom-2","part":"filter","label":"Box Blur","where":""}]
 
 
 
