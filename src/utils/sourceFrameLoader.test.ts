@@ -148,6 +148,25 @@ describe('createSourceFrameLoader', () => {
     expect(h.paints).toEqual([{ frame: 6, quality: 'exact' }]);
   });
 
+  it('skips a frame it has shown, until cancel forgets it', async () => {
+    // A restored timeline shows frame 0, then loading its video clears the
+    // stage; asking for frame 0 again must paint it again (App cancels first).
+    const h = harness();
+    h.ask(0);
+    await h.advance(500);
+    await h.finish();
+    expect(h.paints).toEqual([{ frame: 0, quality: 'exact' }]);
+    await h.advance(500);
+    h.ask(0);
+    await h.advance(500);
+    expect(h.decodes).toHaveLength(1);
+    h.loader.cancel();
+    h.ask(0);
+    await h.advance(500);
+    await h.finish();
+    expect(h.paints).toEqual([{ frame: 0, quality: 'exact' }, { frame: 0, quality: 'exact' }]);
+  });
+
   it('does not retry a failed exact decode on its own', async () => {
     const h = harness();
     h.ask(7);

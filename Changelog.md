@@ -28,6 +28,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - **Fixed since RC2:** a video opened from a network share was not recognised as the same file when the share, folder or file name was written with different capitals, or with a long-path prefix, so an edited timeline could leave out its subtitles. Share paths now compare without case, as Windows does.
 - **Fixed since RC2:** on an edited timeline, an audio track set to Copy still read "→ Copy" in Audio & Subtitles, though a cut track is always encoded. It now reads what is written, such as "→ AAC 192k (cut)" (the audio setting in Output; Opus in WebM), and its tooltip, its expanded card and the track's popover on the timeline say why.
 - **Fixed since RC2:** at 23.976 fps the timeline ruler read 00:29, 00:39 and so on where 00:30 and 00:40 belonged. Each label now sits on the first frame at or after its second.
+- **Fixed since RC2:** after a restart with an edited timeline, or after loading a video, the preview could keep saying "Drop a video file to start" with the video loaded, until the playhead was moved. The frame at the playhead is now shown as soon as the video is ready.
 
 ### Burn subtitles into the picture
 - **B** on a subtitle track draws it onto the finished frame, after every step, so it stays sharp over upscaling and blur. Works with text and picture subtitles.

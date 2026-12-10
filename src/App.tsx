@@ -1157,13 +1157,21 @@ function App() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timelineActive]);
 
-  // A timeline restored from the last session, or the video under it loading,
-  // leaves nothing on screen until something asks for a frame. Ask for the
-  // one under the playhead.
+  // A timeline restored from the last session, the video under it loading,
+  // or a video loaded on its own, leaves nothing on screen until something
+  // asks for a frame (the stage read "Drop a video file to start" with the
+  // video loaded). Ask for the one under the playhead.
   const stagePath = stageVideo?.path ?? null;
   useEffect(() => {
-    if (!timelineActive || !stagePath) return;
-    const at = playheadRef.current ?? 0;
+    if (isProcessing) return;
+    if (timelineActive ? !stagePath : !videoInfo) return;
+    const last = timelineActive ? timelineFrames - 1 : (videoInfo?.frameCount ?? 1) - 1;
+    const at = Math.max(0, Math.min(playheadRef.current ?? 0, last));
+    // Loading clears the stage, but the frame loader still remembers the
+    // frame it painted before and would skip asking for it again (on a
+    // restored timeline, the same frame 0 it showed before the video was
+    // loaded): forget it, so it is painted again.
+    sourceFrames.cancel();
     setPlayheadFrame(at);
     void handleSeekFrame(at);
   // Loading the video clears the preview even when it is the one the edit
