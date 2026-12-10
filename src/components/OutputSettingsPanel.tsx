@@ -1,11 +1,12 @@
 import { EncodingSupportPanel } from './EncodingSupportPanel';
 import { GuidedEncodingControls } from './GuidedEncodingControls';
 // OutputSettingsPanel.tsx
-import { memo, useState, useEffect } from 'react';
+import { memo, useState, useEffect, useRef } from 'react';
 import { ChevronDown, ChevronUp, Sliders, Gauge, Activity } from 'lucide-react';
 import type { VideoInfo } from '../electron.d';
 import type { Preset, Encoder } from '../../electron/ffmpegConfig';
 import { PrivacyText } from './PrivacyVeil';
+import { av1PixelFormatStep, ESSENTIAL_AV1_FORMAT, isEssentialAv1 } from '../utils/av1PixelFormat';
 import { Section, SectionButton } from './Section';
 import {
   getRecommendedCrfRange,
@@ -106,6 +107,17 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
     onEncodingChange(withSimpleEncoding(encoding, simple));
   };
 
+  // CPU AV1 (SVT-AV1-Essential) always writes 10-bit 4:2:0, so the pixel
+  // format is set to that while it is chosen, and the earlier choice comes
+  // back when another encoder or codec is picked.
+  const formatBeforeAv1 = useRef<string | null>(null);
+  const withAv1PixelFormat = (next: SimpleEncoding) => {
+    const step = av1PixelFormatStep({ from: config, to: next, processingFormat, remembered: formatBeforeAv1.current });
+    formatBeforeAv1.current = step.remembered;
+    if (step.set) onProcessingFormatChange(step.set);
+    handleSimpleChange(next);
+  };
+
   const handleCodecChange = (codec: SimpleCodec) => {
     // ProRes only supports YUV422P10 and YUV444P10 - auto-select if current format is incompatible
     if (codec === 'prores') {
@@ -115,11 +127,13 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
         onProcessingFormatChange('vs.YUV422P10');
       }
     }
-    handleSimpleChange(simpleWithCodec(config, codec));
+    // MOV cannot hold AV1: MP4 is the same family and can.
+    if (codec === 'av1' && outputFormat === 'mov') onFormatChange('mp4');
+    withAv1PixelFormat(simpleWithCodec(config, codec));
   };
 
   const handleEncoderChange = (encoder: Encoder) => {
-    handleSimpleChange(simpleWithEncoder(config, encoder));
+    withAv1PixelFormat(simpleWithEncoder(config, encoder));
   };
 
   const handlePresetChange = (preset: Preset) => {
@@ -136,7 +150,7 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
 
   const crfRange = getRecommendedCrfRange(config.codec, config.encoder);
   const qualityStep = getQualityStep(config.codec, config.encoder);
-  const essentialAv1 = config.codec === 'av1' && config.encoder === 'software';
+  const essentialAv1 = isEssentialAv1(config);
   const availableEncoders = getAvailableEncoders(config.codec);
 
   return (
@@ -302,9 +316,10 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
                 Pixel Format
               </label>
               <select
-                value={processingFormat}
+                value={essentialAv1 ? ESSENTIAL_AV1_FORMAT : processingFormat}
                 onChange={(e) => onProcessingFormatChange(e.target.value)}
-                disabled={isProcessing}
+                disabled={isProcessing || essentialAv1}
+                title={essentialAv1 ? 'CPU AV1 always writes 10-bit 4:2:0. Pick another encoder or codec to choose a different format.' : undefined}
                 className="w-full h-7 bg-ink-850 border border-ink-750 rounded px-2 text-[12.5px] focus:outline-none focus:border-accent-500 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 <option value="vs.YUV420P8" disabled={config.codec === 'prores'}>YUV 4:2:0 8-Bit</option>
@@ -315,6 +330,11 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
                 <option value="vs.RGB24" disabled={config.codec === 'prores'}>RGB 8-Bit</option>
                 <option value="match_input" disabled={config.codec === 'prores'}>Same as Input (Not Recommended)</option>
               </select>
+              {essentialAv1 && (
+                <p className="text-[10.5px] text-ink-500 mt-1">
+                  Set by CPU AV1, which always writes 10-bit 4:2:0.
+                </p>
+              )}
             </div>
 
             {/* Encoder Selection */}
