@@ -101,6 +101,14 @@ export function pixelFormatFixFor(videoArgs: readonly string[]): string[] {
   return pixelFormat === 'yuv420p10le' ? [] : ['-pix_fmt:v:0', 'yuv420p10le'];
 }
 
+/**
+ * The pixel format the output file gets, for Media info: the script's, but
+ * a CPU AV1 encode is always 10-bit 4:2:0 (pixelFormatFixFor).
+ */
+export function encodedPixelFormat(scriptFormat: string | null | undefined, videoArgs: readonly string[]): string | null | undefined {
+  return scriptFormat && videoEncoderOf(videoArgs) === 'libsvtav1' ? 'YUV420P10' : scriptFormat;
+}
+
 export function isRgbFormat(pixelFormat: string | null | undefined): boolean {
   if (!pixelFormat) return false;
   return pixelFormat.includes('RGB') || pixelFormat.includes('GBR');

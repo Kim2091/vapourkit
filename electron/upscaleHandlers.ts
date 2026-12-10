@@ -22,7 +22,7 @@ import { resolveProvider } from './providers/registry';
 import { UpscaleExecutor } from './upscaleExecutor';
 import { DependencyManager } from './dependencyManager';
 import { FFmpegSettingsManager } from './ffmpegSettingsManager';
-import { videoEncoderOf } from './sourceTiming';
+import { encodedPixelFormat } from './ffmpegPipeArgs';
 import { splitArgs } from './encodingSettings';
 import { FFmpegManager } from './ffmpegManager';
 import { QueueItemLogger } from './queueItemLogger';
@@ -314,11 +314,8 @@ export function registerUpscaleHandlers(
 
       await scriptGenerator.cleanupScript(scriptPath);
 
-      // A CPU AV1 encode is always 10-bit 4:2:0 (SVT-AV1-Essential;
-      // pixelFormatFixFor), whatever format the script hands it.
-      const pixelFormat = info.pixelFormat && videoEncoderOf(ffmpegConfig.videoArgs ?? []) === 'libsvtav1'
-        ? 'YUV420P10'
-        : info.pixelFormat;
+      // A CPU AV1 encode is always 10-bit 4:2:0, whatever the script hands it.
+      const pixelFormat = encodedPixelFormat(info.pixelFormat, ffmpegConfig.videoArgs ?? []);
 
       return {
         resolution: info.resolution,

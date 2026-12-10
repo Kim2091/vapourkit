@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPipeFFmpegArgs, movflagsFor, pixelFormatFixFor, profileEncoderArgs, timelineFilterGraph, vspipeArgs, type PipeArgsInput } from './ffmpegPipeArgs';
+import { buildPipeFFmpegArgs, encodedPixelFormat, movflagsFor, pixelFormatFixFor, profileEncoderArgs, timelineFilterGraph, vspipeArgs, type PipeArgsInput } from './ffmpegPipeArgs';
 import { timelineTracksFor } from './timelineTracks';
 import type { ResolvedAudioLane } from './mediaTracks';
 
@@ -109,6 +109,15 @@ describe('SVT-AV1-Essential pixel format', () => {
     expect(pixelFormatFixFor([...av1, '-pix_fmt', 'yuv420p'])).toEqual(['-pix_fmt:v:0', 'yuv420p10le']);
     expect(pixelFormatFixFor([...av1, '-pix_fmt', 'yuv420p10le'])).toEqual([]);
     expect(pixelFormatFixFor([...av1, '-pix_fmt:v', 'yuv420p10le'])).toEqual([]);
+  });
+
+  it('shows the output as 10-bit in Media info for a CPU AV1 encode', () => {
+    expect(encodedPixelFormat('YUV420P8', av1)).toBe('YUV420P10');
+    expect(encodedPixelFormat('RGB24', av1)).toBe('YUV420P10');
+    expect(encodedPixelFormat('YUV420P8', ['-c:v', 'libx264'])).toBe('YUV420P8');
+    expect(encodedPixelFormat('YUV420P8', ['-c:v', 'av1_nvenc'])).toBe('YUV420P8');
+    // Nothing known from the script: nothing shown.
+    expect(encodedPixelFormat(null, av1)).toBeNull();
   });
 
   it('leaves other encoders alone', () => {
