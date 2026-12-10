@@ -2,7 +2,8 @@ import './asarFix'; // Must be first — fixes 7zip-bin path before any module i
 import { app, dialog, protocol } from 'electron';
 import * as path from 'path';
 import { logger } from './logger';
-import { configManager } from './configManager';
+import { CONFIG_FILE, configLoadNotice, configManager } from './configManager';
+import { addStartupNotice, showStartupNoticesIn } from './startupNotices';
 import { WindowManager } from './windowManager';
 import { registerAllIpcHandlers } from './ipcRegistry';
 import { cancelActiveModelOperation } from './modelHandlers';
@@ -39,6 +40,9 @@ protocol.registerSchemesAsPrivileged([
 configManager.load().then(() => {
   logger.setMainWindow(windowManager.getWindow());
   logger.info('Config loaded');
+  // Settings that could not be read are never reset silently.
+  const problem = configManager.getLoadProblem();
+  if (problem) addStartupNotice(configLoadNotice(problem, CONFIG_FILE));
   void verifyChosenGpu();
 });
 
@@ -53,6 +57,7 @@ app.whenReady().then(() => {
 
   // Create the main window
   const mainWindow = windowManager.createWindow();
+  showStartupNoticesIn(mainWindow);
   settlePortableSwap(mainWindow);
   const managers = windowManager.getManagers();
 

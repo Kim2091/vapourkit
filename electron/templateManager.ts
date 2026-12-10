@@ -6,6 +6,7 @@ import * as TOML from '@iarna/toml';
 import { PATHS } from './constants';
 import { logger } from './logger';
 import { markTemplateDeletedByUser } from './installLedger';
+import { stripBom } from './textFile';
 
 export interface FilterTemplate {
   name: string;
@@ -92,7 +93,7 @@ export class TemplateManager {
   private async resolveTemplatePath(name: string): Promise<string> {
     const nameIn = async (filePath: string): Promise<unknown> => {
       try {
-        return (TOML.parse(await fs.readFile(filePath, 'utf-8')) as { name?: unknown }).name;
+        return (TOML.parse(stripBom(await fs.readFile(filePath, 'utf-8'))) as { name?: unknown }).name;
       } catch {
         return undefined;
       }
@@ -136,7 +137,7 @@ export class TemplateManager {
           const content = await fs.readFile(filePath, 'utf-8');
           
           // Parse TOML template
-          const template = TOML.parse(content) as unknown as FilterTemplate;
+          const template = TOML.parse(stripBom(content)) as unknown as FilterTemplate;
           
           // Validate template structure
           if (template.name && template.code !== undefined) {

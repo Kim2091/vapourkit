@@ -87,7 +87,7 @@ interface AppConfig {
   };
 }
 
-const CONFIG_FILE = path.join(PATHS.CONFIG, 'app-config.json');
+export const CONFIG_FILE = path.join(PATHS.CONFIG, 'app-config.json');
 
 const DEFAULT_CONFIG: AppConfig = {
   colorimetry: {
@@ -119,14 +119,48 @@ const DEFAULT_CONFIG: AppConfig = {
 /** A fresh copy: the defaults object must never become the live config and be mutated. */
 const defaultConfig = (): AppConfig => structuredClone(DEFAULT_CONFIG);
 
+/**
+ * How the last load of app-config.json went when it did not simply work:
+ * started from defaults because the file could not be parsed (and was moved
+ * to setAsideTo, when that worked) or could not be read at all.
+ */
+export interface ConfigLoadProblem {
+  kind: 'corrupt' | 'unreadable';
+  /** Where the old file was kept; null when it stayed in place. */
+  setAsideTo: string | null;
+  /** Saving is off this session, so the old file is not written over. */
+  notSaving: boolean;
+}
+
+/** What to tell the user when their settings could not be loaded, as a warning dialog's parts. */
+export function configLoadNotice(problem: ConfigLoadProblem, configFile: string): { title: string; message: string; detail: string } {
+  const message = problem.kind === 'corrupt'
+    ? 'Vapourkit could not read its settings file, so it started with default settings.'
+    : 'Vapourkit could not open its settings file, so it started with default settings.';
+  const detail = problem.setAsideTo
+    ? `Your old settings were kept in ${problem.setAsideTo}. The file is not valid JSON; fix it in a text editor and copy it back to ${configFile} while Vapourkit is closed to get your settings back.`
+    : problem.notSaving
+      ? `The settings file ${configFile} was left as it is, and changes you make are not saved until Vapourkit is restarted, so it is not written over.`
+      : `The settings file is ${configFile}.`;
+  return { title: 'Settings reset', message, detail };
+}
+
 export class ConfigManager {
   private config: AppConfig = defaultConfig();
+  private loadProblem: ConfigLoadProblem | null = null;
+  /**
+   * Some load this session started from defaults (no settings file, or one
+   * that could not be read). Kept for the whole session: the first save
+   * writes the defaults, so a later reload reads a file that is fine.
+   */
+  private startedFromDefaults = false;
   private readonly writer = new JsonFileWriter(() => CONFIG_FILE);
   /** Saves still in flight, so a reload reads what they wrote rather than racing them. */
   private pending = new Set<Promise<void>>();
 
   async load(): Promise<void> {
     await Promise.allSettled([...this.pending]);
+    this.loadProblem = null;
     try {
       await fs.ensureDir(PATHS.CONFIG);
       const read = await readJsonOrSetAside<Record<string, unknown>>(CONFIG_FILE);
@@ -138,6 +172,7 @@ export class ConfigManager {
           break;
         case 'missing':
           this.writer.unblock();
+          this.startedFromDefaults = true;
           logger.info('No config file found, using defaults (will be created during setup)');
           // Don't save here - let initializeUserConfig() copy the stock config with pre-packed models
           break;
@@ -146,6 +181,8 @@ export class ConfigManager {
           // somewhere: the first save would otherwise replace every model's
           // metadata and setting the user had with the defaults.
           this.config = defaultConfig();
+          this.loadProblem = { kind: 'corrupt', setAsideTo: read.setAsideTo, notSaving: !read.setAsideTo };
+          this.startedFromDefaults = true;
           if (read.setAsideTo) {
             this.writer.unblock();
             logger.error(`Config file was not valid JSON; moved it to ${read.setAsideTo} and started from defaults:`, read.error);
@@ -157,6 +194,8 @@ export class ConfigManager {
         case 'unreadable':
           this.config = defaultConfig();
           this.writer.block('the config file could not be read');
+          this.loadProblem = { kind: 'unreadable', setAsideTo: null, notSaving: true };
+          this.startedFromDefaults = true;
           logger.error('Config file could not be read; using defaults without saving over it this session:', read.error);
           break;
       }
@@ -164,10 +203,27 @@ export class ConfigManager {
       logger.error('Error loading config:', error);
       this.config = defaultConfig();
       this.writer.block('loading the config failed');
+      this.loadProblem = { kind: 'unreadable', setAsideTo: null, notSaving: true };
+      this.startedFromDefaults = true;
     }
     this.config.encoding = encodingFrom(this.config.encoding, this.config.ffmpegArgs ?? DEFAULT_FFMPEG_ARGS) ?? undefined;
     setRocmSetting(this.config.rocm);
     setGpuChoice(this.config.gpu);
+  }
+
+  /** Why the last load started from defaults, or null when it did not. */
+  getLoadProblem(): ConfigLoadProblem | null {
+    return this.loadProblem;
+  }
+
+  /**
+   * Whether this session started from default settings: a first start, or a
+   * settings file that could not be read. What the settings then do not
+   * record (the vs-mlrt version engines were built with, say) is unknown,
+   * not absent.
+   */
+  didStartFromDefaults(): boolean {
+    return this.startedFromDefaults;
   }
 
   private async migrateConfigWithStock(userConfig: Record<string, unknown>): Promise<AppConfig> {

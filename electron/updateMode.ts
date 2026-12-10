@@ -22,6 +22,7 @@ import * as path from 'path';
 export type { UpdateMode } from './ipc/types';
 import type { UpdateMode } from './ipc/types';
 import { HOST } from './platform/host';
+import { stripBom } from './textFile';
 
 export interface UpdateModeInput {
   platform: NodeJS.Platform;
@@ -42,7 +43,7 @@ function policyMode(input: UpdateModeInput): 'off' | 'notify' | null {
   const file = join(input.resourcesPath, 'update-policy.json');
   if (!input.exists(file)) return null;
   try {
-    const mode = (JSON.parse(input.readFile(file)) as { mode?: unknown }).mode;
+    const mode = (JSON.parse(stripBom(input.readFile(file))) as { mode?: unknown }).mode;
     return mode === 'off' || mode === 'notify' ? mode : null;
   } catch {
     return null;

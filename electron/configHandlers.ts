@@ -5,7 +5,7 @@ import * as path from 'path';
 import { logger } from './logger';
 import { configManager } from './configManager';
 import { VS_MLRT_VERSION, PATHS } from './constants';
-import { VsMlrtManager } from './vsMlrtManager';
+import { VsMlrtManager, vsMlrtNeedsNotification } from './vsMlrtManager';
 import { describeRocm, type RocmSetting } from './rocmEnvironment';
 import { choiceFor, findChosenGpu, noteChosenGpuPresence, probeGpus, type GpuInfo } from './gpuSelection';
 import { fixAsarPath, setupVSEnvironment } from './utils';
@@ -322,14 +322,17 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
       // Count existing engine files
       const engineCount = (await listEngineFiles(PATHS.MODELS)).length;
       
-      logger.info(`vs-mlrt version check: stored=${storedVersion}, current=${currentVersion}, mismatch=${hasVersionMismatch}, engines=${engineCount}`);
+      const needsNotification = vsMlrtNeedsNotification({
+        storedVersion, hasVersionMismatch, engineCount, settingsReset: configManager.didStartFromDefaults(),
+      });
+      logger.info(`vs-mlrt version check: stored=${storedVersion}, current=${currentVersion}, mismatch=${hasVersionMismatch}, engines=${engineCount}, notify=${needsNotification}`);
       
       return {
         storedVersion,
         currentVersion,
         hasVersionMismatch,
         engineCount,
-        needsNotification: hasVersionMismatch && engineCount > 0
+        needsNotification,
       };
     } catch (error) {
       logger.error('Error checking vs-mlrt version:', error);

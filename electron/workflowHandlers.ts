@@ -3,6 +3,7 @@ import { logger } from './logger';
 import { encodingFrom, resolveEncodingArgs, type EncodingSettings } from './encodingSettings';
 import { handleContract } from './ipc/handle';
 import { isAuthorizedPath } from './pathSecurity';
+import { stripBom } from './textFile';
 
 /**
  * Drops added tracks a workflow names that FFmpeg must not open: normalizing
@@ -150,7 +151,7 @@ export function registerWorkflowHandlers() {
       const toml = require('@iarna/toml');
       
       const content = await fs.readFile(filePath, 'utf-8');
-      const data = toml.parse(content);
+      const data = toml.parse(stripBom(content));
       
       // Validate workflow structure
       if (!data.workflow || !data.filters) {

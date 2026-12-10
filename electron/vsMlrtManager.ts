@@ -11,6 +11,26 @@ import { lockForEnvironment } from './pythonEnv/version';
 
 export type VsMlrtComponent = 'tensorrt';
 
+/**
+ * Whether to show the vs-mlrt update dialog at startup: when built engines
+ * may come from another vs-mlrt version. That is when the recorded version
+ * differs, or when none is recorded in settings that have been kept since
+ * before Vapourkit recorded it. Settings this session started from defaults
+ * (a first start, or a settings file that could not be read) record no
+ * version either, but that says nothing about the engines: those are not
+ * asked about, and the current version is recorded.
+ */
+export function vsMlrtNeedsNotification(check: {
+  storedVersion: string | undefined;
+  hasVersionMismatch: boolean;
+  engineCount: number;
+  settingsReset: boolean;
+}): boolean {
+  if (check.engineCount === 0) return false;
+  if (check.hasVersionMismatch) return true;
+  return check.storedVersion === undefined && !check.settingsReset;
+}
+
 /** Shared with the renderer's update dialog (ipc/types.ts). */
 export type { VsMlrtProgress as VsMlrtDownloadProgress } from './ipc/types';
 import type { VsMlrtProgress as VsMlrtDownloadProgress } from './ipc/types';

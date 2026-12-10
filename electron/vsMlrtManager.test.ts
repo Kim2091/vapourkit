@@ -30,7 +30,7 @@ vi.mock('./providers/registry', () => ({
 vi.mock('./pythonEnv/version', () => ({ lockForEnvironment: mocks.lockForEnvironment }));
 vi.mock('./ipc/send', () => ({ sendEvent: vi.fn() }));
 
-import { VsMlrtManager, vsMlrtInstallArgs } from './vsMlrtManager';
+import { VsMlrtManager, vsMlrtInstallArgs, vsMlrtNeedsNotification } from './vsMlrtManager';
 
 describe('vsMlrtInstallArgs', () => {
   it('constrains the install to the lock and never upgrades', () => {
@@ -64,5 +64,25 @@ describe('VsMlrtManager.downloadAndInstall', () => {
     expect(options.extraArgs).toEqual(expect.arrayContaining(['-c', '/bundle/lock/win32-nvidia-py3.13.txt']));
     expect(options.extraArgs).not.toContain('--upgrade');
     expect(mocks.applyPluginCompatibilityFixes).toHaveBeenCalledWith('nvidia');
+  });
+});
+
+describe('vsMlrtNeedsNotification', () => {
+  const check = { storedVersion: '17.1.1', hasVersionMismatch: false, engineCount: 1, settingsReset: false };
+
+  it('asks when engines may come from another recorded version', () => {
+    expect(vsMlrtNeedsNotification({ ...check, storedVersion: '16.0', hasVersionMismatch: true })).toBe(true);
+    expect(vsMlrtNeedsNotification({ ...check, storedVersion: '16.0', hasVersionMismatch: true, engineCount: 0 })).toBe(false);
+    expect(vsMlrtNeedsNotification(check)).toBe(false);
+  });
+
+  it('asks about engines in settings kept from before the version was recorded', () => {
+    expect(vsMlrtNeedsNotification({ ...check, storedVersion: undefined })).toBe(true);
+  });
+
+  it('does not ask when the settings were reset this session, which is why no version is recorded', () => {
+    // A settings file with a byte order mark was set aside and the defaults
+    // loaded: the dialog said "Pre-tracking" though nothing was out of date.
+    expect(vsMlrtNeedsNotification({ ...check, storedVersion: undefined, settingsReset: true })).toBe(false);
   });
 });

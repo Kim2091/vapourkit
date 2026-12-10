@@ -2,6 +2,7 @@ import * as path from 'path';
 import { logger } from './logger';
 import { PATHS } from './constants';
 import { JsonFileWriter, readJsonOrSetAside } from './jsonFile';
+import { addStartupNotice } from './startupNotices';
 import { handleContract, handleContractSync } from './ipc/handle';
 import { authorizePath } from './pathSecurity';
 import type { ContractResult } from './ipc/contract';
@@ -59,6 +60,13 @@ export function registerQueueHandlers() {
           queueWriter.block('the queue file could not be read or moved aside');
           logger.error('Queue file was not valid JSON and could not be moved aside; not saving over it this session:', read.error);
         }
+        addStartupNotice({
+          title: 'Queue could not be read',
+          message: 'Vapourkit could not read the saved queue, so the queue starts empty.',
+          detail: read.setAsideTo
+            ? `The old queue file was kept in ${read.setAsideTo}.`
+            : 'The queue file was left as it is, and the queue is not saved until Vapourkit is restarted, so it is not written over.',
+        });
         return [];
       case 'unreadable':
         queueWriter.block('the queue file could not be read');

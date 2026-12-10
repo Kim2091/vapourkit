@@ -112,6 +112,10 @@ describe('detectUpdateMode', () => {
     expect(detectUpdateMode(linux('something else'))).toBe('auto');
   });
 
+  it('reads a policy file saved with a byte order mark', () => {
+    expect(detectUpdateMode(input({ files: { [UNINSTALLER]: '', [POLICY_WIN]: '\uFEFF{"mode":"off"}' } }))).toBe('off');
+  });
+
   it('ignores an unreadable policy file', () => {
     expect(detectUpdateMode(input({ files: { [UNINSTALLER]: '', [POLICY_WIN]: '{not json' } }))).toBe('auto');
   });

@@ -17,6 +17,7 @@ import { hasPluginFilterTemplates, selectPluginFilterTemplates } from './pluginF
 import { shippedTemplateDigest } from './shippedTemplateDigest';
 import { isDecision, planTemplateReconcile, type TemplateDecision, type TemplateState } from './templateReconcile';
 import { readLedger, writeLedger, type InstallLedger, type UpdateReportDraft } from './installLedger';
+import { stripBom } from './textFile';
 
 const coreTemplateDirectory = (bundledBasePath: string) => path.join(bundledBasePath, 'include', 'filter_templates');
 const pluginTemplateDirectory = (bundledBasePath: string) => path.join(bundledBasePath, 'include', 'plugins', 'plugin_filters');
@@ -181,7 +182,7 @@ export async function restoreMissingBundledTemplates(): Promise<string[]> {
 
 async function templateName(filePath: string): Promise<string | undefined> {
   try {
-    const parsed = TOML.parse(await fs.readFile(filePath, 'utf-8')) as { name?: unknown };
+    const parsed = TOML.parse(stripBom(await fs.readFile(filePath, 'utf-8'))) as { name?: unknown };
     return typeof parsed.name === 'string' ? parsed.name : undefined;
   } catch {
     return undefined;

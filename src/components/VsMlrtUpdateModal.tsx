@@ -106,7 +106,7 @@ export const VsMlrtUpdateModal = memo<VsMlrtUpdateModalProps>(({
               <div>
                 <p className="text-sm text-ink-400">Previous Version</p>
                 <p className="text-lg font-semibold text-white">
-                  {versionInfo.storedVersion ? `v${versionInfo.storedVersion}` : 'Pre-tracking'}
+                  {versionInfo.storedVersion ? `v${versionInfo.storedVersion}` : 'Older, not recorded'}
                 </p>
               </div>
               <div className="text-warn-500 text-2xl font-bold">→</div>

@@ -40,6 +40,15 @@ describe('workflow encoding settings', () => {
     expect(imported.workflow.encodingSettings.defaultBackend).toBe('directml');
   });
 
+  it('imports a workflow saved with a UTF-8 byte order mark', async () => {
+    const workflow = { name: 'w', version: '1.0', filters: [], encodingSettings };
+    await invoke('export-workflow', workflow, file);
+    await fs.writeFile(file, '\uFEFF' + await fs.readFile(file, 'utf8'), 'utf8');
+    const imported = await invoke('import-workflow', file);
+    expect(imported.success).toBe(true);
+    expect(imported.workflow.name).toBe('w');
+  });
+
   it('imports a workflow written without one', async () => {
     const workflow = { name: 'w', version: '1.0', filters: [], encodingSettings };
     await invoke('export-workflow', workflow, file);

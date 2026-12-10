@@ -52,6 +52,12 @@ describe('readJsonOrSetAside', () => {
     expect(await readJsonOrSetAside(file)).toEqual({ kind: 'ok', value: [1, 2] });
   });
 
+  it('reads a file that starts with a UTF-8 byte order mark instead of setting it aside', async () => {
+    await fs.writeFile(file, '\uFEFF{"showQueue": true}', 'utf8');
+    expect(await readJsonOrSetAside(file)).toEqual({ kind: 'ok', value: { showQueue: true } });
+    expect(await fs.pathExists(file)).toBe(true);
+  });
+
   it('moves a file that is not JSON aside, keeping its bytes', async () => {
     await fs.writeFile(file, '{"models": {}}}');
     const read = await readJsonOrSetAside(file);

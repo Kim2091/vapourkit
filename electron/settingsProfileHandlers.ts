@@ -23,6 +23,7 @@ import {
   uniqueProfileName,
   type SettingsProfile,
 } from './settingsProfiles';
+import { stripBom } from './textFile';
 
 const PROFILES_FILE = 'profiles.json';
 const MAX_PROFILE_FILE_BYTES = 4 * 1024 * 1024;
@@ -244,7 +245,7 @@ export function registerSettingsProfileHandlers(mainWindow: BrowserWindow | null
       if (stats.size > MAX_PROFILE_FILE_BYTES) return failure('That file is too large to be a profile.');
       let parsed: unknown;
       try {
-        parsed = JSON.parse(await fs.readFile(filePath, 'utf-8'));
+        parsed = JSON.parse(stripBom(await fs.readFile(filePath, 'utf-8')));
       } catch {
         return failure('This is not a Vapourkit profile file.');
       }

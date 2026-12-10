@@ -14,7 +14,7 @@ vi.mock('./logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.f
 vi.mock('./utils', () => ({ getBundledBasePath: () => path.join(dir, 'no-bundle') }));
 vi.mock('./rocmEnvironment', () => ({ DEFAULT_ROCM_SETTING: 'auto', setRocmSetting: vi.fn() }));
 
-import { ConfigManager, DEFAULT_FFMPEG_ARGS } from './configManager';
+import { ConfigManager, DEFAULT_FFMPEG_ARGS, configLoadNotice } from './configManager';
 import { DEFAULT_ENCODING, resolveEncodingArgs } from './encodingSettings';
 
 const configFile = path.join(dir, 'app-config.json');
@@ -57,6 +57,41 @@ describe('config file', () => {
     expect(kept).toHaveLength(1);
     expect(await fs.readFile(path.join(dir, kept[0]), 'utf8')).toContain('"mine"');
     expect((await fs.readJson(configFile)).showQueue).toBe(true);
+  });
+
+  it('reads a config saved with a UTF-8 byte order mark (PowerShell 5, some editors)', async () => {
+    await fs.writeFile(configFile, '\uFEFF' + JSON.stringify({ showQueue: true, vsMlrtVersion: '16.0' }), 'utf8');
+    const manager = new ConfigManager();
+    await manager.load();
+    expect(manager.getLoadProblem()).toBeNull();
+    expect(manager.didStartFromDefaults()).toBe(false);
+    expect(manager.getVsMlrtVersion()).toBe('16.0');
+    expect((await fs.readdir(dir)).filter(name => name.includes('unreadable'))).toEqual([]);
+  });
+
+  it('reports a config it could not parse, naming where the old file went, and remembers it was reset', async () => {
+    await fs.writeFile(configFile, '{"models": ');
+    const manager = new ConfigManager();
+    await manager.load();
+    const problem = manager.getLoadProblem();
+    expect(problem?.kind).toBe('corrupt');
+    expect(problem?.setAsideTo).toMatch(/app-config\.unreadable-\d+\.json$/);
+    const notice = configLoadNotice(problem!, configFile);
+    expect(notice.message).toMatch(/default settings/);
+    expect(notice.detail).toContain(problem!.setAsideTo!);
+
+    // The first save writes the defaults; a reload then reads a good file,
+    // but the session still started from defaults.
+    await manager.setShowQueue(true);
+    await manager.load();
+    expect(manager.getLoadProblem()).toBeNull();
+    expect(manager.didStartFromDefaults()).toBe(true);
+  });
+
+  it('says changes are not saved when the old config could not be moved aside', () => {
+    const notice = configLoadNotice({ kind: 'corrupt', setAsideTo: null, notSaving: true }, configFile);
+    expect(notice.detail).toContain(configFile);
+    expect(notice.detail).toMatch(/not saved/);
   });
 
   it('does not let one manager mutate the defaults another starts from', async () => {

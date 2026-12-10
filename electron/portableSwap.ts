@@ -29,6 +29,7 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import { spawn } from 'child_process';
+import { stripBom } from './textFile';
 
 export const SWAP_DIR_NAME = '.vapourkit-update';
 
@@ -165,7 +166,7 @@ export function planSwap(
 /** The entries the last confirmed swap installed; empty when none is recorded. */
 export function readInstalledList(paths: SwapPaths): string[] {
   try {
-    return fs.readFileSync(paths.installed, 'utf8').replace(/^\uFEFF/, '')
+    return stripBom(fs.readFileSync(paths.installed, 'utf8'))
       .split(/\r?\n/).map(line => line.trim()).filter(Boolean);
   } catch {
     return [];
@@ -197,7 +198,7 @@ export function swapScriptArgs(paths: SwapPaths, options: { stagedRoot: string; 
 export function takeSwapResult(paths: SwapPaths): SwapResult | null {
   if (fs.existsSync(paths.pending) || !fs.existsSync(paths.result)) return null;
   try {
-    const parsed = JSON.parse(fs.readFileSync(paths.result, 'utf8').replace(/^﻿/, '')) as Partial<SwapResult>;
+    const parsed = JSON.parse(stripBom(fs.readFileSync(paths.result, 'utf8'))) as Partial<SwapResult>;
     fs.rmSync(paths.result, { force: true });
     if (parsed.outcome === 'updated' || parsed.outcome === 'rolled-back' || parsed.outcome === 'failed') {
       return { outcome: parsed.outcome, detail: String(parsed.detail ?? ''), version: parsed.version };
@@ -211,7 +212,7 @@ export function takeSwapResult(paths: SwapPaths): SwapResult | null {
 /** The swap in progress for `version`, if this launch is the one it started. */
 export function pendingSwapFor(paths: SwapPaths, version: string): PendingSwap | null {
   try {
-    const pending = JSON.parse(fs.readFileSync(paths.pending, 'utf8')) as PendingSwap;
+    const pending = JSON.parse(stripBom(fs.readFileSync(paths.pending, 'utf8'))) as PendingSwap;
     return pending.version === version ? pending : null;
   } catch {
     return null;

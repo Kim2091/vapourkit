@@ -15,6 +15,7 @@
 import * as crypto from 'crypto';
 import * as path from 'path';
 import * as fs from 'fs-extra';
+import { stripBom } from './textFile';
 
 const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
@@ -161,7 +162,7 @@ export type JsonReadResult<T> =
 export async function readJsonOrSetAside<T>(file: string): Promise<JsonReadResult<T>> {
   let text: string;
   try {
-    text = await fs.readFile(file, 'utf-8');
+    text = stripBom(await fs.readFile(file, 'utf-8'));
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { kind: 'missing' };
     return { kind: 'unreadable', error };

@@ -4,6 +4,7 @@ import * as TOML from '@iarna/toml';
 import { logger } from './logger';
 import { TemplateManager, FilterTemplate } from './templateManager';
 import { handleContract } from './ipc/handle';
+import { stripBom } from './textFile';
 
 /**
  * Registers all filter template-related IPC handlers
@@ -54,7 +55,7 @@ export function registerTemplateHandlers(templateManager: TemplateManager) {
       const content = await fs.readFile(filePath, 'utf-8');
       
       // Parse TOML in the main process (Node.js context)
-      const template = TOML.parse(content) as unknown as FilterTemplate;
+      const template = TOML.parse(stripBom(content)) as unknown as FilterTemplate;
       
       validateFilterTemplate(template);
       const parameters = (template as FilterTemplate & { parameters?: Record<string, string | number | boolean> }).parameters;
