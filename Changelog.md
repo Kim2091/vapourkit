@@ -106,6 +106,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - A strict content security policy, a sandboxed renderer and navigation guards.
 - File access from the window is limited to the paths you picked. Generated scripts reject values that could inject Python. Archives are checked for path traversal and links before extraction, and synced scripts are verified by SHA-256.
 - **Fixed since RC2:** an added audio or subtitle track in a workflow file went to FFmpeg as written, so a shared workflow could make a render fetch a URL or read any path FFmpeg can open (`concat:`, `subfile`, a device). Added tracks now have to be local files: on loading a workflow, a track that is a URL, an FFmpeg protocol, a relative path or something other than a regular file (a folder, a device) is left out, and the log says so. A render checks again and stops, naming the file. A track whose file is only missing is kept, and the render names it as before.
+- **Fixed since RC2:** a workflow whose added track was a web address or a folder loaded without that track and said so only in the log. Loading it now shows a notice naming each track that was left out and why.
 
 ### Linux
 - Many runtime fixes (CUDA libraries, a stale venv, paths). The venv is built on the managed Python instead of the host's. TensorRT is the default backend on NVIDIA.

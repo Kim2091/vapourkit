@@ -150,6 +150,13 @@ describe('workflow encoding settings', () => {
       const imported = await invoke('import-workflow', file);
       expect(imported.workflow.encodingSettings.encoding.externalTracks.map((t: { id: string; streamIndex?: number }) => [t.id, t.streamIndex]))
         .toEqual([['ok', 1], ['gone', undefined]]);
+      // Each one left out is named, with why, for the person loading it.
+      const dropped: string[] = imported.workflow.droppedTracks;
+      expect(dropped).toHaveLength(3);
+      expect(dropped[0]).toContain('"https://example.com/a.mka" was left out: only files on this computer can be added');
+      expect(dropped[1]).toContain('"concat:/a.mka|/b.mka"');
+      expect(dropped[2]).toContain(`"${os.tmpdir()}" was left out: it is a folder or device`);
+      expect(dropped.join(' ')).not.toContain('/gone/dub.mka');
     } finally {
       await fs.remove(real);
     }

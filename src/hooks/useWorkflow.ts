@@ -190,7 +190,16 @@ export function useWorkflow({
       }
 
       addConsoleLog(`Loaded workflow "${workflow.name}" with ${workflow.filters.length} filter(s)`);
-      
+
+      // Added tracks the workflow names that could not be kept, and why.
+      if (workflow.droppedTracks?.length) {
+        for (const line of workflow.droppedTracks) addConsoleLog(line);
+        notify.warning(
+          workflow.droppedTracks.length === 1 ? 'An added track was left out' : `${workflow.droppedTracks.length} added tracks were left out`,
+          workflow.droppedTracks.join('\n\n'),
+        );
+      }
+
       // Alert user if any models are missing
       if (missingModels.length > 0) {
         const modelList = missingModels.join('\n- ');

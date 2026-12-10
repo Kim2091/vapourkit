@@ -436,6 +436,8 @@ export interface WorkflowData {
   }[];
   createdAt?: string;
   description?: string;
+  /** Set on import: one plain sentence per added track that was left out, and why. */
+  droppedTracks?: string[];
   // Encoding settings
   encodingSettings?: {
     encoding?: EncodingSettings;

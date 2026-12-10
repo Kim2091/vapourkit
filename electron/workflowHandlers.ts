@@ -4,20 +4,35 @@ import { encodingFrom, resolveEncodingArgs, type EncodingSettings } from './enco
 import { handleContract } from './ipc/handle';
 import { isAuthorizedPath } from './pathSecurity';
 import { stripBom } from './textFile';
+import { isLocalTrackPath } from './mediaTracks';
 
 /**
  * Drops added tracks a workflow names that FFmpeg must not open: normalizing
  * already left out URLs, protocols and relative paths, and this drops paths
  * that exist but are not regular files (folders, devices, pipes). A missing
- * file is kept, so the render can name it. Logs what was dropped.
+ * file is kept, so the render can name it. Logs what was dropped, and
+ * returns one plain sentence per dropped track for the person loading it.
  */
-async function dropUnusableTrackFiles(encoding: EncodingSettings, rawTracks: unknown): Promise<void> {
+async function dropUnusableTrackFiles(encoding: EncodingSettings, rawTracks: unknown): Promise<string[]> {
   const tracks = encoding.externalTracks ?? [];
+  const notices: string[] = [];
+  const kind = (type: unknown) => (type === 'subtitle' ? 'subtitle' : 'audio');
+  // What normalizing left out: a web address or other non-file, named as written.
+  if (Array.isArray(rawTracks)) {
+    for (const raw of rawTracks) {
+      const entry = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {};
+      const file = typeof entry.path === 'string' ? entry.path.trim() : '';
+      if (!file || isLocalTrackPath(file.replace(/\0/g, ''))) continue;
+      notices.push(`The added ${kind(entry.type)} track "${file}" was left out: only files on this computer can be added, and this is a web address or another kind of link. Save the file to this computer and add it in Audio & Subtitles.`);
+    }
+  }
   const kept = [];
   for (const track of tracks) {
     const stat = await fs.stat(track.path).catch(() => null);
-    if (stat && !stat.isFile()) logger.warn(`Workflow: dropped added ${track.type} track ${track.path}: not a regular file`);
-    else kept.push(track);
+    if (stat && !stat.isFile()) {
+      logger.warn(`Workflow: dropped added ${track.type} track ${track.path}: not a regular file`);
+      notices.push(`The added ${track.type} track "${track.path}" was left out: it is a folder or device, not a file.`);
+    } else kept.push(track);
   }
   const rawCount = Array.isArray(rawTracks) ? rawTracks.length : 0;
   if (rawCount > tracks.length) logger.warn(`Workflow: dropped ${rawCount - tracks.length} added track(s) that are not local files (a URL, protocol or relative path) or repeat an id`);
@@ -25,6 +40,7 @@ async function dropUnusableTrackFiles(encoding: EncodingSettings, rawTracks: unk
     if (kept.length) encoding.externalTracks = kept;
     else delete encoding.externalTracks;
   }
+  return notices;
 }
 
 const MAX_WORKFLOW_BYTES = 4 * 1024 * 1024; // 4 MiB cap on imported .vkworkflow TOML
@@ -211,7 +227,8 @@ export function registerWorkflowHandlers() {
             : undefined,
           stored.ffmpeg_args,
         );
-        if (encoding) await dropUnusableTrackFiles(encoding, stored.external_tracks);
+        const droppedTracks = encoding ? await dropUnusableTrackFiles(encoding, stored.external_tracks) : [];
+        if (droppedTracks.length > 0) workflow.droppedTracks = droppedTracks;
         workflow.encodingSettings = {
           encoding: encoding ?? undefined,
           ffmpegArgs: encoding ? resolveEncodingArgs(encoding) : data.encoding_settings.ffmpeg_args,
