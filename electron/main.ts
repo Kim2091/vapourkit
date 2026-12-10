@@ -14,7 +14,7 @@ import { handleVideoRequest, VIDEO_SCHEME } from './videoProtocol';
 import { HOST } from './platform/host';
 import { settlePortableSwap } from './appUpdater';
 import { verifyChosenGpu } from './configHandlers';
-import { LOCK_DIR_NAME, SWAP_LOCK_WAIT_MS, acquireInstanceLock, startedBySwap, withUserDataAt } from './instanceLock';
+import { LOCK_DIR_NAME, SWAP_LOCK_WAIT_MS, acquireInstanceLock, isLockRetry, startedBySwap, withUserDataAt, type LockRequest } from './instanceLock';
 import { resolveDataDir } from './constants';
 import { SWAP_DIR_NAME } from './portableSwap';
 
@@ -53,15 +53,16 @@ function claimDataFolder(): Promise<boolean> {
   const bySwap = app.isPackaged && HOST === 'win32'
     && startedBySwap(path.join(path.dirname(app.getPath('exe')), SWAP_DIR_NAME));
   return acquireInstanceLock({
-    request: () => withUserDataAt(app, lockDir, () => app.requestSingleInstanceLock()),
+    request: retry => withUserDataAt(app, lockDir, () => app.requestSingleInstanceLock({ vapourkitLockRetry: retry } satisfies LockRequest)),
     sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
     now: () => Date.now(),
     log: message => logger.info(message),
   }, bySwap ? SWAP_LOCK_WAIT_MS : 0);
 }
 
-// A second start on this data folder: bring this one to the front.
-app.on('second-instance', () => {
+// A second start on this data folder: bring this one to the front, once per
+// start (a start by the update keeps retrying the lock while it waits).
+app.on('second-instance', (_event, _argv, _workingDirectory, additionalData) => {
   const window = windowManager.getWindow();
   if (!window || window.isDestroyed()) {
     if (quitting) {
@@ -72,6 +73,7 @@ app.on('second-instance', () => {
     }
     return;
   }
+  if (isLockRetry(additionalData)) return;
   logger.info('Another start on this data folder; showing this window instead');
   if (window.isMinimized()) window.restore();
   window.show();
