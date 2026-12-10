@@ -451,22 +451,39 @@ export interface SupportedPythonResolution {
 
 const PYTHON_VERSION_PROBE = 'import sys; print(f"{sys.version_info[0]}.{sys.version_info[1]}")';
 
-/** Returns the host interpreter's major/minor Python version, if runnable. */
+/**
+ * The environment an interpreter probe runs in: this process's, without the
+ * variables that point Python at another installation (PYTHONHOME,
+ * PYTHONPATH and the rest of PYTHON*, VIRTUAL_ENV). An inherited PYTHONHOME
+ * makes a venv's interpreter fail to start, which read as a broken venv.
+ */
+export function pythonProbeEnv(env: NodeJS.ProcessEnv = process.env): NodeJS.ProcessEnv {
+  return Object.fromEntries(Object.entries(env).filter(([key]) =>
+    !key.toUpperCase().startsWith('PYTHON') && key !== 'VIRTUAL_ENV' && key !== '__PYVENV_LAUNCHER__'));
+}
+
+const PYTHON_PROBE_TIMEOUT_MS = 20000;
+
+/** Returns the interpreter's major/minor Python version, if runnable. */
 export async function getPythonVersion(command: string): Promise<string | null> {
   return new Promise(resolve => {
     let output = '';
-    const proc = spawn(command, ['-c', PYTHON_VERSION_PROBE], {
+    // -I as well: no user site-packages, no script directory on sys.path.
+    const proc = spawn(command, ['-I', '-c', PYTHON_VERSION_PROBE], {
       stdio: ['ignore', 'pipe', 'ignore'],
       shell: false,
       windowsHide: true,
+      env: pythonProbeEnv(),
     });
+    const timer = setTimeout(() => proc.kill(), PYTHON_PROBE_TIMEOUT_MS);
 
     proc.stdout?.on('data', chunk => {
       output += chunk.toString();
     });
 
-    proc.once('error', () => resolve(null));
+    proc.once('error', () => { clearTimeout(timer); resolve(null); });
     proc.once('close', code => {
+      clearTimeout(timer);
       if (code !== 0) {
         resolve(null);
         return;

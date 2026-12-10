@@ -18,6 +18,7 @@
 
 import { promises as fs } from 'fs';
 import * as path from 'path';
+import { logger } from './logger';
 import { getPythonVersion, isSupportedPythonVersion } from './utils';
 
 /** The Python X.Y recorded in pyvenv.cfg when the venv was created. */
@@ -32,18 +33,52 @@ export async function readVenvCreatedVersion(vsPath: string): Promise<string | u
   return match ? `${match[1]}.${match[2]}` : undefined;
 }
 
+/** True when `file` resolves, through every symlink, to something that exists. */
+async function resolves(file: string): Promise<boolean> {
+  try {
+    await fs.stat(file);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export interface VenvCheckOptions {
+  /** How many times to try starting the interpreter before judging it. */
+  attempts?: number;
+  retryDelayMs?: number;
+  /** Whether the interpreter file is there; injectable for tests. */
+  interpreterExists?: (file: string) => Promise<boolean>;
+}
+
 /**
- * Why the venv at `vsPath` must be rebuilt, or null when it is usable.
- * `getVersion` is injectable for tests.
+ * Why the venv at `vsPath` must be rebuilt, or null when it is usable or
+ * cannot be judged. Rebuilding deletes the venv and every package in it, so
+ * it takes clear evidence: an interpreter that runs another Python than the
+ * venv was made with, or an unsupported one, or one whose file is gone (the
+ * host or managed Python it links to was removed). An interpreter that is
+ * there but does not start, even after retries, keeps the venv: setup then
+ * fails on it with an error to act on, instead of wiping a working install
+ * over one bad probe. `getVersion` is injectable for tests.
  */
 export async function staleVenvReason(
   vsPath: string,
   pythonPath: string = path.join(vsPath, 'bin', 'python3'),
   getVersion: (command: string) => Promise<string | null> = getPythonVersion,
+  options: VenvCheckOptions = {},
 ): Promise<string | null> {
-  const running = await getVersion(pythonPath);
+  const { attempts = 3, retryDelayMs = 1000, interpreterExists = resolves } = options;
+  let running: string | null = null;
+  for (let attempt = 1; attempt <= attempts && !running; attempt++) {
+    if (attempt > 1) await new Promise(resolve => setTimeout(resolve, retryDelayMs));
+    running = await getVersion(pythonPath);
+  }
   if (!running) {
-    return 'its Python interpreter no longer starts (was the host Python removed or upgraded?)';
+    if (!await interpreterExists(pythonPath)) {
+      return 'its Python interpreter is gone (was the host Python removed or upgraded?)';
+    }
+    logger.warn(`The Python virtual environment's interpreter ${pythonPath} did not start (${attempts} tries); keeping the environment`);
+    return null;
   }
   const created = await readVenvCreatedVersion(vsPath);
   if (created && created !== running) {

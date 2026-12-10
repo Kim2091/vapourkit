@@ -91,6 +91,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 
 ### Linux
 - Many runtime fixes (CUDA libraries, a stale venv, paths). The venv is built on the managed Python instead of the host's. TensorRT is the default backend on NVIDIA.
+- **Fixed since RC2:** one failed check of the venv's Python during setup deleted the whole venv and every package in it, and the check ran with your `PYTHONHOME`/`PYTHONPATH`, which can stop a venv's Python from starting. The check now runs without those variables and tries three times. The venv is rebuilt only when it clearly has to be: its Python is gone, is another version than it was made with, or is unsupported. A Python that is there but does not start keeps the venv, and setup stops with its error.
 
 ### Testing
 - `--self-test` renders a clip end to end on both packaged builds in CI, and on Windows checks that AviSynth support is present. The generated scripts have golden tests on both platforms.

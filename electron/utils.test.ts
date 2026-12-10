@@ -220,8 +220,8 @@ describe('Python host resolution', () => {
     });
     expect(mockSpawn).toHaveBeenCalledWith(
       '/usr/bin/python3',
-      ['-c', expect.stringContaining('sys.version_info')],
-      expect.objectContaining({ shell: false }),
+      ['-I', '-c', expect.stringContaining('sys.version_info')],
+      expect.objectContaining({ shell: false, env: expect.not.objectContaining({ PYTHONHOME: expect.anything() }) }),
     );
   });
 
