@@ -4,7 +4,7 @@ import * as path from 'path';
 import * as os from 'os';
 vi.mock('./logger', () => ({ logger: { model: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 import { inspectOnnxGraph } from './onnxGraphInspector';
-import { hasBuiltEngine, importModelPackage, modelPackageFiles, listModelFiles } from './modelPackage';
+import { deleteEngineFiles, hasBuiltEngine, importModelPackage, listEngineFiles, modelPackageFiles, listModelFiles } from './modelPackage';
 const varint = (n: number): Buffer => { const b: number[] = []; do { b.push((n & 127) | (n > 127 ? 128 : 0)); n = Math.floor(n / 128); } while (n); return Buffer.from(b); };
 const field = (n: number, b: Buffer) => Buffer.concat([varint(n * 8 + 2), varint(b.length), b]);
 const str = (n: number, s: string) => field(n, Buffer.from(s));
@@ -53,5 +53,24 @@ describe('built engine pairing', () => {
     expect(hasBuiltEngine('packages/cat-1-abc/cat-1.onnx', ['packages/cat-1-abc/cat-1_bf16.engine'])).toBe(true);
     expect(hasBuiltEngine('packages/cat-1-abc/cat-1.onnx', ['cat-1_fp16.engine', 'packages/other/cat-1_fp16.engine'])).toBe(false);
     expect(hasBuiltEngine('m.onnx', [])).toBe(false);
+  });
+});
+describe('engine files', () => {
+  it('finds and clears engines in imported packages, leaving other files', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vk-engines-')); dirs.push(root);
+    const pkg = path.join(root, 'packages', 'net-0123456789abcdef');
+    await fs.ensureDir(pkg); await fs.ensureDir(path.join(root, 'packages', 'net-1.staging-1-2'));
+    for (const file of ['top.onnx', 'top_fp16.engine', 'top_fp16.engine.json', 'notes.json', 'packages/net-0123456789abcdef/model.onnx',
+      'packages/net-0123456789abcdef/weights.bin', 'packages/net-0123456789abcdef/model_fp16.engine', 'packages/net-0123456789abcdef/model_fp16.engine.json',
+      'packages/net-1.staging-1-2/model.engine']) await fs.writeFile(path.join(root, file), 'x');
+    await fs.ensureDir(path.join(root, 'odd.engine'));
+    expect((await listEngineFiles(root)).map(f => f.replace(/\\/g, '/'))).toEqual(['packages/net-0123456789abcdef/model_fp16.engine', 'top_fp16.engine']);
+    expect(await deleteEngineFiles(root)).toBe(2);
+    expect(await listEngineFiles(root)).toEqual([]);
+    for (const kept of ['top.onnx', 'notes.json', 'packages/net-0123456789abcdef/model.onnx', 'packages/net-0123456789abcdef/weights.bin', 'packages/net-1.staging-1-2/model.engine', 'odd.engine'])
+      expect(await fs.pathExists(path.join(root, kept))).toBe(true);
+    for (const gone of ['top_fp16.engine.json', 'packages/net-0123456789abcdef/model_fp16.engine.json'])
+      expect(await fs.pathExists(path.join(root, gone))).toBe(false);
+    expect(await listEngineFiles(path.join(root, 'missing'))).toEqual([]);
   });
 });

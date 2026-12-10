@@ -9,6 +9,7 @@ import { VsMlrtManager } from './vsMlrtManager';
 import { describeRocm, type RocmSetting } from './rocmEnvironment';
 import { choiceFor, findChosenGpu, noteChosenGpuPresence, probeGpus, type GpuInfo } from './gpuSelection';
 import { fixAsarPath, setupVSEnvironment } from './utils';
+import { deleteEngineFiles, listEngineFiles } from './modelPackage';
 
 // Cache for log file reading - stores last file size for change detection
 let lastLogSize = 0;
@@ -319,11 +320,7 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
       const hasVersionMismatch = storedVersion !== undefined && storedVersion !== currentVersion;
       
       // Count existing engine files
-      let engineCount = 0;
-      if (await fs.pathExists(PATHS.MODELS)) {
-        const files = await fs.readdir(PATHS.MODELS);
-        engineCount = files.filter((f: string) => f.endsWith('.engine')).length;
-      }
+      const engineCount = (await listEngineFiles(PATHS.MODELS)).length;
       
       logger.info(`vs-mlrt version check: stored=${storedVersion}, current=${currentVersion}, mismatch=${hasVersionMismatch}, engines=${engineCount}`);
       
@@ -349,21 +346,9 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
   // Clear all engine files
   handleContract('clearEngineFiles', async () => {
     try {
-      if (!await fs.pathExists(PATHS.MODELS)) {
-        return { success: true, deletedCount: 0 };
-      }
-      
-      const files = await fs.readdir(PATHS.MODELS);
-      const engineFiles = files.filter((f: string) => f.endsWith('.engine'));
-      
-      for (const engineFile of engineFiles) {
-        const enginePath = path.join(PATHS.MODELS, engineFile);
-        await fs.remove(enginePath);
-        logger.info(`Deleted engine file: ${engineFile}`);
-      }
-      
-      logger.info(`Cleared ${engineFiles.length} engine files`);
-      return { success: true, deletedCount: engineFiles.length };
+      const deletedCount = await deleteEngineFiles(PATHS.MODELS, file => logger.info(`Deleted engine file: ${file}`));
+      logger.info(`Cleared ${deletedCount} engine files`);
+      return { success: true, deletedCount };
     } catch (error) {
       logger.error('Error clearing engine files:', error);
       const errorMsg = error instanceof Error ? error.message : 'Unknown error';

@@ -61,6 +61,38 @@ export async function listModelFiles(root: string): Promise<string[]> {
   const files = await fs.readdir(root, { recursive: true, encoding: 'utf8' }) as string[];
   return files.filter(file => !file.includes('.staging-') && !file.split(/[\\/]/).includes('engines') && /\.(onnx|engine)$/.test(file));
 }
+/**
+ * Every built TensorRT engine under the models folder, at any depth (imported
+ * packages live in `packages/<name>-<id>/`), as paths relative to root. Skips
+ * imports still being staged and anything that is not a regular `.engine` file.
+ */
+export async function listEngineFiles(root: string): Promise<string[]> {
+  if (!await fs.pathExists(root)) return [];
+  const files = await fs.readdir(root, { recursive: true, encoding: 'utf8' }) as string[];
+  const engines: string[] = [];
+  for (const file of files) {
+    if (!/\.engine$/i.test(file) || file.includes('.staging-')) continue;
+    const stat = await fs.lstat(path.join(root, file)).catch(() => null);
+    if (stat?.isFile()) engines.push(file);
+  }
+  return engines.sort();
+}
+
+/**
+ * Deletes every engine listEngineFiles finds, with the build manifest beside
+ * it (`<engine>.json`). Leaves ONNX files, weights and everything else alone.
+ */
+export async function deleteEngineFiles(root: string, onDeleted?: (file: string) => void): Promise<number> {
+  const engines = await listEngineFiles(root);
+  for (const file of engines) {
+    const enginePath = path.join(root, file);
+    await fs.remove(enginePath);
+    const manifest = `${enginePath}.json`;
+    if ((await fs.lstat(manifest).catch(() => null))?.isFile()) await fs.remove(manifest);
+    onDeleted?.(file);
+  }
+  return engines.length;
+}
 /** True when an ONNX has a built engine beside it, named `<stem>.engine` or `<stem>_<precision>.engine`. */
 export function hasBuiltEngine(onnxFile: string, engineFiles: readonly string[]): boolean {
   const stem = onnxFile.replace(/\\/g, '/').replace(/\.onnx$/i, '');
