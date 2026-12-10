@@ -11,7 +11,7 @@ import * as fs from 'fs-extra';
 import { logger } from '../logger';
 import { pipInstall, QUICK_PIP_NETWORK_ARGS, runPython, throwIfFailed, withPipLock } from '../pip';
 import { environmentPythonVersion, lockForEnvironment } from './version';
-import { applyChanges, parseLock, planReconcile, reconcileIndexArgs, torchClosure } from '../lockReconcile';
+import { applyChanges, parseLock, planReconcile, reconcileIndexArgs, stagingWheelArgs, torchClosure, unbuiltArchives } from '../lockReconcile';
 import {
   PATHS,
   PYPI_EXTRA_INDEX_ARGS,
@@ -230,10 +230,14 @@ async function reconcileWithLock(reporter: SetupReporter, report: UpdateReportDr
   const indexArgs = reconcileIndexArgs(PYPI_EXTRA_INDEX_ARGS, getTorchInstall(vendor).extraArgs);
   const outcome = await withPipLock(() => applyChanges(changes, path.join(PATHS.APP_DATA, 'pip-staging'), {
     download: async (pins, dir) => {
-      throwIfFailed(await runPython([
-        '-m', 'pip', 'download', '--no-deps', '--cache-dir', PATHS.PIP_CACHE, '-d', dir,
-        ...QUICK_PIP_NETWORK_ARGS, ...indexArgs, ...pins,
-      ], { step, logLines: true }), step);
+      throwIfFailed(await runPython(
+        stagingWheelArgs(pins, dir, PATHS.PIP_CACHE, [...QUICK_PIP_NETWORK_ARGS, ...indexArgs]),
+        { step, logLines: true },
+      ), step);
+      // Stage 2 is offline and cannot build anything; stop here, before
+      // anything is touched, if pip left something other than a wheel.
+      const unbuilt = await unbuiltArchives(dir);
+      if (unbuilt.length > 0) throw new Error(`Not built into wheels: ${unbuilt.join(', ')}`);
     },
     installFromStaging: async (pins, dir) => {
       throwIfFailed(await pipInstall(pins, {

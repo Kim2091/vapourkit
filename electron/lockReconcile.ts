@@ -8,8 +8,12 @@
 // back to an older release gets that release's environment back.
 //
 // It runs in three stages so a failure leaves the environment as it was:
-//   1. pip download the changed packages into a staging folder; a network
-//      failure stops here, before anything is touched;
+//   1. fetch the changed packages into a staging folder as wheels (pip
+//      wheel); a network failure stops here, before anything is touched. A
+//      package published only as source (tensorrt-cu13 11.5 is a 17 kB
+//      sdist) is built into a wheel here, while the index is still in
+//      reach: building needs its build requirements (setuptools), which an
+//      offline install cannot fetch;
 //   2. install them from the staging folder only (--no-index, --no-deps: the
 //      lock is complete, so every dependency is either already at its locked
 //      version or in the same batch);
@@ -132,6 +136,24 @@ export function reconcileIndexArgs(pluginIndexArgs: string[], torchArgs: string[
   const torchIndex = torchArgs.indexOf('--index-url');
   if (torchIndex >= 0) args.push('--extra-index-url', torchArgs[torchIndex + 1]);
   return args;
+}
+
+/**
+ * Stage 1's pip arguments. `pip wheel` rather than `pip download`: it saves a
+ * published wheel as it is and builds a source-only release into one, so the
+ * staging folder holds only wheels and stage 2 never has to build. 2.2.0's
+ * `pip download` staged tensorrt-cu13's sdist, and the offline install then
+ * failed on its build requirement ("No matching distribution found for
+ * setuptools>=61.0") on every launch.
+ */
+export function stagingWheelArgs(pins: string[], stagingDir: string, cacheDir: string, indexArgs: string[]): string[] {
+  return ['-m', 'pip', 'wheel', '--no-deps', '--cache-dir', cacheDir, '-w', stagingDir, ...indexArgs, ...pins];
+}
+
+/** Files in the staging folder that are not wheels: what stage 2 would have to build. */
+export async function unbuiltArchives(stagingDir: string): Promise<string[]> {
+  const entries = await fs.readdir(stagingDir, { withFileTypes: true });
+  return entries.filter(entry => entry.isFile() && !entry.name.toLowerCase().endsWith('.whl')).map(entry => entry.name).sort();
 }
 
 export interface ReconcileRunner {

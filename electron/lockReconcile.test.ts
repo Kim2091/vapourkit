@@ -3,7 +3,8 @@ import * as os from 'os';
 import * as path from 'path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
-  applyChanges, lockId, parseLock, planReconcile, reconcileIndexArgs, requiredNames, sameVersion, torchClosure,
+  applyChanges, lockId, parseLock, planReconcile, reconcileIndexArgs, requiredNames, sameVersion, stagingWheelArgs, torchClosure,
+  unbuiltArchives,
   type ReconcileRunner,
 } from './lockReconcile';
 
@@ -83,6 +84,34 @@ describe('reconcileIndexArgs', () => {
   it("adds torch's own index as an extra one", () => {
     expect(reconcileIndexArgs(['--extra-index-url', 'X'], ['--index-url', 'T'])).toEqual(['--extra-index-url', 'X', '--extra-index-url', 'T']);
     expect(reconcileIndexArgs(['--extra-index-url', 'X'], [])).toEqual(['--extra-index-url', 'X']);
+  });
+});
+
+describe('stagingWheelArgs', () => {
+  it('stages wheels with pip wheel, so a source-only release is built while the index is reachable', () => {
+    // tensorrt-cu13 11.5.0.63 is published as an sdist only. 2.2.0 staged it
+    // with pip download, and the offline install could not fetch its build
+    // requirement (setuptools>=61.0), so every launch failed and rolled back.
+    const args = stagingWheelArgs(['tensorrt-cu13==11.5.0.63'], '/data/pip-staging', '/data/pip-cache', ['--extra-index-url', 'N']);
+    expect(args.slice(0, 4)).toEqual(['-m', 'pip', 'wheel', '--no-deps']);
+    expect(args).not.toContain('download');
+    expect(args[args.indexOf('-w') + 1]).toBe('/data/pip-staging');
+    expect(args[args.indexOf('--cache-dir') + 1]).toBe('/data/pip-cache');
+    expect(args).toEqual(expect.arrayContaining(['--extra-index-url', 'N', 'tensorrt-cu13==11.5.0.63']));
+    // Build isolation stays on: the build requirements come from the index.
+    expect(args).not.toContain('--no-build-isolation');
+    expect(args).not.toContain('--no-index');
+  });
+});
+
+describe('unbuiltArchives', () => {
+  it('names whatever in the staging folder is not a wheel', async () => {
+    const dir = path.join(work, 'unbuilt');
+    fs.mkdirSync(path.join(dir, 'sub'), { recursive: true });
+    for (const name of ['tensorrt_cu13-11.5.0.63-py3-none-any.whl', 'Other-1.0-PY3-NONE-ANY.WHL', 'tensorrt_rtx_cu13-1.7.1.116.tar.gz', 'legacy-1.0.zip']) {
+      fs.writeFileSync(path.join(dir, name), '');
+    }
+    expect(await unbuiltArchives(dir)).toEqual(['legacy-1.0.zip', 'tensorrt_rtx_cu13-1.7.1.116.tar.gz']);
   });
 });
 
