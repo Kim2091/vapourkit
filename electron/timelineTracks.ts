@@ -14,7 +14,7 @@
 import * as path from 'path';
 import { samePath } from './chainGraph';
 import type { ResolvedAudioLane, ResolvedSubtitleLane, TrackAudioCodec } from './mediaTracks';
-import { externalStreamIndex, LOSSY_TRACK_AUDIO_CODECS } from './mediaTracks';
+import { externalStreamIndex, holdsAttachments, LOSSY_TRACK_AUDIO_CODECS } from './mediaTracks';
 import type { TimelineAudio, TimelineAudioEncoding, TimelineAudioSource, TimelineCut, TimelineEdl } from './timelinePlan';
 
 const LAYOUTS: Record<number, string> = { 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' };
@@ -24,6 +24,11 @@ const MIN_SEEK = 0.0005;
 export interface CutSubtitle {
   file: string;
   lane: ResolvedSubtitleLane;
+  /**
+   * For a styled (ASS) track: the file it came from (the video or an added
+   * file), whose attached fonts go with it into a container that holds them.
+   */
+  fontsFrom?: string;
 }
 
 const codecName = (codec: TrackAudioCodec) => (codec === 'opus' ? 'libopus' : codec);
@@ -144,6 +149,22 @@ export function timelineTracksFor(params: {
     const flags = [lane.isDefault ? 'default' : '', lane.forced ? 'forced' : ''].filter(Boolean);
     codecArgs.push(`-disposition:s:${out}`, flags.length ? flags.join('+') : '0');
   });
+
+  // A styled track's fonts: the cut file is text only, so they come from
+  // the file it was cut from, opened once (and read no further than its
+  // header) for every kept track that names it.
+  if (holdsAttachments(outputPath)) {
+    const fontFiles: string[] = [];
+    for (const { fontsFrom } of params.subtitles) {
+      if (fontsFrom && !fontFiles.some(file => samePath(file, fontsFrom))) fontFiles.push(fontsFrom);
+    }
+    for (const file of fontFiles) {
+      const index = nextInput++;
+      inputArgs.push('-t', '0', '-i', file);
+      maps.push(`${index}:t?`);
+    }
+    if (fontFiles.length > 0) codecArgs.push('-c:t', 'copy');
+  }
 
   if (audio.length === 0) codecArgs.push('-an');
   if (params.subtitles.length === 0) codecArgs.push('-sn');

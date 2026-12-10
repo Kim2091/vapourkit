@@ -378,6 +378,18 @@ describe('an added file with several streams', () => {
     expect(args).toContain('-c:t copy');
   });
 
+  it('brings the video\'s fonts along with its own kept ASS track', () => {
+    const assSource = [{ type: 'subtitle', index: 2, ordinal: 0, codec: 'ass', isDefault: true, forced: false }] as never;
+    const withSubs = { ...videoOnly, hasSubtitles: true, subtitleStreams: 1 };
+    const args = run('C:/out.mkv', [], { sourceTracks: assSource, metadata: withSubs }).join(' ');
+    expect(args).toContain('-map 1:t?');
+    expect(args).toContain('-c:t copy');
+    expect(run('C:/out.mp4', [], { sourceTracks: assSource, metadata: withSubs })).not.toContain('1:t?');
+    // The same with the panel's own track settings.
+    const custom = run('C:/out.mkv', tracks, { sourceTracks: assSource, metadata: withSubs }).join(' ');
+    expect(custom).toContain('-map 1:t? -map 2:t?');
+  });
+
   it('leaves the fonts out of containers without attachments, and when no ASS track is kept', () => {
     expect(run('C:/out.mp4', tracks)).not.toContain('2:t?');
     expect(run('C:/out.webm', tracks)).not.toContain('2:t?');

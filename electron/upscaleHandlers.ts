@@ -242,7 +242,7 @@ async function planTimelineTracks(
     }
     const file = cutSubtitlePathFor(scriptPath, subtitles.length, format);
     await fs.writeFile(file, cut, 'utf-8');
-    subtitles.push({ file, lane });
+    subtitles.push({ file, lane, ...(isStyledSubtitleCodec(codec) ? { fontsFrom: external ?? sourcePath } : {}) });
   }
 
   const tracks = timelineTracksFor({

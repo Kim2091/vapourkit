@@ -444,6 +444,11 @@ export function isStyledSubtitleCodec(codec: string | undefined): boolean {
   return lower === 'ass' || lower === 'ssa';
 }
 
+/** Containers that hold attachments, so the fonts a styled subtitle track names can go with it. WebM cannot. */
+export function holdsAttachments(outputPath: string): boolean {
+  return /\.(mkv|mka|mks)$/i.test(outputPath);
+}
+
 function normalizeExternalProbed(value: unknown): ExternalTrackProbed | undefined {
   if (!value || typeof value !== 'object') return undefined;
   const raw = value as Record<string, unknown>;

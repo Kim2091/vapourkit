@@ -6,6 +6,7 @@ import type { FFmpegConfig } from './ffmpegSettingsManager';
 import {
   externalStreamIndex,
   hasCustomTrackConfig,
+  holdsAttachments,
   isStyledSubtitleCodec,
   LOSSY_TRACK_AUDIO_CODECS,
   resolveAudioTrackPlan,
@@ -116,9 +117,6 @@ export function isRgbFormat(pixelFormat: string | null | undefined): boolean {
 
 /** Containers whose video track takes its time base from -video_track_timescale. */
 const MOV_FAMILY = new Set(['.mp4', '.mov', '.m4v']);
-
-/** Containers that hold attachments, so the fonts a styled subtitle track names can go with it. WebM cannot. */
-const ATTACHMENT_CONTAINERS = new Set(['.mkv', '.mka', '.mks']);
 
 export interface PipeArgsInput {
   inputPath: string;
@@ -293,6 +291,12 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
       if (ffmpegConfig.subtitleTracks === undefined) ffmpegArgs.push('-map', '1:s?');
       else for (const index of ffmpegConfig.subtitleTracks) ffmpegArgs.push('-map', `1:s:${index}?`);
       ffmpegArgs.push('-c:s', 'copy');
+      // A kept ASS track's fonts, which the video carries as attachments.
+      const kept = (sourceTracks ?? []).filter(track => track.type === 'subtitle'
+        && (ffmpegConfig.subtitleTracks === undefined || ffmpegConfig.subtitleTracks.includes(track.ordinal)));
+      if (holdsAttachments(outputPath) && kept.some(track => isStyledSubtitleCodec(track.codec))) {
+        ffmpegArgs.push('-map', '1:t?', '-c:t', 'copy');
+      }
     }
 
     if (ffmpegConfig.videoArgs) {
@@ -411,13 +415,16 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
       const streamOrdinal = lane.origin === 'external' && lane.external ? externalStreamIndex(lane.external) : (lane.ordinal ?? 0);
       ffmpegArgs.push('-map', `${inIdx}:s:${streamOrdinal}?`);
     }
-    // A styled (ASS) track from an added file names fonts the file carries
-    // as attachments; without them a player falls back to its own and the
-    // styling is lost. They go with it into a container that holds them.
-    const fontInputs = ATTACHMENT_CONTAINERS.has(path.extname(outputPath).toLowerCase())
+    // A styled (ASS) track names fonts its file carries as attachments;
+    // without them a player falls back to its own and the styling is lost.
+    // They go with it, from the video (input 1) or the added file, into a
+    // container that holds them.
+    const fontInputs = holdsAttachments(outputPath)
       ? [...new Set(resolvedSubtitles
-          .filter(lane => lane.origin === 'external' && lane.external && isStyledSubtitleCodec(lane.external.probed?.codec ?? path.extname(lane.external.path).slice(1)))
-          .map(lane => externalInputByToken.get(lane.token)!))]
+          .filter(lane => isStyledSubtitleCodec(lane.origin === 'external' && lane.external
+            ? lane.external.probed?.codec ?? path.extname(lane.external.path).slice(1)
+            : lane.sourceTrack?.codec))
+          .map(lane => (lane.origin === 'external' ? externalInputByToken.get(lane.token)! : 1)))]
       : [];
     for (const idx of fontInputs) ffmpegArgs.push('-map', `${idx}:t?`);
 

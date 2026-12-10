@@ -80,6 +80,36 @@ describe('the tracks of a timeline', () => {
     expect(withSubs.maps).toEqual(['1:s:0']);
     expect(withSubs.codecArgs.join(' ')).toContain('-c:s:0 mov_text -metadata:s:s:0 language=eng -disposition:s:0 default');
   });
+
+  describe('the fonts of a styled track', () => {
+    const sub = (token: string) => ({ token, origin: 'source', ordinal: 0, enabled: true, delayMs: 0, isDefault: false, forced: false } as ResolvedSubtitleLane);
+    const subtitles = [
+      { file: '/cut0.ass', lane: sub('src:0'), fontsFrom: 'C:\\Videos\\Show.mkv' },
+      { file: '/cut1.srt', lane: sub('src:1') },
+      { file: '/cut2.ass', lane: sub('src:2'), fontsFrom: 'c:/videos/show.MKV' },
+      { file: '/cut3.ass', lane: sub('ext:x'), fontsFrom: '/added/signs.mks' },
+    ];
+    const run = (outputPath: string) => timelineTracksFor({ edl, sourceOf: path => sources[path], audio: [], subtitles, fallback: aac, outputPath });
+
+    it('come from each file the ASS tracks were cut from, opened once, into Matroska', () => {
+      const tracks = run('/out.mkv');
+      expect(tracks.inputArgs).toEqual([
+        '-i', '/cut0.ass', '-i', '/cut1.srt', '-i', '/cut2.ass', '-i', '/cut3.ass',
+        '-t', '0', '-i', 'C:\\Videos\\Show.mkv', '-t', '0', '-i', '/added/signs.mks',
+      ]);
+      expect(tracks.maps).toEqual(['1:s:0', '2:s:0', '3:s:0', '4:s:0', '5:t?', '6:t?']);
+      expect(tracks.codecArgs).toContain('-c:t');
+    });
+
+    it('are left out of containers that hold no attachments', () => {
+      for (const out of ['/out.mp4', '/out.webm', '/out.mov']) {
+        const tracks = run(out);
+        expect(tracks.inputArgs).not.toContain('-t');
+        expect(tracks.maps.some(map => map.endsWith(':t?'))).toBe(false);
+        expect(tracks.codecArgs).not.toContain('-c:t');
+      }
+    });
+  });
 });
 
 describe('a long timeline', () => {

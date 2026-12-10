@@ -139,7 +139,7 @@ export interface TimelineAudio {
   inputArgs: string[];
   /** Empty when no track needs a graph (subtitles only, or nothing). */
   filterComplex: string;
-  /** In output order: graph labels for audio, input streams for subtitles. */
+  /** In output order: graph labels for audio, input streams for subtitles, then attached fonts. */
   maps: string[];
   /** Codecs, metadata and dispositions; -an / -sn when there is none of a kind. */
   codecArgs: string[];
