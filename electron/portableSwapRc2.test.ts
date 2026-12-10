@@ -38,7 +38,8 @@ const tempDir = (): string => {
   return dir;
 };
 afterEach(() => {
-  for (const dir of temps.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  // Windows keeps a folder busy for a moment after a process in it exits.
+  for (const dir of temps.splice(0)) fs.rmSync(dir, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
 });
 
 const write = (file: string, text: string) => {
@@ -309,9 +310,19 @@ describe('after a rolled-back update', () => {
 describe.runIf(HOST === 'win32')('RC2 script drill (Windows)', () => {
   it('runs the real RC2 script and the user\'s files survive', async () => {
     const { installDir, workDir, staged } = rc2Install({ newShips: ['notes.txt'] });
-    // The fake exe: a batch file that marks it started and waits.
+    // The fake exe: a batch file that marks it started and runs until the
+    // test writes `stop` (it runs in the install folder, which Windows will
+    // not delete while it does).
     const app = 'app.cmd';
-    write(path.join(staged, app), `@echo off\r\necho started> "%~dp0new-started"\r\nping -n 60 127.0.0.1 >nul\r\n`);
+    write(path.join(staged, app), [
+      '@echo off',
+      'echo started> "%~dp0new-started"',
+      'for /l %%i in (1,1,240) do (',
+      '  if exist "%~dp0stop" exit /b 0',
+      '  ping -n 2 127.0.0.1 >nul',
+      ')',
+      '',
+    ].join('\r\n'));
     const paths = swapPaths(installDir);
     const child = spawn('powershell.exe', [
       '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.join(workDir, 'swap.ps1'),
@@ -326,6 +337,9 @@ describe.runIf(HOST === 'win32')('RC2 script drill (Windows)', () => {
     expect(rescue.safeToConfirm).toBe(true);
     write(path.join(workDir, 'confirmed'), 'ok');
     expect(await exited).toBe(0);
+    // Let the fake app see `stop` (it checks every second) before cleanup.
+    write(path.join(installDir, 'stop'), 'stop');
+    await new Promise(r => setTimeout(r, 2500));
 
     expect(read(path.join(installDir, 'models', 'mine.onnx'))).toBe('my model');
     expect(read(path.join(installDir, 'output', 'done.mkv'))).toBe('my video');
