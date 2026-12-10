@@ -20,6 +20,7 @@ import { JobSlot } from './jobSlot';
 import { DependencyManager } from './dependencyManager';
 import { FFmpegManager } from './ffmpegManager';
 import { frameSeekTimeFor } from './videoUtils';
+import { createDecodeLanes, frameDecodeArgs, frameDecodeMime } from './frameDecodeArgs';
 import { VsViewManager } from './vsViewManager';
 import { PreviewSession } from './previewSession';
 import { api3PluginCanBeTheCause, describeApi3PluginError } from './vapoursynthCore';
@@ -426,8 +427,16 @@ export function registerPreviewHandlers(
     }
   });
 
-  // Extract a frame at a specific frame number from video
-  handleContract('getVideoFrameAt', async ([videoPath, frameNumber, fps]): Promise<string | null> => {
+  // Extract a frame at a specific frame number from video. The renderer
+  // (src/utils/sourceFrameLoader.ts) keeps one of these in flight at a time
+  // and asks for a draft while the scrubber is dragged.
+  //
+  // A request on a lane supersedes the one before it on that lane: a decode
+  // the newer one overtook is stopped (and resolves null) rather than left to
+  // run on, and one still working out its seek time never starts.
+  const frameLanes = createDecodeLanes();
+  handleContract('getVideoFrameAt', async ([videoPath, frameNumber, fps, options]): Promise<string | null> => {
+    const ticket = frameLanes.begin(options?.lane);
     try {
       const ffmpegPath = FFmpegManager.getFFmpegPath();
       if (!ffmpegPath) {
@@ -444,26 +453,16 @@ export function registerPreviewHandlers(
       // The time of the frame a render takes as this number: from the
       // source's own frame times, or its exact rate (not the rounded fps).
       const timestamp = await frameSeekTimeFor(videoPath, frameNumber, fps || 24);
+      const draftWidth = options?.draftWidth;
+      if (ticket.superseded()) return null;
 
-      // Lossless and at the source's own size: this is the picture the stage
-      // shows while the chain preview is closed, and what the visual editors
-      // and the grade sample, so a small JPEG here reads as a bad preview.
-      // PNG at the lowest compression level, piped back, no temp file.
+      // Exact: lossless PNG at the source's own size, piped back, no temp
+      // file. Draft: the same frame as a small JPEG (frameDecodeArgs.ts).
       return new Promise((resolve) => {
-        const proc = spawn(ffmpegPath, [
-          '-v', 'error',
-          '-ss', timestamp.toFixed(6),  // Seek before the input: fast, and accurate to the frame
-          '-i', videoPath,
-          '-map', '0:v:0',
-          '-frames:v', '1',
-          // Full-resolution chroma, so red edges do not come out blocky.
-          '-sws_flags', 'bicubic+accurate_rnd+full_chroma_int',
-          '-f', 'image2pipe',
-          '-c:v', 'png',
-          '-compression_level', '1',
-          '-pix_fmt', 'rgb24',
-          'pipe:1',
-        ], { stdio: ['ignore', 'pipe', 'ignore'] });
+        const proc = spawn(ffmpegPath, frameDecodeArgs(videoPath, timestamp, draftWidth),
+          { stdio: ['ignore', 'pipe', 'ignore'] });
+        ticket.started(proc);
+        const mime = frameDecodeMime(draftWidth);
 
         const chunks: Buffer[] = [];
         let settled = false;
@@ -476,7 +475,7 @@ export function registerPreviewHandlers(
         proc.stdout?.on('data', (chunk: Buffer) => chunks.push(chunk));
         proc.on('close', (code) => {
           const data = Buffer.concat(chunks);
-          finish(code === 0 && data.length > 0 ? `data:image/png;base64,${data.toString('base64')}` : null);
+          finish(code === 0 && data.length > 0 ? `data:${mime};base64,${data.toString('base64')}` : null);
         });
         proc.on('error', () => finish(null));
         // A 4K decode from a distant keyframe can take a moment; past this, give up.

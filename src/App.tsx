@@ -6,6 +6,7 @@ import { NotificationContainer } from './components/NotificationContainer';
 import { ConfirmDialogHost } from './components/ConfirmDialogHost';
 import { ask } from './utils/dialogs';
 import { notify } from './utils/notifications';
+import { createSourceFrameLoader, draftFrameWidth } from './utils/sourceFrameLoader';
 import { fromTemplate, prepareForEditor } from './utils/stepFromTemplate';
 import { isMainChainStep } from '../electron/chainGraph';
 import { QueuePanel } from './components/QueuePanel';
@@ -1075,17 +1076,26 @@ function App() {
   }, [chainPreview.playback, chainPreviewOpen, isOpeningChainPreview,
       openChainPreview, addConsoleLog]);
 
-  /** Put one frame of a file in the preview, as ffmpeg decodes it. Newer requests win. */
-  const sourceFrameRequest = useRef(0);
-  const showSourceFrame = useCallback(async (path: string, frame: number, fps: number) => {
-    const request = ++sourceFrameRequest.current;
-    try {
-      const image = await window.electronAPI.getVideoFrameAt(path, frame, fps || 24);
-      if (image && request === sourceFrameRequest.current) updatePreviewFrame(image);
-    } catch (error) {
-      console.warn('Failed to extract frame:', error);
-    }
-  }, [updatePreviewFrame]);
+  /**
+   * Put one frame of a file in the preview, as ffmpeg decodes it. One decode
+   * at a time and the newest request wins, so a drag on the scrubber neither
+   * starts a decode per mouse move nor ends on an older frame than the last
+   * one asked for. While the drag goes on the frames are small drafts; the
+   * frame it stops on is decoded again in full (sourceFrameLoader.ts).
+   */
+  const updatePreviewFrameRef = useRef(updatePreviewFrame);
+  updatePreviewFrameRef.current = updatePreviewFrame;
+  const sourceFrames = useMemo(() => createSourceFrameLoader({
+    decode: (request, quality) => window.electronAPI.getVideoFrameAt(
+      request.path, request.frame, request.fps || 24,
+      { lane: 'stage', ...(quality === 'draft' ? { draftWidth: draftFrameWidth() } : {}) },
+    ),
+    paint: image => updatePreviewFrameRef.current(image),
+  }), []);
+  useEffect(() => () => sourceFrames.cancel(), [sourceFrames]);
+  const showSourceFrame = useCallback((path: string, frame: number, fps: number) => {
+    sourceFrames.request({ path, frame, fps: fps || 24 });
+  }, [sourceFrames]);
 
   const { getTimeline } = tl;
   const handleSeekFrame = useCallback(async (frameNumber: number) => {
@@ -1093,6 +1103,7 @@ function App() {
 
     // With a session open the frame comes from the chain, not from ffmpeg.
     if (chainPreviewOpen) {
+      sourceFrames.cancel();
       seekChainPreview(frameNumber);
       setPlayheadFrame(frameNumber);
       return;
@@ -1104,31 +1115,19 @@ function App() {
       setPlayheadFrame(frameNumber);
       const at = sourceFrameAt(getTimeline(), frameNumber);
       if (at) {
-        await showSourceFrame(at.source.path, at.frame, at.source.fps);
+        showSourceFrame(at.source.path, at.frame, at.source.fps);
       } else {
-        sourceFrameRequest.current++;
+        sourceFrames.cancel();
         updatePreviewFrame(null);
       }
       return;
     }
     if (!videoInfo) return;
-    
-    try {
-      const frameImage = await window.electronAPI.getVideoFrameAt(
-        videoInfo.path,
-        frameNumber,
-        videoInfo.fps || 24
-      );
-      
-      if (frameImage) {
-        updatePreviewFrame(frameImage);
-        setPlayheadFrame(frameNumber);
-      }
-    } catch (error) {
-      // Silently fail - frame extraction is non-critical
-      console.warn('Failed to extract frame:', error);
-    }
-  }, [videoInfo, stageVideo, timelineActive, getTimeline, showSourceFrame, updatePreviewFrame, chainPreviewOpen, seekChainPreview]);
+
+    // The playhead follows the pointer at once; the picture catches up.
+    setPlayheadFrame(frameNumber);
+    showSourceFrame(videoInfo.path, frameNumber, videoInfo.fps || 24);
+  }, [videoInfo, stageVideo, timelineActive, getTimeline, showSourceFrame, sourceFrames, updatePreviewFrame, chainPreviewOpen, seekChainPreview]);
 
   // ---- Timeline editing -----------------------------------------------------
 
@@ -1249,7 +1248,7 @@ function App() {
   };
   const handleTimelinePeek = (path: string, frame: number, fps: number) => {
     if (chainPreviewOpen) void closeChainPreview();
-    void showSourceFrame(path, frame, fps);
+    showSourceFrame(path, frame, fps);
   };
 
   const handleTimelineKey = (action: TimelineKeyAction) => {
@@ -1363,6 +1362,8 @@ function App() {
     const frameNumber = playheadFrame ?? 0;
     // On a timeline, the frame of whichever file is under the playhead.
     const cut = timelineActive ? sourceFrameAt(getTimeline(), frameNumber) : null;
+    // A scrub decode still running must not land on top of the editor's frame.
+    sourceFrames.cancel();
     try {
       // Always use an unprocessed source frame. A processed preview might have
       // already been cropped or resized, which would make pixel values wrong.
@@ -1381,7 +1382,7 @@ function App() {
       console.warn('Failed to load frame for visual filter editor:', error);
       notify.error('Crop editor unavailable', 'Could not load a source frame for the editor.');
     }
-  }, [playheadFrame, updatePreviewFrame, stageVideo, timelineActive, getTimeline, chainPreviewOpen, closeChainPreview]);
+  }, [playheadFrame, updatePreviewFrame, stageVideo, timelineActive, getTimeline, chainPreviewOpen, closeChainPreview, sourceFrames]);
 
   const handleFilterParametersChange = useCallback((filterId: string, parameters: FilterParameterValues) => {
     setWorkflowFilters(workflowFilters.map(filter => filter.id === filterId ? { ...filter, parameters } : filter));

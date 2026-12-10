@@ -438,7 +438,17 @@ export const ipcContract = {
   previewStop: def('preview-stop', z.tuple([frameIndex]))<{ success: boolean; error?: string; n?: number | null }>(),
   /** A JPEG data URL, or null when ffmpeg could not make one. */
   getVideoThumbnail: def('get-video-thumbnail', z.tuple([z.string().min(1)]))<string | null>(),
-  getVideoFrameAt: def('get-video-frame-at', z.tuple([z.string().min(1), z.number().nonnegative(), z.number().positive()]))<string | null>(),
+  /**
+   * Frame `n` of a file as a data URL: lossless PNG at full size, or with
+   * draftWidth a JPEG no wider than that (shown while the scrubber is dragged).
+   * A request on a lane stops the one before it on the same lane, which then
+   * resolves null.
+   */
+  getVideoFrameAt: def('get-video-frame-at', z.tuple([z.string().min(1), z.number().nonnegative(), z.number().positive(),
+    z.object({
+      draftWidth: z.number().int().min(16).max(7680).optional(),
+      lane: z.string().min(1).max(32).optional(),
+    }).optional()]))<string | null>(),
   /** Normalized 0..1 peak amplitudes across a source's audio track for timeline waveforms. */
   getAudioWaveform: def('get-audio-waveform', z.tuple([z.string().min(1), z.number().int().nonnegative().optional()]))<number[] | null>(),
 
