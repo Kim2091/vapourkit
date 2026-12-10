@@ -96,6 +96,12 @@ export interface RenderDeps {
   gpuEnv: Record<string, string>;
   /** Windows' SystemRoot, which the TensorRT engine builder needs. */
   systemRoot: string;
+  /**
+   * The spatial multiple an ONNX model's contract asks for (1 when it has
+   * none). Backends that run the ONNX directly pad to it in the script; the
+   * TensorRT loader reads it itself.
+   */
+  spatialMultiple?: (onnxFile: string) => number;
 }
 
 export interface Filter {
@@ -782,6 +788,21 @@ export class ScriptRenderer {
   }
 
   /**
+   * The model call. A model whose width and height must be multiples of N
+   * (its contract's spatialMultiple; FDAT needs 16) gets its input padded on
+   * the right and bottom up to that, and its output cropped back, when the
+   * backend runs the ONNX directly. The TensorRT loader does the same itself.
+   */
+  private paddedModelCall(inputExpr: string, modelFile: string, provider: InferenceProvider, callOptions: Parameters<InferenceProvider['modelCallCode']>[2]): string {
+    const multiple = provider.descriptor.requiresEngineBuild ? 1 : (this.deps.spatialMultiple?.(modelFile) ?? 1);
+    if (multiple <= 1) return provider.modelCallCode(inputExpr, modelFile, callOptions);
+    return 'import vk_model_runtime as _vk_models\n'
+      + `_vk_model_in, _vk_unpad = _vk_models.pad_to_multiple(${inputExpr}, ${multiple})\n`
+      + provider.modelCallCode('_vk_model_in', modelFile, callOptions)
+      + 'clip = _vk_unpad(clip)\n';
+  }
+
+  /**
    * Generate VapourSynth code for an AI model filter. The clip preparation
    * (RGB conversion, temporal frame shifting, YUV restore) is backend-agnostic;
    * the model invocation itself comes from the filter's inference provider.
@@ -821,13 +842,13 @@ export class ScriptRenderer {
       code += 'import vk_model_runtime as _vk_models\n';
       code += `_vk_window = _vk_models.temporal_window(${CLIP}, ${frames})\n`;
       code += `_vk_centre = ${CLIP}\n`;
-      code += provider.modelCallCode('_vk_window', modelFile, callOptions);
+      code += this.paddedModelCall('_vk_window', modelFile, provider, callOptions);
       code += `${CLIP} = core.std.CopyFrameProps(${CLIP}, _vk_centre)\n`;
       code += mark('model');
       code += '\n';
     } else {
       code += '# Single-frame upscaling (non-temporal architecture)\n';
-      code += provider.modelCallCode(CLIP, modelFile, callOptions);
+      code += this.paddedModelCall(CLIP, modelFile, provider, callOptions);
       code += mark('model');
       code += '\n';
     }

@@ -203,3 +203,33 @@ describe('profile markers', () => {
     expect(stripped).toBe(render(filters));
   });
 });
+
+describe('a model whose sizes must be multiples of N', () => {
+  function renderWith(backend: string, multiple: number, type: 'image' | 'vsr' = 'image'): string {
+    const renderer = new ScriptRenderer({
+      platform: 'win32',
+      paths: createPaths('win32', 'C:\\vk\\data', { fallbackPythonXY: '3.13' }),
+      model: () => ({ fp32: true, type, temporalFrames: type === 'vsr' ? 9 : undefined }),
+      gpuTarget: 'None',
+      gpuEnv: {},
+      systemRoot: 'C:\\Windows',
+      spatialMultiple: file => (/FDAT/.test(file) ? multiple : 1),
+    });
+    const file = backend === 'tensorrt' ? 'FDAT_fp32.engine' : 'FDAT_fp32.onnx';
+    return renderer.render(template, { inputVideo: 'C:\\in.mkv', defaultBackend: backend, filters: [model('m', file)] }, 'C:\\t.vpy');
+  }
+
+  it('is padded and cropped back around the call on a backend that runs the ONNX directly', () => {
+    const script = renderWith('directml', 16);
+    expect(script).toContain('_vk_model_in, _vk_unpad = _vk_models.pad_to_multiple(clip, 16)\nclip = core.ort.Model(_vk_model_in, ');
+    expect(script).toMatch(/core\.ort\.Model\(_vk_model_in, [^\n]*\)\nclip = _vk_unpad\(clip\)\n/);
+    expect(renderWith('directml', 16, 'vsr')).toContain('_vk_models.pad_to_multiple(_vk_window, 16)');
+  });
+
+  it('is left to the TensorRT loader, and a model without a multiple is called as before', () => {
+    expect(renderWith('tensorrt', 16)).not.toContain('pad_to_multiple');
+    const plain = renderWith('directml', 1);
+    expect(plain).not.toContain('pad_to_multiple');
+    expect(plain).toContain('clip = core.ort.Model(clip, ');
+  });
+});

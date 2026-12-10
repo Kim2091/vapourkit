@@ -2,7 +2,7 @@ import * as fs from 'fs-extra';
 import * as path from 'path';
 import { createHash } from 'crypto';
 import { createReadStream } from 'fs';
-import { describeModel } from './modelContract';
+import { describeModel, parseModelDescriptor } from './modelContract';
 import { inspectOnnxGraph } from './onnxGraphInspector';
 import { inspectResolvedOnnxGraph } from './modelGraphResolver';
 
@@ -58,7 +58,14 @@ export async function importModelPackage(source: string, modelsRoot: string, nam
     }
     const graph = await inspectResolvedOnnxGraph(path.join(stage, `${name}.onnx`));
     if (!graph) throw new Error('Cannot inspect imported graph.');
-    await fs.writeJson(path.join(stage, `${name}.onnx.contract.json`), describeModel(graph));
+    // A model that comes with a contract (the shipped ones do) keeps its
+    // size rules: without its spatial multiple, a size the model can't take
+    // (1080 for a multiple of 16) is not padded, and the run fails.
+    const descriptor = parseModelDescriptor(await fs.readFile(`${source}.contract.json`, 'utf8').catch(() => ''));
+    await fs.writeJson(path.join(stage, `${name}.onnx.contract.json`), {
+      ...describeModel(graph, { spatialMultiple: descriptor.spatialMultiple }),
+      ...(descriptor.scale ? { scale: descriptor.scale } : {}),
+    });
     if (await packageIdentity(path.join(stage, `${name}.onnx`)) !== identity) throw new Error('Model files changed during import; retry after the download finishes.');
     await fs.move(stage, targetDir, { overwrite: false });
     if (result) result.created = true;

@@ -39,6 +39,17 @@ describe('complete ONNX packages', () => {
     await fs.writeFile(path.join(path.dirname(b), 'engines', 'cached.engine'), 'cache');
     expect((await listModelFiles(root)).some(f => f.endsWith('cached.engine'))).toBe(false);
   });
+  it('keeps the size rules of a model that comes with a contract', async () => {
+    const dir = await setup(); const root = path.join(dir, 'installed');
+    const plain = await importModelPackage(path.join(dir, 'model.onnx'), root, 'Plain');
+    expect((await fs.readJson(`${plain}.contract.json`)).spatialMultiple).toBe(1);
+    await fs.writeFile(path.join(dir, 'model.onnx.contract.json'), '\uFEFF{ "spatialMultiple": 16, "scale": 2 }');
+    const fdat = await importModelPackage(path.join(dir, 'model.onnx'), root, 'FDAT_fp16');
+    const contract = await fs.readJson(`${fdat}.contract.json`);
+    expect(contract.spatialMultiple).toBe(16);
+    expect(contract.scale).toBe(2);
+    expect(contract.inputs[0].name).toBe('pixels');
+  });
   it('rejects incomplete and escaping packages before copying', async () => {
     const dir = await setup('../outside.bin');
     await expect(modelPackageFiles(path.join(dir, 'model.onnx'))).rejects.toThrow('inside');

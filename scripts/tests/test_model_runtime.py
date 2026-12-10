@@ -281,6 +281,28 @@ class ModelRuntimeTests(unittest.TestCase):
             output = runtime.load_model(Clip(width=721, height=480), engine, 2)
         self.assertEqual((output.width, output.height), (1442, 960))
 
+    def test_onnx_backends_pad_to_the_multiple_and_crop_the_output(self):
+        Clip = types.SimpleNamespace
+        fake = types.SimpleNamespace(core=types.SimpleNamespace(std=types.SimpleNamespace(
+            AddBorders=lambda c, right, bottom: Clip(width=c.width + right, height=c.height + bottom),
+            CropRel=lambda c, right, bottom: Clip(width=c.width - right, height=c.height - bottom))))
+        with patch.dict(sys.modules, {'vapoursynth': fake}):
+            # FDAT at 1080p: 1920x1080 runs as 1920x1088 and comes back 3840x2160.
+            padded, unpad = runtime.pad_to_multiple(Clip(width=1920, height=1080), 16)
+            self.assertEqual((padded.width, padded.height), (1920, 1088))
+            output = unpad(Clip(width=padded.width * 2, height=padded.height * 2))
+            self.assertEqual((output.width, output.height), (3840, 2160))
+            # A temporal window is padded clip by clip.
+            window, unpad = runtime.pad_to_multiple([Clip(width=721, height=480)] * 3, 16)
+            self.assertEqual([(c.width, c.height) for c in window], [(736, 480)] * 3)
+            self.assertEqual((unpad(Clip(width=736, height=480)).width), 721)
+        # A size that already fits, or no multiple, is left alone without VapourSynth.
+        clip = Clip(width=1920, height=1088)
+        same, unpad = runtime.pad_to_multiple(clip, 16)
+        self.assertIs(same, clip)
+        self.assertIs(unpad(clip), clip)
+        self.assertIs(runtime.pad_to_multiple(clip, 1)[0], clip)
+
     def test_temporal_window_follows_the_engine_channel_count(self):
         engine = self.engine('vsr_fp16.engine', channels=15)
         centre = types.SimpleNamespace(width=640, height=480)

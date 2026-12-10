@@ -19,6 +19,7 @@ import { timecodesPathFor } from './sourceTiming';
 import { timelineEdlPathFor } from './timelinePlan';
 import { RUNTIME_FILES, ScriptRenderer, type ScriptConfig } from './scriptRenderer';
 import { HOST } from './platform/host';
+import { parseModelDescriptor } from './modelContract';
 
 export type { Filter, ModelType, RenderDeps, ScriptConfig, SegmentSelection } from './scriptRenderer';
 export { ScriptRenderer } from './scriptRenderer';
@@ -98,6 +99,13 @@ export class VapourSynthScriptGenerator {
       gpuTarget: gpuScriptTarget(),
       gpuEnv: gpuEnvironmentEntries(),
       systemRoot: getSystemRoot(),
+      spatialMultiple: onnxFile => {
+        try {
+          return parseModelDescriptor(fs.readFileSync(`${onnxFile}.contract.json`, 'utf8')).spatialMultiple ?? 1;
+        } catch {
+          return 1;
+        }
+      },
     });
     await fs.writeFile(tempScriptPath, renderer.render(template, config, tempScriptPath), 'utf-8');
 

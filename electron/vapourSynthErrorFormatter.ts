@@ -53,6 +53,18 @@ export function knownFailureCause(output: string): string | null {
       + 'Another backend, or a model exported differently, may work.';
   }
 
+  // A model that works on blocks of pixels (FDAT's 8x8 windows on a
+  // half-size map, so multiples of 16) given a size it can't divide: the
+  // reshape that cuts the blocks fails. TensorRT then only says it could not
+  // size its buffers; ONNX Runtime (DirectML, CPU) names the reshape.
+  if (/failed to get internal activation buffer size/i.test(text)
+    || /reshaping failed|reshape would change volume/i.test(text)
+    || /cannot be reshaped to the requested shape/i.test(text)) {
+    return 'The model could not run at this frame size. It works on blocks of pixels, so the width and height must be '
+      + 'multiples of a fixed number (often 8, 16 or 64), and this size is not. Add a Resize or Crop step before the model '
+      + 'to a size that is, for example 1920x1072 or 1920x1088 instead of 1920x1080.';
+  }
+
   // vsmigx loads the HIP runtime lazily, on the first MIGraphX call. When
   // the GPU or driver can't run it, the load failure kills vspipe outright
   // (no Python exception), leaving only this line to go on.

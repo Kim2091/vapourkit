@@ -466,6 +466,29 @@ def model_descriptor(source):
     return value if isinstance(value, dict) else {}
 
 
+def pad_to_multiple(clips, multiple):
+    """Pad a clip, or a temporal window of clips, on the right and bottom up to
+    a multiple of `multiple`, for a backend that runs the ONNX directly
+    (DirectML, NCNN, MIGraphX). Returns the input to run and a function that
+    crops the model's output back to the original size times the scale."""
+    window = isinstance(clips, list)
+    items = list(clips) if window else [clips]
+    first = items[0]
+    right, bottom = (-first.width) % multiple, (-first.height) % multiple
+    if multiple <= 1 or (right == 0 and bottom == 0):
+        return clips, (lambda output: output)
+    import vapoursynth as vs
+    padded = [vs.core.std.AddBorders(c, right=right, bottom=bottom) for c in items]
+    width, height = padded[0].width, padded[0].height
+
+    def unpad(output):
+        crop_right = right * output.width / width
+        crop_bottom = bottom * output.height / height
+        if not crop_right.is_integer() or not crop_bottom.is_integer(): raise RuntimeError('Cannot crop padding for this model output scale.')
+        return vs.core.std.CropRel(output, right=int(crop_right), bottom=int(crop_bottom))
+    return (padded if window else padded[0]), unpad
+
+
 def profile_range(binding):
     shape = binding['shape']
     if all(n > 0 for n in shape): return f'only {shape[3]}x{shape[2]}'

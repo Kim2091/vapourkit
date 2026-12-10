@@ -106,3 +106,19 @@ describe('output from ONNX Runtime and the GPU backends', () => {
     expect(knownFailureCause('Error: 80070057 The parameter is incorrect.')).toBeNull();
   });
 });
+
+describe('a frame size the model cannot divide', () => {
+  it('is said in plain words for TensorRT and for ONNX Runtime', () => {
+    // The tester's 1080p render of the shipped FDAT on TensorRT, and the same on the CPU.
+    const tensorrt = "[E] IShuffleLayer /groups/groups.0/blocks.0/attn/Reshape: reshaping failed for tensor: /groups/groups.0/blocks.0/attn/Transpose_output_0 "
+      + 'Reshape would change volume 62208000 to 62668800 ... input dims{1 518400 120} reshape dims{1 68 8 120 8 120}\n'
+      + 'Python exception: operator (): failed to get internal activation buffer size';
+    const onnxRuntime = "Non-zero status code returned while running Reshape node. Name:'/groups/groups.0/blocks.0/attn/Reshape' "
+      + 'Status Message: The input tensor cannot be reshaped to the requested shape. Input shape:{1,1296,120}, requested shape:{1,5,8,5,8,120}';
+    for (const output of [tensorrt, onnxRuntime, 'Error: operator (): failed to get internal activation buffer size']) {
+      const cause = knownFailureCause(output);
+      expect(cause).toMatch(/^The model could not run at this frame size/);
+      expect(cause).toContain('1920x1088 instead of 1920x1080');
+    }
+  });
+});

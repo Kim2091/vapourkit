@@ -33,6 +33,24 @@ export function describeModel(graph: ContractGraph, options: { modelType?: strin
     spatialMultiple: multiple, semantics: options.catalog ? 'catalog' : 'unverified-rgb' };
 }
 
+/**
+ * What a model's `.onnx.contract.json` says about its sizes: `spatialMultiple`
+ * (width and height must be multiples of it; the TensorRT loader pads up to
+ * it and crops the result) and `scale`. The shipped models and catalog
+ * entries carry one; anything missing or out of range is left out.
+ */
+export interface ModelDescriptor { spatialMultiple?: number; scale?: number; }
+export function parseModelDescriptor(text: string): ModelDescriptor {
+  let value: unknown;
+  try { value = JSON.parse(text.replace(/^﻿/, '')); } catch { return {}; }
+  if (typeof value !== 'object' || value === null) return {};
+  const { spatialMultiple, scale } = value as Record<string, unknown>;
+  const descriptor: ModelDescriptor = {};
+  if (Number.isInteger(spatialMultiple) && (spatialMultiple as number) >= 1 && (spatialMultiple as number) <= 256) descriptor.spatialMultiple = spatialMultiple as number;
+  if (Number.isInteger(scale) && (scale as number) >= 1 && (scale as number) <= 8) descriptor.scale = scale as number;
+  return descriptor;
+}
+
 export function profileFor(contract: ModelContract, width: number, height: number): string {
   const input = contract.inputs[0];
   if (![width, height].every(n => Number.isInteger(n) && n > 0)) throw new Error('Cannot build without valid model-stage dimensions.');
