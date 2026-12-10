@@ -31,7 +31,7 @@ Linux testing builds are available on the [nightly releases page](https://github
 2. Make the downloaded AppImage executable: `chmod +x Vapourkit-*.AppImage`.
 3. Run it with `./Vapourkit-*.AppImage`, then click **Start Setup** when prompted.
 
-The AppImage contains Vapourkit itself, but relies on your distribution's FFmpeg and Vulkan driver; setup downloads its own Python. If FUSE is unavailable, run it with `APPIMAGE_EXTRACT_AND_RUN=1 ./Vapourkit-*.AppImage`.
+The AppImage contains Vapourkit itself and relies on your distribution's Vulkan driver; setup downloads its own Python and FFmpeg. If FUSE is unavailable, run it with `APPIMAGE_EXTRACT_AND_RUN=1 ./Vapourkit-*.AppImage`.
 
 First-run setup creates a private virtual environment and installs VapourSynth, plugins, and models under `~/.config/vapourkit-gui/data/`. It does not install Python packages globally or require `sudo`. Replacing the AppImage with a newer build preserves this data, your settings, queue, models, and custom templates. Vapourkit refreshes bundled files when needed.
 
@@ -41,7 +41,7 @@ First-run setup creates a private virtual environment and installs VapourSynth, 
 2. Make the downloaded AppImage executable: `chmod +x Vapourkit-*.AppImage`.
 3. Run it with `./Vapourkit-*.AppImage`, then click **Start Setup** when prompted.
 
-The AppImage contains Vapourkit itself; it deliberately uses your distribution's FFmpeg and Vulkan driver; setup downloads its own Python. If FUSE is unavailable, run it with `APPIMAGE_EXTRACT_AND_RUN=1 ./Vapourkit-*.AppImage`.
+The AppImage contains Vapourkit itself and relies on your distribution's Vulkan driver; setup downloads its own Python and FFmpeg. If FUSE is unavailable, run it with `APPIMAGE_EXTRACT_AND_RUN=1 ./Vapourkit-*.AppImage`.
 
 First-run setup creates a private virtual environment and installs VapourSynth, plugins, and models under `~/.config/vapourkit-gui/data/`. It never installs Python packages globally or requires `sudo`. Replacing the AppImage with a newer build preserves this data, your settings, queue, models, and custom templates; Vapourkit refreshes bundled files when needed.
 
@@ -89,10 +89,9 @@ See the [Vapourkit documentation](https://www.vapourkit.app/introduction/) for i
 
 Before first launch, install the following through your distribution's package manager:
 
-- `ffmpeg` and `ffprobe` on `PATH`.
 - The Vulkan loader and a working GPU driver/ICD, such as Mesa's Vulkan driver on supported AMD/Intel hardware or NVIDIA's proprietary driver.
 
-Setup downloads its own Python (with [uv](https://github.com/astral-sh/uv)) into the data folder; it falls back to your distribution's Python 3.12 to 3.14, with its `venv` package, only when that download fails. `video-compare` is optional on Linux. Package names vary by distribution, so use the names supplied by your distribution rather than copying commands intended for another release.
+Setup downloads its own FFmpeg (see [FFmpeg](#ffmpeg)) and its own Python (with [uv](https://github.com/astral-sh/uv)) into the data folder; it falls back to your distribution's Python 3.12 to 3.14, with its `venv` package, only when that download fails. `video-compare` is optional on Linux. Package names vary by distribution, so use the names supplied by your distribution rather than copying commands intended for another release.
 
 You can also install `video-compare` through Linuxbrew. The AppImage detects the usual Linuxbrew locations even when launched from the desktop.
 
@@ -101,6 +100,10 @@ You can also install `video-compare` through Linuxbrew. The AppImage detects the
 Windows includes the complete bundled filter catalog. Linux exposes a curated set of verified filters whose dependencies are installed by Vapourkit's Linux setup. These include VapourSynth core filters, compatible `vsjetpack` filters, supported PyPI-backed filters such as `vs_undistort`, `vs_temporalfix`, `vs_grain`, `vs_tiletools`, and `vs_colorfix`, as well as NCNN and Deep Deinterlace.
 
 Templates that depend on Windows-native binaries, CUDA-only plugins, Hybrid scripts, or other unverified native dependencies are hidden on Linux. This prevents them from appearing in the catalog and then failing during rendering. On Linux, Undistort and Deep Deinterlace use CPU fallbacks with NCNN; on NVIDIA systems, they use CUDA when TensorRT is selected.
+
+## FFmpeg
+
+Setup downloads one pinned FFmpeg build into the data folder on Windows and Linux: FFmpeg 9.0 from [nekotrix/FFmpeg-Builds-SVT-AV1-Essential](https://github.com/nekotrix/FFmpeg-Builds-SVT-AV1-Essential) (GPL, shared libraries), whose `libsvtav1` is [SVT-AV1-Essential](https://github.com/nekotrix/SVT-AV1-Essential). The release and the archive's SHA-256 are fixed in `electron/ffmpegBuild.ts`. It includes x264, x265, SVT-AV1-Essential, NVENC, AMF, QSV and VAAPI encoders, libass and the audio encoders Vapourkit offers. CPU AV1 encodes are always 10-bit. On Linux without that build (offline at the first launch after updating, or on ARM), `ffmpeg` and `ffprobe` from `PATH` are used. FFmpeg is GPL software, downloaded from its publisher at setup rather than shipped inside Vapourkit; its licence is `LICENSE.txt` in the `ffmpeg` folder.
 
 ## Development
 

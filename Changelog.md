@@ -69,6 +69,13 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - Steps already in a workflow, a preset or the queue keep their own copy of the filter and behave as before. The changed settings have new names, so an old value is never read on the new scale.
 - **Update step**: a step whose filter has changed since it was added says so when opened, and one button brings it to the current version. It lists what happens to each setting first: old 16-bit Levels, Clamp Values, Convolution and Tweak values are divided by 256, which gives the same picture on the 16-bit pipeline (within 1/255 on full range); mask thresholds the old code read as a fraction convert exactly, and ones that blanked the picture, like CLAHE's old limit, go back to the default with the reason. A setting still at the old default takes the new one; the rest carry over. A step whose code was edited can take the filter's code the same way.
 
+### FFmpeg with SVT-AV1-Essential
+- Vapourkit now installs one FFmpeg build on Windows and Linux: FFmpeg 9.0 from [nekotrix/FFmpeg-Builds-SVT-AV1-Essential](https://github.com/nekotrix/FFmpeg-Builds-SVT-AV1-Essential), whose AV1 encoder is [SVT-AV1-Essential](https://github.com/nekotrix/SVT-AV1-Essential) 4.3.1. Windows used to download gyan.dev's latest git build, and Linux used your distribution's FFmpeg. The build is pinned to one release and checked against its SHA-256 before it is unpacked, so every install gets exactly the same FFmpeg. It goes in the data folder (`ffmpeg/`), about 90 MB to download and 230 MB unpacked.
+- **CPU AV1 encoding** offers Essential's speeds: Faster, Fast, Medium (the default), Slow and Slower, in place of the numbered presets 0 to 12. Quality is a CRF from 1 to 70 in quarter steps. Settings, profiles and workflows saved with a numbered preset get the nearest speed: 0 to 3 Slower, 4 Slow, 5 Medium, 6 and 7 Fast, 8 and up Faster.
+- **Changed:** CPU AV1 always encodes in 10-bit, as Essential does; 8-bit video is converted on the way in, and Media info shows the output as YUV420P10. Arguments typed in Advanced that use `libsvtav1` get `-pix_fmt yuv420p10le` too, since Essential refuses 8-bit. Essential's own defaults apply (its tuning, variance boost, sharpness and so on), so the same CRF does not give the same file size as before.
+- **Updating:** at the first launch after the update, Vapourkit replaces the old FFmpeg in the background. Renders keep using the old one until the new one is in place. If the download fails (offline, say), the old one keeps working and the update is tried again at the next launch. On Windows, if FFmpeg is busy at that moment, the new build goes in at the next launch.
+- **Linux:** a distribution FFmpeg is no longer needed. Until the download is done, or on a machine with no build for it (ARM), Vapourkit uses `ffmpeg` and `ffprobe` from `PATH` as before.
+
 ### Updates and installation
 - Update from inside the app. The portable build updates in place and rolls back if the update fails.
 - **Fixed since RC2:** a Setup install on Windows was taken for the portable build, so an in-app update would have swapped the folder and removed the uninstaller instead of running the installer.
@@ -99,7 +106,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - **Fixed since RC2:** one failed check of the venv's Python during setup deleted the whole venv and every package in it, and the check ran with your `PYTHONHOME`/`PYTHONPATH`, which can stop a venv's Python from starting. The check now runs without those variables and tries three times. The venv is rebuilt only when it clearly has to be: its Python is gone, is another version than it was made with, or is unsupported. A Python that is there but does not start keeps the venv, and setup stops with its error.
 
 ### Testing
-- `--self-test` renders a clip end to end on both packaged builds in CI, and on Windows checks that AviSynth support is present. The generated scripts have golden tests on both platforms.
+- `--self-test` renders a clip end to end on both packaged builds in CI, and on Windows checks that AviSynth support is present. It also installs the pinned FFmpeg build, checks that its AV1 encoder is SVT-AV1-Essential, and renders CPU AV1 (10-bit) next to the H.264 render. The generated scripts have golden tests on both platforms.
 
 ### Browse more VapourSynth filters
 - The VS filter picker can browse VSRepo, show API/platform compatibility and source links, and install compatible plugins or scripts with their dependencies.
