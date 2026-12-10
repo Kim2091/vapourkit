@@ -12,6 +12,7 @@ import { shutdownDiscordRichPresence } from './discordRichPresence';
 import { handleVideoRequest, VIDEO_SCHEME } from './videoProtocol';
 import { HOST } from './platform/host';
 import { settlePortableSwap } from './appUpdater';
+import { verifyChosenGpu } from './configHandlers';
 
 // ============================================================================
 // INITIALIZATION
@@ -38,6 +39,7 @@ protocol.registerSchemesAsPrivileged([
 configManager.load().then(() => {
   logger.setMainWindow(windowManager.getWindow());
   logger.info('Config loaded');
+  void verifyChosenGpu();
 });
 
 // ============================================================================

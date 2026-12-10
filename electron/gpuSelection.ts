@@ -39,14 +39,43 @@ export interface GpuChoice {
 
 const GPU_ENV_KEYS = ['CUDA_VISIBLE_DEVICES', 'HIP_VISIBLE_DEVICES'] as const;
 
+let stored: GpuChoice | undefined;
+/** Set when the last GPU listing did not contain the stored choice. */
+let storedMissing = false;
 let current: GpuChoice | undefined;
 
 export function setGpuChoice(choice: GpuChoice | undefined): void {
-  current = choice;
+  // A config reload hands in the same choice again: keep what the last
+  // listing found out about it.
+  if (JSON.stringify(choice) !== JSON.stringify(stored)) storedMissing = false;
+  stored = choice;
+  current = storedMissing ? undefined : choice;
 }
 
+/**
+ * The GPU inference runs on: the stored choice, or undefined (each backend's
+ * default) when none is stored or the last listing did not find it.
+ */
 export function getGpuChoice(): GpuChoice | undefined {
   return current;
+}
+
+/**
+ * Records whether the stored choice is among the listed GPUs. A chosen GPU
+ * that is gone (unplugged eGPU, card swap) falls back to every backend's
+ * default, the same as Settings shows, instead of pinning CUDA to a UUID no
+ * device has. The stored choice is kept, so it applies again once the GPU
+ * is back and listed.
+ */
+export function noteChosenGpuPresence(present: boolean): void {
+  if (!stored) return;
+  const missing = !present;
+  if (missing !== storedMissing) {
+    if (missing) logger.warn(`Chosen GPU ${stored.name}${stored.pci ? ` (${stored.pci})` : ''} was not found; using each backend's default GPU`);
+    else logger.info(`Chosen GPU ${stored.name} is present again; inference runs on it`);
+  }
+  storedMissing = missing;
+  current = missing ? undefined : stored;
 }
 
 function ordinalOf(gpus: GpuInfo[], gpu: GpuInfo): number {

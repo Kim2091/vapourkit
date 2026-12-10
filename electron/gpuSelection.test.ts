@@ -4,7 +4,10 @@ vi.mock('./logger', () => ({
   logger: { info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-import { applyGpuEnvironment, choiceFor, findChosenGpu, gpuEnvironmentEntries, gpuScriptTarget, type GpuInfo } from './gpuSelection';
+import {
+  applyGpuEnvironment, choiceFor, findChosenGpu, getGpuChoice, gpuEnvironmentEntries, gpuScriptTarget, noteChosenGpuPresence,
+  setGpuChoice, type GpuInfo,
+} from './gpuSelection';
 
 function gpu(overrides: Partial<GpuInfo>): GpuInfo {
   return {
@@ -44,5 +47,26 @@ describe('gpu selection', () => {
     expect(gpuScriptTarget(undefined)).toBe('None');
     expect(gpuScriptTarget(choiceFor([amd], amd)))
       .toBe('{"name": "Radeon", "vendorId": 4098, "deviceId": 5056, "ordinal": 0, "luid": "000000000000fff1"}');
+  });
+
+  it('falls back to the default GPU while the chosen one is missing', () => {
+    const choice = choiceFor([nvidia], nvidia);
+    setGpuChoice(choice);
+    expect(applyGpuEnvironment({})).toEqual({ CUDA_VISIBLE_DEVICES: 'GPU-dd37' });
+
+    noteChosenGpuPresence(false);
+    expect(getGpuChoice()).toBeUndefined();
+    expect(applyGpuEnvironment({})).toEqual({});
+    expect(gpuScriptTarget()).toBe('None');
+
+    // A config reload with the same choice keeps the fallback; a new choice clears it.
+    setGpuChoice({ ...choice });
+    expect(applyGpuEnvironment({})).toEqual({});
+    noteChosenGpuPresence(true);
+    expect(applyGpuEnvironment({})).toEqual({ CUDA_VISIBLE_DEVICES: 'GPU-dd37' });
+    noteChosenGpuPresence(false);
+    setGpuChoice(choiceFor([nvidia, amd], amd));
+    expect(getGpuChoice()).toMatchObject({ name: 'Radeon' });
+    setGpuChoice(undefined);
   });
 });

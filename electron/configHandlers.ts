@@ -7,11 +7,46 @@ import { configManager } from './configManager';
 import { VS_MLRT_VERSION, PATHS } from './constants';
 import { VsMlrtManager } from './vsMlrtManager';
 import { describeRocm, type RocmSetting } from './rocmEnvironment';
-import { choiceFor, findChosenGpu, probeGpus, type GpuInfo } from './gpuSelection';
+import { choiceFor, findChosenGpu, noteChosenGpuPresence, probeGpus, type GpuInfo } from './gpuSelection';
 import { fixAsarPath, setupVSEnvironment } from './utils';
 
 // Cache for log file reading - stores last file size for change detection
 let lastLogSize = 0;
+
+function listGpus(): Promise<GpuInfo[]> {
+  const script = path.join(fixAsarPath(app.getAppPath()), 'include', 'vk_gpus.py');
+  return probeGpus(PATHS.PYTHON, script, setupVSEnvironment(PATHS.PYTHON));
+}
+
+/**
+ * Matches the stored GPU choice against a listing: refreshes its stored
+ * numbers when found, and falls back to the default GPU when not.
+ */
+async function reconcileGpuChoice(gpus: GpuInfo[]): Promise<GpuInfo | undefined> {
+  const choice = configManager.getGpuChoice();
+  if (!choice) return undefined;
+  const chosen = findChosenGpu(gpus, choice);
+  if (chosen) {
+    const fresh = choiceFor(gpus, chosen);
+    if (JSON.stringify(fresh) !== JSON.stringify(choice)) await configManager.setGpuChoice(fresh);
+  }
+  noteChosenGpuPresence(Boolean(chosen));
+  return chosen;
+}
+
+/**
+ * Checks once at startup that a chosen GPU is still present, so a removed
+ * GPU does not keep CUDA pinned to it until Settings is opened. Runs only
+ * when a GPU is chosen; a failed listing keeps the choice as it is.
+ */
+export async function verifyChosenGpu(): Promise<void> {
+  if (!configManager.getGpuChoice() || !await fs.pathExists(PATHS.PYTHON)) return;
+  try {
+    await reconcileGpuChoice(await listGpus());
+  } catch (error) {
+    logger.warn(`Could not check the chosen GPU: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
 
 /**
  * Registers all configuration-related IPC handlers
@@ -154,17 +189,12 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
       return { gpus: [], selected: null, choice: choice ?? null, error: 'GPUs are listed once the Python environment is installed.' };
     }
     try {
-      const script = path.join(fixAsarPath(app.getAppPath()), 'include', 'vk_gpus.py');
-      listedGpus = await probeGpus(PATHS.PYTHON, script, setupVSEnvironment(PATHS.PYTHON));
+      listedGpus = await listGpus();
     } catch (error) {
       logger.warn(`Could not list GPUs: ${error instanceof Error ? error.message : String(error)}`);
       return { gpus: [], selected: null, choice: choice ?? null, error: 'The GPUs could not be listed. See the log for details.' };
     }
-    const chosen = choice ? findChosenGpu(listedGpus, choice) : undefined;
-    if (chosen) {
-      const fresh = choiceFor(listedGpus, chosen);
-      if (JSON.stringify(fresh) !== JSON.stringify(choice)) await configManager.setGpuChoice(fresh);
-    }
+    const chosen = await reconcileGpuChoice(listedGpus);
     return { gpus: listedGpus, selected: chosen ? listedGpus.indexOf(chosen) : null, choice: choice ?? null, error: null };
   });
 

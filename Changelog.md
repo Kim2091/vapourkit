@@ -143,6 +143,7 @@ Settings → Inference Backend → GPU picks the GPU, and every backend uses it.
 - If a backend can't run on the chosen GPU (TensorRT on an AMD or Intel GPU, say), Settings says so and that backend keeps its default GPU
 - Automatic, the default, keeps the old behaviour
 - The GPU meter and the GPU figures in render logs show the chosen GPU. They always showed the first NVIDIA GPU, and with a non-NVIDIA GPU chosen they are now hidden rather than showing another GPU's numbers
+- **Fixed since RC2:** a chosen GPU that was no longer in the computer (an unplugged eGPU, a swapped card) kept TensorRT, MIGraphX and PyTorch filters pinned to it, so they found no GPU and failed, while Settings said the default GPU was used. The app now checks the chosen GPU at launch and whenever Settings lists the GPUs: while it is missing, every backend uses its default GPU, and the log says so. The choice is kept and applies again once the GPU is back.
 
 ## 2.1.0
 
