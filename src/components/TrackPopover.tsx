@@ -185,6 +185,12 @@ export const TrackPopover = memo<TrackPopoverProps>(({ target, video, encoding, 
         </p>
       )}
 
+      {subtitle && mode === 'copy' && sourceCodec && !isTextCodec(sourceCodec) && (
+        <p className="text-[10.5px] text-ink-400 leading-snug">
+          Picture subtitles can't be cut, so an edited timeline leaves them out. An unedited video keeps them.
+        </p>
+      )}
+
       {subtitle && mode !== 'burn' && (
         <label className="flex items-center gap-2 text-[11.5px] text-ink-300 select-none">
           <input
