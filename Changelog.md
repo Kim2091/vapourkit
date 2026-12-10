@@ -106,7 +106,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - **Fixed since RC2:** one failed check of the venv's Python during setup deleted the whole venv and every package in it, and the check ran with your `PYTHONHOME`/`PYTHONPATH`, which can stop a venv's Python from starting. The check now runs without those variables and tries three times. The venv is rebuilt only when it clearly has to be: its Python is gone, is another version than it was made with, or is unsupported. A Python that is there but does not start keeps the venv, and setup stops with its error.
 
 ### Testing
-- `--self-test` renders a clip end to end on both packaged builds in CI, and on Windows checks that AviSynth support is present. It also installs the pinned FFmpeg build, checks that its AV1 encoder is SVT-AV1-Essential, and renders CPU AV1 (10-bit) next to the H.264 render. The generated scripts have golden tests on both platforms.
+- `--self-test` renders a clip end to end on both packaged builds in CI, and on Windows checks that AviSynth support is present. It also downloads and installs the pinned FFmpeg build on every CI run, checks that its AV1 encoder is SVT-AV1-Essential, and renders CPU AV1 (10-bit) next to the H.264 render. The generated scripts have golden tests on both platforms.
 
 ### Browse more VapourSynth filters
 - The VS filter picker can browse VSRepo, show API/platform compatibility and source links, and install compatible plugins or scripts with their dependencies.

@@ -146,6 +146,10 @@ jobs:
         with:
           path: ${{ runner.temp }}/vk-self-test
           key: self-test-linux-${{ hashFiles('electron/vapoursynthCore.ts', 'electron/constants.ts', 'electron/dependencyManager.ts', 'electron/venvHealth.ts', 'electron/pythonEnv/managedPython.ts', 'electron/ffmpegBuild.ts', 'electron/ffmpegManager.ts') }}
+      # A cached FFmpeg would skip the download; it is removed so every run fetches and checks the pinned archive.
+      - name: Remove any cached FFmpeg
+        shell: bash
+        run: rm -rf "$RUNNER_TEMP/vk-self-test/ffmpeg" "$RUNNER_TEMP/vk-self-test/ffmpeg.staged" "$RUNNER_TEMP/vk-self-test/ffmpeg.old"
       - name: Self-test the packaged AppImage (setup, script, vspipe into FFmpeg, CPU AV1)
         shell: bash
         run: |
@@ -228,6 +232,13 @@ jobs:
         with:
           path: ${{ runner.temp }}/vk-self-test
           key: self-test-windows-${{ hashFiles('electron/vapoursynthCore.ts', 'electron/constants.ts', 'electron/dependencyManager.ts', 'electron/ffmpegBuild.ts', 'electron/ffmpegManager.ts') }}
+      # A cached FFmpeg would skip the download; it is removed so every run fetches, checks and unpacks the pinned zip.
+      - name: Remove any cached FFmpeg
+        shell: pwsh
+        run: |
+          foreach ($dir in 'ffmpeg', 'ffmpeg.staged', 'ffmpeg.old') {
+            Remove-Item -Recurse -Force -ErrorAction SilentlyContinue (Join-Path $env:RUNNER_TEMP "vk-self-test\$dir")
+          }
       - name: Self-test the packaged executable (setup, script, vspipe into FFmpeg, CPU AV1)
         shell: pwsh
         run: |
