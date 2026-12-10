@@ -124,6 +124,8 @@ export async function runSelfTest(): Promise<number> {
   const savedEncoding = configManager.getEncodingSettings();
   try {
     step('rendering through vspipe and FFmpeg');
+    // The default encode (H.264), whatever the data folder has saved.
+    await configManager.setEncodingSettings(DEFAULT_ENCODING);
     const executor = new UpscaleExecutor(PATHS.VSPIPE, PATHS.PYTHON, null);
     const source = await probeVideo(clip);
     const outputInfo = await executor.getOutputInfo(script);
