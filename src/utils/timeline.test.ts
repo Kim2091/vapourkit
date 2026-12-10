@@ -21,6 +21,7 @@ import {
   withItem,
   withoutItem,
   type Timeline,
+  videoToRestore,
   type TimelineSource,
 } from './timeline';
 import { MAX_EDIT_HISTORY, recordEdit, redoEdit, startEdits, undoEdit } from './editHistory';
@@ -391,5 +392,23 @@ describe('a clip with its own workflow', () => {
     expect(saved.items[0]).toMatchObject({ workflow: [step] });
     t = setClipWorkflow(t, id, undefined);
     expect('workflow' in t.items[0]).toBe(false);
+  });
+});
+
+describe('videoToRestore', () => {
+  it('is the one video an edit cuts', () => {
+    const a = source('a');
+    const split = splitAt(addClip(EMPTY_TIMELINE, a), 100);
+    expect(videoToRestore(split)).toBe(a.path);
+  });
+
+  it('is null for an empty timeline, gaps only, or clips of several videos', () => {
+    expect(videoToRestore(EMPTY_TIMELINE)).toBeNull();
+    const two = addClip(addClip(EMPTY_TIMELINE, source('a')), source('b'));
+    expect(videoToRestore(two)).toBeNull();
+    const gapOnly = parseTimeline({
+      format: { width: 1920, height: 1080, fps: 24 }, sources: {}, items: [{ kind: 'gap', id: 'g', length: 10 }],
+    });
+    expect(videoToRestore(gapOnly)).toBeNull();
   });
 });

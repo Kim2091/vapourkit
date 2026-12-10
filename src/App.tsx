@@ -22,7 +22,7 @@ import { timelineSourceOf, useTimeline } from './hooks/useTimeline';
 import { useTimelineShortcuts, type TimelineKeyAction } from './hooks/useTimelineShortcuts';
 import { useUndoRedoShortcuts } from './hooks/useUndoRedoShortcuts';
 import type { TimelinePlan } from '../electron/ipc/types';
-import { addClip, EMPTY_TIMELINE, itemLength, placedAt, placedById, setClipWorkflow, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, type Timeline } from './utils/timeline';
+import { addClip, EMPTY_TIMELINE, itemLength, placedAt, placedById, setClipWorkflow, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, videoToRestore, type Timeline } from './utils/timeline';
 import { timelineTrackRows } from './utils/timelineTracks';
 import { getBackendDescriptor, normalizeBackendForCurrentPlatform } from './utils/backends';
 import { hasUnbuiltEngineModel } from './utils/modelUtils';
@@ -1217,6 +1217,28 @@ function App() {
     if (tl.show) handleAddLoadedVideo();
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [loadedPath]);
+
+  // An edit left from the last session comes back without the video it cuts,
+  // which leaves it unable to render and its tracks unset until the video is
+  // loaded again. Load it once on start, as it was left; a missing file only
+  // logs, and the edit stays for when the video is back.
+  const restoredVideo = useRef(false);
+  useEffect(() => {
+    if (restoredVideo.current) return;
+    restoredVideo.current = true;
+    const path = videoToRestore(getTimeline());
+    if (!path || videoInfo || queueStore.showQueue) return;
+    void (async () => {
+      try {
+        await workflow.whenReady?.();
+        await loadProjectVideo(path);
+        addConsoleLog(`Loaded the timeline's video: ${path}`);
+      } catch (error) {
+        addConsoleLog(`The timeline's video could not be loaded again (${path}): ${getErrorMessage(error)}`);
+      }
+    })();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const pausePlayback = () => {
     if (chainPreview.playback.isPlaying) void chainPreview.playback.pause();

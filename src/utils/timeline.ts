@@ -122,6 +122,16 @@ export function hasClips(timeline: Timeline): boolean {
   return timeline.items.some(item => item.kind === 'clip');
 }
 
+/**
+ * The video an edit left from the last session cuts, to load again on start
+ * so it can be rendered as it was left; null when there is nothing to cut or
+ * it is not one video's edit (the editor cuts only the loaded video).
+ */
+export function videoToRestore(timeline: Timeline): string | null {
+  const used = new Set(timeline.items.flatMap(item => (item.kind === 'clip' ? [item.source] : [])));
+  return used.size === 1 ? [...used][0] : null;
+}
+
 /** The item a timeline frame falls in, or null past the end. */
 export function placedAt(timeline: Timeline, frame: number): PlacedItem | null {
   return layoutOf(timeline).find(placed => frame >= placed.start && frame < placed.end) ?? null;
