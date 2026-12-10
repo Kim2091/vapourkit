@@ -24,12 +24,14 @@ import {
   isOldScriptSwap,
   type OldSwapRescue,
   rescueFromOldSwap,
+  swapLogTime,
   swapPaths,
 } from './portableSwap';
 
 const RC2_SCRIPT = fs.readFileSync(path.join(__dirname, '__fixtures__', 'swap-2.2.0-rc2.ps1'), 'utf8');
 const EXE = 'Vapourkit.exe';
-const NOW = new Date('2026-12-10T07:30:00Z');
+// Local time, as the swap scripts write it: 07:30:00 on the clock in any time zone.
+const NOW = new Date(2026, 11, 10, 7, 30, 0);
 
 const temps: string[] = [];
 const tempDir = (): string => {
@@ -182,10 +184,21 @@ describe('updating from 2.2.0-RC1/RC2', () => {
       backupKeptIn: null,
     });
     expect(seen.rescue!.report!.restored).toHaveLength(3);
-    // Every move is in the swap log, beside the old script's lines.
+    // Every move is in the swap log, beside the old script's lines, in the
+    // local time the scripts write (Get-Date -Format 'yyyy-MM-dd HH:mm:ss').
     const swapLog = read(path.join(workDir, 'swap.log'));
-    expect(swapLog).toContain('put back models');
-    expect(swapLog).toContain('put back notes.txt as notes (before update).txt');
+    expect(swapLog).toContain('[2026-12-10 07:30:00] put back models\r\n');
+    expect(swapLog).toContain('[2026-12-10 07:30:00] put back notes.txt as notes (before update).txt\r\n');
+  });
+
+  it('writes swap.log times and kept-folder names in local time, as the scripts do', () => {
+    expect(RC2_SCRIPT).toContain("Get-Date -Format 'yyyy-MM-dd HH:mm:ss'");
+    expect(SWAP_SCRIPT).toContain("Get-Date -Format 'yyyy-MM-dd HH:mm:ss'");
+    expect(swapLogTime(new Date(2026, 0, 2, 3, 4, 5))).toBe('2026-01-02 03:04:05');
+    expect(swapLogTime(new Date(2026, 11, 31, 23, 59, 59))).toBe('2026-12-31 23:59:59');
+    // Not UTC: an instant shown in the local clock's hours.
+    const instant = new Date(Date.UTC(2026, 11, 10, 15, 14, 0));
+    expect(swapLogTime(instant).slice(11, 13)).toBe(String(instant.getHours()).padStart(2, '0'));
   });
 
   it('never overwrites: a name taken since gets the next free "(before update)" name', () => {

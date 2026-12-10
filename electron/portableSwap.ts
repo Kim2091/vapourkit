@@ -236,7 +236,18 @@ function freeName(dir: string, name: string, exists: (file: string) => boolean):
   }
 }
 
-const stamp = (now: Date) => now.toISOString().slice(0, 19).replace(/[:T]/g, '-');
+/**
+ * `now` as local time, "yyyy-MM-dd HH:mm:ss": what the swap scripts write in
+ * swap.log (PowerShell's Get-Date -Format 'yyyy-MM-dd HH:mm:ss'), so the
+ * app's lines and the script's read in one order.
+ */
+export function swapLogTime(now: Date): string {
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${now.getFullYear()}-${two(now.getMonth() + 1)}-${two(now.getDate())} ${two(now.getHours())}:${two(now.getMinutes())}:${two(now.getSeconds())}`;
+}
+
+/** `now` as local time for a folder name: yyyy-MM-dd-HH-mm-ss. */
+const stamp = (now: Date) => swapLogTime(now).replace(/[ :]/g, '-');
 
 /**
  * Moves the user's own entries out of an old swap's backup\ before this
@@ -264,7 +275,7 @@ export function rescueFromOldSwap(
   const note = (message: string) => {
     log(message);
     try {
-      fs.appendFileSync(swapLog, `[${now.toISOString().slice(0, 19).replace('T', ' ')}] ${message}\r\n`, 'utf8');
+      fs.appendFileSync(swapLog, `[${swapLogTime(now)}] ${message}\r\n`, 'utf8');
     } catch { /* the app log has it */ }
   };
 
