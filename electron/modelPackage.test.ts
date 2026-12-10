@@ -4,7 +4,7 @@ import * as path from 'path';
 import * as os from 'os';
 vi.mock('./logger', () => ({ logger: { model: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 import { inspectOnnxGraph } from './onnxGraphInspector';
-import { deleteEngineFiles, hasBuiltEngine, importModelPackage, listEngineFiles, modelPackageFiles, listModelFiles } from './modelPackage';
+import { deleteEngineFiles, hasBuiltEngine, importModelPackage, listEngineFiles, modelPackageFiles, listModelFiles, removeImportedPackage, undoImport } from './modelPackage';
 const varint = (n: number): Buffer => { const b: number[] = []; do { b.push((n & 127) | (n > 127 ? 128 : 0)); n = Math.floor(n / 128); } while (n); return Buffer.from(b); };
 const field = (n: number, b: Buffer) => Buffer.concat([varint(n * 8 + 2), varint(b.length), b]);
 const str = (n: number, s: string) => field(n, Buffer.from(s));
@@ -72,5 +72,51 @@ describe('engine files', () => {
     for (const gone of ['top_fp16.engine.json', 'packages/net-0123456789abcdef/model_fp16.engine.json'])
       expect(await fs.pathExists(path.join(root, gone))).toBe(false);
     expect(await listEngineFiles(path.join(root, 'missing'))).toEqual([]);
+  });
+});
+describe('a failed import', () => {
+  const noLog = () => undefined;
+  it('removes the package it copied and its settings, so it does not show up as a model', async () => {
+    const dir = await setup(); const root = path.join(dir, 'installed');
+    const copied: { created?: boolean } = {};
+    const onnx = await importModelPackage(path.join(dir, 'model.onnx'), root, 'celformer_fp32_fp16', copied);
+    expect(copied.created).toBe(true);
+    const deleted: string[] = [];
+    await undoImport({ onnxPath: onnx, created: true, metadataId: 'id', metadataBefore: null }, {
+      remove: file => removeImportedPackage(file, root),
+      deleteMetadata: async id => { deleted.push(id); },
+      restoreMetadata: async () => { throw new Error('nothing to restore'); },
+      log: noLog,
+    });
+    expect(await fs.pathExists(path.dirname(onnx))).toBe(false);
+    expect(await listModelFiles(root)).toEqual([]);
+    expect(deleted).toEqual(['id']);
+  });
+
+  it('never deletes a model that was there before, and puts its settings back', async () => {
+    const dir = await setup(); const root = path.join(dir, 'installed');
+    const first = await importModelPackage(path.join(dir, 'model.onnx'), root, 'Example');
+    const again: { created?: boolean } = {};
+    const onnx = await importModelPackage(path.join(dir, 'model.onnx'), root, 'Example', again);
+    expect(onnx).toBe(first);
+    expect(again.created).toBe(false);
+    const restored: unknown[] = [];
+    const before = { useFp32: true, modelType: 'image' };
+    await undoImport({ onnxPath: onnx, created: false, metadataId: 'id', metadataBefore: before }, {
+      remove: async () => { throw new Error('must not remove'); },
+      deleteMetadata: async () => { throw new Error('must not delete'); },
+      restoreMetadata: async (id, metadata) => { restored.push([id, metadata]); },
+      log: noLog,
+    });
+    expect(await fs.pathExists(onnx)).toBe(true);
+    expect(restored).toEqual([['id', before]]);
+  });
+
+  it('removes only a folder directly in packages', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vk-remove-')); dirs.push(root);
+    await fs.writeFile(path.join(root, 'top.onnx'), 'x');
+    await expect(removeImportedPackage(path.join(root, 'top.onnx'), root)).rejects.toThrow('Not an imported model package');
+    await expect(removeImportedPackage(path.join(root, 'packages', 'a', 'b', 'm.onnx'), root)).rejects.toThrow('Not an imported model package');
+    expect(await fs.pathExists(path.join(root, 'top.onnx'))).toBe(true);
   });
 });

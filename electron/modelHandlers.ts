@@ -1,6 +1,6 @@
 import { sendEvent } from './ipc/send';
 import { modelMetadataKey } from './modelIdentity';
-import { hasBuiltEngine, importModelPackage, listModelFiles } from './modelPackage';
+import { hasBuiltEngine, importModelPackage, listModelFiles, removeImportedPackage, undoImport, type ImportedModel } from './modelPackage';
 import { describeModel } from './modelContract';
 import { inspectResolvedOnnxGraph } from './modelGraphResolver';
 import { BrowserWindow } from 'electron';
@@ -80,6 +80,15 @@ async function buildModelEngine(
     if (activeBuildJob === job) activeBuildJob = null;
   }
 }
+
+/** Takes back what a failed import added (undoImport in modelPackage.ts). */
+type ModelMetadata = NonNullable<ReturnType<typeof configManager.getModelMetadata>>;
+const undoFailedImport = (imported: ImportedModel<ModelMetadata> | null) => undoImport(imported, {
+  remove: onnxPath => removeImportedPackage(onnxPath, PATHS.MODELS),
+  deleteMetadata: id => configManager.deleteModelMetadata(id),
+  restoreMetadata: (id, metadata) => configManager.updateModelMetadata(id, metadata),
+  log: message => logger.model(message),
+});
 
 /**
  * Registers all model-related IPC handlers
@@ -294,6 +303,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
 
   handleContract('importCustomModel', async ([params]) => {
     return await withLogSeparator(async () => {
+      let imported: ImportedModel<ModelMetadata> | null = null;
       const provider = resolveProvider(params.backend);
       logger.model('Starting custom model import');
       logger.model(`ONNX path: ${params.onnxPath}`);
@@ -356,12 +366,16 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
           logger.model(`Added precision suffix: ${modelNameWithPrecision.slice(params.modelName.length)}`);
         }
         
-        const targetOnnxPath = await importModelPackage(params.onnxPath, PATHS.MODELS, modelNameWithPrecision);
+        const copied: { created?: boolean } = {};
+        const targetOnnxPath = await importModelPackage(params.onnxPath, PATHS.MODELS, modelNameWithPrecision, copied);
         logger.model(`ONNX copied to: ${targetOnnxPath}`);
+        const metadataId = modelMetadataKey(targetOnnxPath, PATHS.MODELS);
+        // From here a failed import takes back what it added (undoImport).
+        imported = { onnxPath: targetOnnxPath, created: copied.created === true, metadataId, metadataBefore: configManager.getModelMetadata(metadataId) ?? null };
         
         // Save model metadata including type and display tag
         await configManager.setModelMetadata(
-          modelMetadataKey(targetOnnxPath, PATHS.MODELS),
+          metadataId,
           params.useFp32,
           (params.modelType as 'vsr' | 'image') || 'image',
           params.displayTag,
@@ -409,6 +423,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
           },
         );
         if (!built) {
+          await undoFailedImport(imported);
           return { success: false, error: 'Model build cancelled' };
         }
 
@@ -428,6 +443,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
       } catch (error) {
         const errorMsg = error instanceof Error ? error.message : 'Unknown error';
         logger.error('Model import failed:', errorMsg);
+        await undoFailedImport(imported);
         sendModelImportProgress(mainWindow, 'error', 0, `Import failed: ${errorMsg}`);
         
         return {
