@@ -83,7 +83,7 @@ describe('the ffmpeg encode', () => {
 
   it('maps audio, subtitles and metadata from the source and keeps the preview output', () => {
     const args = build();
-    expect(args.join(' ')).toContain('-map 0:v:0 -map 1:a? -c:a copy -map 1:s? -c:s copy -c:v libx265');
+    expect(args.join(' ')).toContain('-map 0:v:0 -map 1:a? -c:a copy -map 1:s? -c:s mov_text -c:v libx265');
     expect(valueOf(args, '-aspect')).toBe('16:9');
     expect(valueOf(args, '-map_metadata')).toBe('1');
     expect(valueOf(args, '-movflags')).toBe('+faststart');
@@ -443,9 +443,16 @@ describe('subtitles burned into the picture', () => {
     expect(valueOf(main, '-filter_complex')).toBe('[0:v]subtitles=filename=VSR_1.vpy.burn.srt,setparams=color_primaries=bt709[vkburn]');
     expect(main).not.toContain('-vf');
     expect(valueOf(main, '-map')).toBe('[vkburn]');
-    // The drawn track is not kept as a stream too; the other one is.
-    expect(main).toContain('1:s:1?');
+    // The drawn track is not kept as a stream too; the other one is kept
+    // where the container holds picture subtitles, and left out of MP4.
     expect(main).not.toContain('1:s:0?');
+    expect(main).not.toContain('1:s:1?');
+    const mkv = build({
+      metadata: twoSubs, sourceTracks, burnIn: textBurn, outputPath: 'C:/out.mkv',
+      ffmpegConfig: withRules(['-c:v', 'libx264']),
+    }).join(' ');
+    expect(mkv).toContain('-map 1:s:1? -c:v libx264');
+    expect(mkv).not.toContain('1:s:0?');
     // The preview still reads the pipe.
     expect(args.slice(args.indexOf('C:/out.mp4')).join(' ')).toContain('-map 0:v:0');
   });
@@ -483,5 +490,46 @@ describe('subtitles burned into the picture', () => {
     });
     expect(valueOf(args, '-filter_complex')).toBe('[1:a:0]anull[vkaudio0];[0:v]subtitles=filename=VSR_1.vpy.burn.srt[vkburn]');
     expect(args.join(' ')).toContain('-map [vkburn] -map [vkaudio0]');
+  });
+});
+
+describe('subtitles in a container with one text format', () => {
+  const sourceTracks = [
+    { type: 'subtitle' as const, index: 2, ordinal: 0, codec: 'subrip', language: 'eng', isDefault: true, forced: false },
+    { type: 'subtitle' as const, index: 3, ordinal: 1, codec: 'ass', language: 'fre', isDefault: false, forced: false },
+    { type: 'subtitle' as const, index: 4, ordinal: 2, codec: 'hdmv_pgs_subtitle', language: 'jpn', isDefault: false, forced: false },
+  ];
+  const threeSubs = { ...metadata, hasSubtitles: true, subtitleStreams: 3 };
+
+  it('converts the source\'s text tracks to mov_text in MP4 and MOV, and leaves out pictures', () => {
+    for (const outputPath of ['C:/out.mp4', 'C:/out.mov']) {
+      const args = build({ outputPath, metadata: threeSubs, sourceTracks, previewEnabled: false }).join(' ');
+      expect(args).toContain('-map 1:s:0? -map 1:s:1? -c:s:0 mov_text -c:s:1 mov_text');
+      expect(args).not.toContain('1:s:2?');
+    }
+  });
+
+  it('copies every track into MKV, and WebVTT goes into WebM', () => {
+    const mkv = build({ outputPath: 'C:/out.mkv', metadata: threeSubs, sourceTracks, previewEnabled: false }).join(' ');
+    expect(mkv).toContain('-map 1:s:0? -map 1:s:1? -map 1:s:2? -c:s:0 copy -c:s:1 copy -c:s:2 copy');
+    const webm = build({ outputPath: 'C:/out.webm', metadata: threeSubs, sourceTracks, previewEnabled: false }).join(' ');
+    expect(webm).toContain('-c:s:0 webvtt -c:s:1 webvtt');
+  });
+
+  it('does the same with the panel\'s own track settings, for the video and an added file', () => {
+    const ffmpegConfig = {
+      videoArgs: ['-c:v', 'libx264'],
+      subtitleTrackRules: [{ ordinal: 0, enabled: true }],
+      externalTracks: [
+        { id: 'x', type: 'subtitle' as const, path: 'C:/signs.ass', enabled: true },
+        { id: 'p', type: 'subtitle' as const, path: 'C:/movie.sup', enabled: true },
+      ],
+    };
+    const args = build({ outputPath: 'C:/out.mp4', metadata: threeSubs, sourceTracks, ffmpegConfig, previewEnabled: false });
+    expect(args).not.toContain('C:/movie.sup');
+    const joined = args.join(' ');
+    expect(joined).toContain('-c:s:0 mov_text');
+    expect(joined).not.toContain('-c:s:0 copy');
+    expect(joined).not.toMatch(/-c:s:\d copy/);
   });
 });

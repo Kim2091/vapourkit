@@ -34,6 +34,8 @@ import {
 } from './videoCompare';
 import { buildScriptConfig, drainingUpscales, infoJob, upscaleJob, type ScriptEvaluator } from './videoJobs';
 import { parseTimelineEdl, timelineAudioEncoding, timelineEdlPathFor, type TimelineAudio } from './timelinePlan';
+import { outputContainerProblems, writtenAudioCodecs } from './outputTracks';
+import { videoEncoderOf } from './sourceTiming';
 import { samePath } from './chainGraph';
 import { cutSubtitlePathFor, isTextSubtitle, retimeSubtitles, subtitleCueShift, subtitleExtractFormat, timelineTracksFor, type CutSubtitle } from './timelineTracks';
 import { externalStreamIndex, isStyledSubtitleCodec, missingExternalTrackMessage, missingExternalTracks, resolveAudioTrackPlan, unusableExternalTrackMessage, unusableExternalTracks, resolveSubtitleTrackPlan, type ResolvedSubtitleLane } from './mediaTracks';
@@ -459,6 +461,28 @@ export function registerUpscaleHandlers(
         const sourceProbe = await probeVideo(videoPath);
         const fps = sourceProbe.display.fps || 24;
         qlog(`Input video fps: ${fps}`);
+
+        // A container that cannot hold what is asked of it (AV1, FLAC or Opus
+        // in MOV) fails at FFmpeg's first write: say so before processing.
+        if (!benchmarkMode) {
+          const outputConfig = await FFmpegSettingsManager.loadFFmpegConfig(configManager);
+          const outputArgs = outputConfig.videoArgs ?? [];
+          const lanes = outputArgs.includes('-an') ? [] : resolveAudioTrackPlan({
+            sourceTracks: sourceProbe.display.tracks,
+            sourceCount: sourceProbe.streams?.audioStreams,
+            audioTracks: outputConfig.audioTracks,
+            audioTrackRules: outputConfig.audioTrackRules,
+            externalTracks: outputConfig.externalTracks,
+            audioTrackOrder: outputConfig.audioTrackOrder,
+            defaults: { mode: outputConfig.encodingMode ?? 'simple', ...outputConfig.simpleAudioDefaults },
+          });
+          const problems = outputContainerProblems({
+            output: outputPath,
+            videoEncoder: videoEncoderOf(outputArgs),
+            audioCodecs: writtenAudioCodecs(lanes, timeline ? { outputPath, fallback: timelineAudioEncoding(outputPath, outputConfig.simpleAudioDefaults) } : null),
+          });
+          if (problems.length > 0) throw new Error(problems.join(' '));
+        }
 
         qlog(`VSPipe: ${vspipePath}`);
         qlog(`Python: ${pythonPath}`);

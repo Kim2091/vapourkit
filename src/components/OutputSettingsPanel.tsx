@@ -48,6 +48,8 @@ interface OutputSettingsPanelProps {
   onProfile?: () => void;
   /** Why Profile is off, shown on hover. */
   profileDisabledReason?: string | null;
+  /** Why the chosen format cannot hold this encode, in plain sentences (outputProblemsFor). */
+  formatProblems?: string[];
 }
 
 export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
@@ -66,6 +68,7 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
   onBenchmarkModeChange,
   onProfile,
   profileDisabledReason,
+  formatProblems = [],
 }: OutputSettingsPanelProps) => {
   const [isExpanded, setIsExpanded] = useState(false);
 
@@ -208,7 +211,7 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
             >
               <option value="mkv">MKV</option>
               <option value="mp4">MP4</option>
-              <option value="mov">MOV</option>
+              <option value="mov" disabled={!showAdvanced && config.codec === 'av1'}>{!showAdvanced && config.codec === 'av1' ? 'MOV (not with AV1)' : 'MOV'}</option>
               <option value="avi">AVI</option>
             </select>
           </div>
@@ -233,6 +236,10 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
             </button>
           </div>
         </div>
+
+        {formatProblems.map(problem => (
+          <p key={problem} role="alert" className="text-[11px] text-warn-400 leading-snug">{problem}</p>
+        ))}
 
         {/* Encoding Settings Expand/Collapse */}
         <button

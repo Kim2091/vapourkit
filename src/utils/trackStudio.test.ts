@@ -3,6 +3,10 @@ import type { ContainerTrack, EncodingSettings } from '../electron.d';
 import { DEFAULT_ENCODING } from '../../electron/encodingSettings';
 import {
   addExternalFileToEncoding,
+  cutAudioFor,
+  cutAudioNote,
+  formatAudioOutputBadge,
+  outputProblemsFor,
   formatCodecLabel,
   formatLanguageName,
   formatTrackHeadline,
@@ -144,15 +148,59 @@ describe('trackStudio helpers', () => {
     const subtitleLanes = resolveSubtitleTrackPlan({ sourceTracks });
 
     const warnings = getTrackCompatibilityWarnings({
-      outputFormat: 'mp4',
+      outputFormat: 'mov',
       audioLanes,
       subtitleLanes,
       isBatch: true,
       hasExternalTracks: true,
     });
-    expect(warnings.some(w => w.includes('subtitle'))).toBe(true);
-    expect(warnings.some(w => w.includes('FLAC/PCM'))).toBe(true);
+    // SRT becomes mov_text without a word; FLAC cannot go into MOV.
+    expect(warnings.some(w => w.includes('subtitle'))).toBe(false);
+    expect(warnings).toContain('MOV can\'t hold FLAC audio. Choose MP4 or MKV as the format, or set those audio tracks to AAC in Audio & Subtitles.');
     expect(warnings.some(w => w.includes('Batch mode'))).toBe(true);
+    // MP4 holds FLAC.
+    expect(getTrackCompatibilityWarnings({ outputFormat: 'mp4', audioLanes, subtitleLanes }).some(w => w.includes('FLAC'))).toBe(false);
+  });
+
+  it('says which subtitles a container leaves out or flattens', () => {
+    const withPictures: ContainerTrack[] = [
+      ...sourceTracks,
+      { type: 'subtitle', index: 4, ordinal: 1, codec: 'hdmv_pgs_subtitle', language: 'jpn', isDefault: false, forced: false },
+      { type: 'subtitle', index: 5, ordinal: 2, codec: 'ass', language: 'fre', isDefault: false, forced: false },
+    ];
+    const subtitleLanes = resolveSubtitleTrackPlan({ sourceTracks: withPictures });
+    const mp4 = getTrackCompatibilityWarnings({ outputFormat: 'mp4', audioLanes: [], subtitleLanes });
+    expect(mp4).toContain('Picture subtitles (PGS, VobSub) can\'t go into .mp4, so that track is left out. Choose MKV to keep them, or burn one in.');
+    expect(mp4.some(w => w.startsWith('ASS subtitles are written to .mp4 as plain text'))).toBe(true);
+    expect(getTrackCompatibilityWarnings({ outputFormat: 'mkv', audioLanes: [], subtitleLanes })).toEqual([]);
+  });
+
+  it('labels a Copy track on an edited timeline with what it is encoded as', () => {
+    const lanes = resolveAudioTrackPlan({ sourceTracks, defaults: { mode: 'simple', audioCodec: 'copy' } });
+    expect(formatAudioOutputBadge(lanes[0])).toBe('Copy');
+    const cut = cutAudioFor(DEFAULT_ENCODING, 'mkv');
+    expect(formatAudioOutputBadge(lanes[0], cut)).toBe('AAC 192k (cut)');
+    expect(cutAudioNote(lanes[0], cut)).toContain('encoded as AAC 192k');
+    // The audio setting in Output decides it; WebM is always Opus.
+    const flac = { ...DEFAULT_ENCODING, simple: { ...DEFAULT_ENCODING.simple, audioCodec: 'flac' as const } };
+    const flacLanes = resolveAudioTrackPlan({ sourceTracks, defaults: { mode: 'simple', audioCodec: 'flac' } });
+    expect(formatAudioOutputBadge(flacLanes[0], cutAudioFor(flac, 'mkv'))).toBe('FLAC');
+    expect(formatAudioOutputBadge(lanes[0], cutAudioFor(DEFAULT_ENCODING, 'webm'))).toBe('Opus 160k (cut)');
+    // An encoded track says what it already said; no note.
+    const encoded = resolveAudioTrackPlan({ sourceTracks, audioTrackRules: [{ ordinal: 0, enabled: true, action: 'encode', codec: 'opus', bitrateKbps: 96 }], defaults: { mode: 'simple' } });
+    expect(cutAudioNote(encoded[0], cut)).toBeNull();
+  });
+
+  it('blocks outputs FFmpeg always refuses', () => {
+    const av1 = { ...DEFAULT_ENCODING, simple: { ...DEFAULT_ENCODING.simple, codec: 'av1' as const, encoder: 'software' as const, preset: 'medium' as const, quality: 30 } };
+    expect(outputProblemsFor({ encoding: av1, outputFormat: 'mov', sourceTracks, timeline: false })[0]).toMatch(/^MOV can't hold AV1 video/);
+    expect(outputProblemsFor({ encoding: av1, outputFormat: 'mp4', sourceTracks, timeline: false })).toEqual([]);
+    const flacSource: ContainerTrack[] = [{ type: 'audio', index: 1, ordinal: 0, codec: 'flac', isDefault: true, forced: false }];
+    expect(outputProblemsFor({ encoding: DEFAULT_ENCODING, outputFormat: 'mov', sourceTracks: flacSource, timeline: false })[0]).toMatch(/^MOV can't hold FLAC audio/);
+    // Cut, it is encoded as AAC, which MOV holds.
+    expect(outputProblemsFor({ encoding: DEFAULT_ENCODING, outputFormat: 'mov', sourceTracks: flacSource, timeline: true })).toEqual([]);
+    const advanced = { ...DEFAULT_ENCODING, mode: 'advanced' as const, customArgs: '-c:v libsvtav1 -crf 30 -an' };
+    expect(outputProblemsFor({ encoding: advanced, outputFormat: 'mov', sourceTracks: flacSource, timeline: false })).toHaveLength(1);
   });
 
   it('formats readable headlines, codecs, specs and avoids duplicate language/layout labels', () => {

@@ -9,7 +9,7 @@
 import { memo, useEffect, useRef } from 'react';
 import type { EncodingSettings, TrackAudioCodec, VideoInfo } from '../electron.d';
 import { LOSSY_TRACK_AUDIO_CODECS, TRACK_AUDIO_CODECS, resolveAudioTrackPlan, resolveSubtitleTrackPlan } from '../../electron/mediaTracks';
-import { buildEncodingDefaults, codecLabel, formatCodecLabel, patchAudioLane, patchSubtitleLane, setBurnInTrack, toggleExclusiveDefault } from '../utils/trackStudio';
+import { buildEncodingDefaults, codecLabel, cutAudioNote, formatAudioOutputBadge, formatCodecLabel, patchAudioLane, patchSubtitleLane, setBurnInTrack, toggleExclusiveDefault, type CutAudio } from '../utils/trackStudio';
 
 export interface TrackPopoverTarget {
   kind: 'audio' | 'subtitle';
@@ -28,6 +28,8 @@ interface TrackPopoverProps {
   onClose: () => void;
   /** Open the Audio & Subtitles panel for everything else. */
   onMore: () => void;
+  /** Set when the timeline cuts the video: what a Copy track is encoded as. */
+  cut?: CutAudio | null;
 }
 
 const BITRATES = [96, 128, 160, 192, 256, 320];
@@ -38,7 +40,7 @@ const isTextCodec = (codec: string | undefined) =>
 const SEGMENT = 'flex-1 h-7 text-[11.5px] font-medium transition-colors disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent-500';
 const FIELD = 'h-7 w-full rounded border border-ink-750 bg-ink-900 px-1.5 text-[11.5px] text-ink-200 focus:outline-none focus:border-accent-500 disabled:opacity-50';
 
-export const TrackPopover = memo<TrackPopoverProps>(({ target, video, encoding, disabled, onChange, onClose, onMore }) => {
+export const TrackPopover = memo<TrackPopoverProps>(({ target, video, encoding, disabled, onChange, onClose, onMore, cut }) => {
   const ref = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -202,6 +204,12 @@ export const TrackPopover = memo<TrackPopoverProps>(({ target, video, encoding, 
           />
           Forced: shown even with subtitles off
         </label>
+      )}
+
+      {audio && cut && cutAudioNote(audio, cut) && (
+        <p className="text-[10.5px] text-warn-300 leading-snug">
+          Written as {formatAudioOutputBadge(audio, cut).replace(/ \(cut\)$/, '')}: cut sound is new sound, so it can't be copied. Set it in Output (audio) or Re-encode here.
+        </p>
       )}
 
       <p className="text-[10.5px] text-ink-500 leading-snug">

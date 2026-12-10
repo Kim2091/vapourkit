@@ -25,6 +25,8 @@ import {
   addExternalFileToEncoding,
   buildEncodingDefaults,
   codecLabel,
+  cutAudioFor,
+  cutAudioNote,
   externalBadgeTitle,
   formatAudioOutputBadge,
   formatTrackHeadline,
@@ -40,6 +42,7 @@ import {
   toggleAudioSolo,
   setBurnInTrack,
   toggleExclusiveDefault,
+  type CutAudio,
 } from '../utils/trackStudio';
 import { Section, SectionButton } from './Section';
 
@@ -55,6 +58,8 @@ interface MediaTracksPanelProps {
   disabled: boolean;
   outputFormat: string;
   isBatch?: boolean;
+  /** Tracks is open with clips: every track is cut, so Copy is encoded (cutAudioFor). */
+  timeline?: boolean;
 }
 
 export const MediaTracksPanel = memo<MediaTracksPanelProps>(({
@@ -64,6 +69,7 @@ export const MediaTracksPanel = memo<MediaTracksPanelProps>(({
   disabled,
   outputFormat,
   isBatch = false,
+  timeline = false,
 }) => {
   const [expandedTokens, setExpandedTokens] = useState<Record<string, boolean>>({});
   const [dragState, setDragState] = useState<{
@@ -168,12 +174,14 @@ export const MediaTracksPanel = memo<MediaTracksPanelProps>(({
     },
   });
 
+  const cut = timeline ? cutAudioFor(encoding, outputFormat) : null;
   const warnings = getTrackCompatibilityWarnings({
     outputFormat,
     audioLanes,
     subtitleLanes,
     isBatch,
     hasExternalTracks: Boolean(encoding.externalTracks?.length),
+    cut,
   });
 
   const sectionMeta = formatTrackSectionMeta(
@@ -264,6 +272,7 @@ export const MediaTracksPanel = memo<MediaTracksPanelProps>(({
                   expanded={Boolean(expandedTokens[`audio:${lane.token}`])}
                   isDragOver={dragState.type === 'audio' && dragState.overToken === lane.token}
                   globalDefaultSummary={globalDefaultSummary}
+                  cut={cut}
                   disabled={disabled}
                   onToggleExpand={() => toggleExpanded(`audio:${lane.token}`)}
                   onToggleMute={() => onChange(patchAudioLane(encoding, lane.token, sourceTracks, { enabled: !lane.enabled }))}
@@ -374,6 +383,8 @@ const AudioLaneCard = memo<{
   expanded: boolean;
   isDragOver: boolean;
   globalDefaultSummary: string;
+  /** Set on an edited timeline: what a Copy track is encoded as. */
+  cut: CutAudio | null;
   disabled: boolean;
   onToggleExpand: () => void;
   onToggleMute: () => void;
@@ -396,6 +407,7 @@ const AudioLaneCard = memo<{
   expanded,
   isDragOver,
   globalDefaultSummary,
+  cut,
   disabled,
   onToggleExpand,
   onToggleMute,
@@ -418,7 +430,8 @@ const AudioLaneCard = memo<{
     language: lane.language,
     title: lane.title,
   });
-  const outputBadge = formatAudioOutputBadge(lane);
+  const outputBadge = formatAudioOutputBadge(lane, cut);
+  const cutNote = cutAudioNote(lane, cut);
   const currentRuleCodec = lane.codec ?? 'aac';
   const showEncodeOptions = lane.configuredAction === 'encode' || lane.effectiveAction === 'encode';
   const showBitrate = showEncodeOptions && LOSSY_TRACK_AUDIO_CODECS.has(currentRuleCodec);
@@ -473,12 +486,13 @@ const AudioLaneCard = memo<{
               className={`flex-shrink-0 font-medium ${
                 !lane.enabled
                   ? 'text-bad-400'
-                  : lane.autoEncodedForDsp
+                  : lane.autoEncodedForDsp || cutNote
                     ? 'text-warn-300'
                     : lane.effectiveAction === 'encode'
                       ? 'text-accent-400'
                       : 'text-ink-500'
               }`}
+              title={cutNote ?? undefined}
             >
               {specText ? `→ ${outputBadge}` : outputBadge}
             </span>
@@ -558,6 +572,7 @@ const AudioLaneCard = memo<{
 
       {expanded && (
         <div className="px-2.5 py-2 border-t border-ink-800 bg-ink-950/60 space-y-2 text-[11px]">
+          {cutNote && <p className="text-[10.5px] text-warn-300 leading-snug">{cutNote}</p>}
           <div className="grid grid-cols-2 gap-2">
             <label className="block min-w-0">
               <span className="text-[10px] text-ink-400 block mb-0.5">Mode</span>

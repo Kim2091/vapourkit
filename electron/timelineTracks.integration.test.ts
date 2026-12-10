@@ -130,4 +130,38 @@ describe.skipIf(process.env.VK_MEDIA_TESTS !== '1')('a timeline\'s styled subtit
     expect(streams.map(stream => stream.codec_type)).toEqual(['video', 'subtitle']);
     expect(streams[1].codec_name).toBe('mov_text');
   }, 40000);
+
+  // The unedited path: the video's own SRT and ASS, which MP4 cannot copy.
+  it('writes the video\'s SRT and ASS into MP4 as mov_text, and copies them with fonts into MKV', async () => {
+    const withSrt = join(dir, 'two-subs.mkv');
+    writeFileSync(join(dir, 'source.srt'), '1\n00:00:00,500 --> 00:00:01,500\nHello\n', 'utf-8');
+    const built = spawnSync('ffmpeg', ['-v', 'error', '-i', source, '-i', join(dir, 'source.srt'),
+      '-map', '0', '-map', '1:s', '-c', 'copy', '-y', withSrt], { encoding: 'utf8', timeout: 30000 });
+    expect(built.status, built.stderr).toBe(0);
+    const sourceTracks = [
+      { type: 'subtitle' as const, index: 1, ordinal: 0, codec: 'ass', isDefault: true, forced: false },
+      { type: 'subtitle' as const, index: 3, ordinal: 1, codec: 'subrip', isDefault: false, forced: false },
+    ];
+    const run = async (outputName: string) => {
+      const output = join(dir, outputName);
+      const args = buildPipeFFmpegArgs({
+        inputPath: withSrt, outputPath: output, sourceTracks,
+        metadata: { hasAudio: false, hasSubtitles: true, dar: null, duration: 4, startTime: 0, audioStreams: 0, subtitleStreams: 2 },
+        outputInfo: { frames: 48, resolution: '160x90', fps: 24, fpsString: '24/1', pixelFormat: 'YUV420P8' },
+        ffmpegConfig: { videoArgs: ['-c:v', 'libx264', '-preset', 'ultrafast'] },
+        audioTrim: { start: null, duration: null, exact: true }, previewEnabled: false,
+      });
+      const producer = spawn('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc=size=160x90:rate=24:duration=2',
+        '-c:v', 'rawvideo', '-pix_fmt', 'yuv420p', '-f', 'matroska', '-'], { stdio: ['ignore', 'pipe', 'pipe'] });
+      const consumer = spawn('ffmpeg', args, { cwd: dir, stdio: ['pipe', 'pipe', 'pipe'] });
+      let error = ''; for (const child of [producer, consumer]) child.stderr!.on('data', data => { error = (error + data.toString()).slice(-10000); });
+      consumer.stdout!.resume(); consumer.stdin!.on('error', () => {}); producer.stdout!.pipe(consumer.stdin!);
+      const statuses = await Promise.all([producer, consumer].map(child => new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('close', resolve); })));
+      expect(statuses, error).toEqual([0, 0]);
+      const probe = spawnSync('ffprobe', ['-v', 'error', '-show_entries', 'stream=codec_type,codec_name', '-of', 'json', output], { encoding: 'utf8' });
+      return (JSON.parse(probe.stdout).streams as Array<{ codec_type: string; codec_name?: string }>).map(stream => `${stream.codec_type}:${stream.codec_name ?? ''}`);
+    };
+    expect(await run('plain.mp4')).toEqual(['video:h264', 'subtitle:mov_text', 'subtitle:mov_text']);
+    expect(await run('plain.mkv')).toEqual(['video:h264', 'subtitle:ass', 'subtitle:subrip', 'attachment:']);
+  }, 60000);
 });

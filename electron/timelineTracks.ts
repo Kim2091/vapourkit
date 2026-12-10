@@ -13,8 +13,9 @@
 
 import * as path from 'path';
 import { samePath } from './chainGraph';
-import type { ResolvedAudioLane, ResolvedSubtitleLane, TrackAudioCodec } from './mediaTracks';
-import { externalStreamIndex, holdsAttachments, LOSSY_TRACK_AUDIO_CODECS } from './mediaTracks';
+import type { ResolvedAudioLane, ResolvedSubtitleLane } from './mediaTracks';
+import { externalStreamIndex, holdsAttachments } from './mediaTracks';
+import { cutAudioEncoding, isTextSubtitle, subtitleOutputCodec } from './outputTracks';
 import type { TimelineAudio, TimelineAudioEncoding, TimelineAudioSource, TimelineCut, TimelineEdl } from './timelinePlan';
 
 const LAYOUTS: Record<number, string> = { 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' };
@@ -30,8 +31,6 @@ export interface CutSubtitle {
    */
   fontsFrom?: string;
 }
-
-const codecName = (codec: TrackAudioCodec) => (codec === 'opus' ? 'libopus' : codec);
 
 /**
  * A value as one filter option in a filter graph: escaped once for the
@@ -62,7 +61,6 @@ export function timelineTracksFor(params: {
   outputPath: string;
 }): TimelineAudio {
   const { edl, sourceOf, fallback, outputPath } = params;
-  const webm = /\.webm$/i.test(outputPath);
   const inputArgs: string[] = [];
   const chains: string[] = [];
   const maps: string[] = [];
@@ -72,8 +70,7 @@ export function timelineTracksFor(params: {
   const audio = fallback ? params.audio : [];
   audio.forEach((lane, out) => {
     const encode = lane.effectiveAction === 'encode';
-    const codec: TrackAudioCodec = webm ? 'opus' : encode ? (lane.codec ?? 'aac') : 'aac';
-    const ffCodec = encode || webm ? codecName(codec) : fallback!.codec;
+    const encoding = cutAudioEncoding(lane, outputPath, fallback!);
     const channels = (encode && lane.channels) || lane.sourceTrack?.channels || fallback!.channels;
     const layout = LAYOUTS[channels] ?? 'stereo';
     const rate = fallback!.sampleRate;
@@ -128,17 +125,15 @@ export function timelineTracksFor(params: {
     chains.push(`${joined}${after.length ? `,${after.join(',')}` : ''}[vkaudio${out}]`);
     maps.push(`[vkaudio${out}]`);
 
-    codecArgs.push(`-c:a:${out}`, ffCodec);
-    const bitrate = encode && !webm ? lane.bitrateKbps : fallback!.bitrateKbps;
-    if (bitrate && (encode && !webm ? LOSSY_TRACK_AUDIO_CODECS.has(codec) : ffCodec !== 'flac')) {
-      codecArgs.push(`-b:a:${out}`, `${bitrate}k`);
-    }
+    codecArgs.push(`-c:a:${out}`, encoding.codec);
+    if (encoding.bitrateKbps) codecArgs.push(`-b:a:${out}`, `${encoding.bitrateKbps}k`);
     if (lane.language) codecArgs.push(`-metadata:s:a:${out}`, `language=${lane.language}`);
     if (lane.title) codecArgs.push(`-metadata:s:a:${out}`, `title=${lane.title}`);
     codecArgs.push(`-disposition:a:${out}`, lane.isDefault ? 'default' : '0');
   });
 
-  const subtitleCodec = /\.(mp4|m4v|mov)$/i.test(outputPath) ? 'mov_text' : webm ? 'webvtt' : 'copy';
+  // The cut files are text (SRT or ASS): the container's own text format.
+  const subtitleCodec = subtitleOutputCodec(outputPath, 'subrip') ?? 'copy';
   params.subtitles.forEach(({ file, lane }, out) => {
     const index = nextInput++;
     inputArgs.push('-i', file);
@@ -175,10 +170,8 @@ export function timelineTracksFor(params: {
 /* Subtitles                                                           */
 /* ------------------------------------------------------------------ */
 
-/** Text subtitle codecs that can be cut by retiming their cues. */
-export function isTextSubtitle(codec: string | undefined): boolean {
-  return ['subrip', 'srt', 'ass', 'ssa', 'webvtt', 'vtt', 'mov_text', 'text'].includes((codec ?? '').toLowerCase());
-}
+/** Text subtitle codecs, which can be cut by retiming their cues. */
+export { isTextSubtitle };
 
 /** What a text subtitle track is extracted as: ASS keeps its styling, everything else becomes SRT. */
 export function subtitleExtractFormat(codec: string | undefined): 'ass' | 'srt' {

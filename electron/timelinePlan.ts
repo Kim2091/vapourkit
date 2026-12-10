@@ -120,15 +120,7 @@ export interface TimelineAudioSource {
   formatStart: number | null;
 }
 
-/** How the timeline's one audio track is encoded. */
-export interface TimelineAudioEncoding {
-  /** ffmpeg's encoder name. */
-  codec: string;
-  /** Absent for a lossless codec. */
-  bitrateKbps?: number;
-  channels: number;
-  sampleRate: number;
-}
+export type { TimelineAudioEncoding } from './outputTracks';
 
 /**
  * ffmpeg's arguments for a timeline's tracks (timelineTracks.ts), for
@@ -145,30 +137,7 @@ export interface TimelineAudio {
   codecArgs: string[];
 }
 
-const LAYOUTS: Record<number, string> = { 1: 'mono', 2: 'stereo', 6: '5.1', 8: '7.1' };
-
-/**
- * The encoding for a timeline's audio. The sound of an edit is always made
- * new (cut, padded, joined), so it cannot be copied: Copy becomes AAC, or
- * Opus in WebM, which takes nothing else. None stays none (null).
- */
-export function timelineAudioEncoding(
-  outputPath: string,
-  defaults?: { audioCodec?: 'copy' | 'aac' | 'ac3' | 'flac' | 'none'; audioBitrateKbps?: number; audioChannels?: number },
-): TimelineAudioEncoding | null {
-  if (defaults?.audioCodec === 'none') return null;
-  const channels = defaults?.audioChannels && LAYOUTS[defaults.audioChannels] ? defaults.audioChannels : 2;
-  if (/\.webm$/i.test(outputPath)) {
-    return { codec: 'libopus', bitrateKbps: defaults?.audioBitrateKbps ?? 160, channels, sampleRate: 48000 };
-  }
-  const codec = defaults?.audioCodec === 'ac3' || defaults?.audioCodec === 'flac' ? defaults.audioCodec : 'aac';
-  return {
-    codec,
-    ...(codec === 'flac' ? {} : { bitrateKbps: defaults?.audioBitrateKbps ?? 192 }),
-    channels,
-    sampleRate: 48000,
-  };
-}
+export { timelineAudioEncoding } from './outputTracks';
 
 /** A clip that runs its own workflow, where it sits on the timeline. */
 export interface TimelineCustomClip {

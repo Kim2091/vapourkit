@@ -12,8 +12,10 @@ import {
   resolveAudioTrackPlan,
   resolveSubtitleTrackPlan,
   type ContainerTrack,
+  type ResolvedSubtitleLane,
   type TrackAudioCodec,
 } from './mediaTracks';
+import { subtitleOutputCodec } from './outputTracks';
 import { frameRateFixFor, videoEncoderOf, videoTimescaleFor, type AudioTrim } from './sourceTiming';
 import type { TimelineAudio } from './timelinePlan';
 import { pictureBurnInGraph, takeVideoFilter, textBurnInGraph, type BurnIn } from './subtitleBurnIn';
@@ -117,6 +119,14 @@ export function isRgbFormat(pixelFormat: string | null | undefined): boolean {
 
 /** Containers whose video track takes its time base from -video_track_timescale. */
 const MOV_FAMILY = new Set(['.mp4', '.mov', '.m4v']);
+
+/** A subtitle track's codec: its probe's, or an added file's extension. */
+function subtitleLaneCodec(lane: ResolvedSubtitleLane): string | undefined {
+  if (lane.origin === 'external' && lane.external) {
+    return lane.external.probed?.codec ?? (path.extname(lane.external.path).slice(1) || undefined);
+  }
+  return lane.sourceTrack?.codec;
+}
 
 export interface PipeArgsInput {
   inputPath: string;
@@ -288,12 +298,24 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
       ffmpegArgs.push('-c:a', 'copy');
     }
     if (metadata.hasSubtitles) {
-      if (ffmpegConfig.subtitleTracks === undefined) ffmpegArgs.push('-map', '1:s?');
-      else for (const index of ffmpegConfig.subtitleTracks) ffmpegArgs.push('-map', `1:s:${index}?`);
-      ffmpegArgs.push('-c:s', 'copy');
+      const sourceSubs = (sourceTracks ?? []).filter(track => track.type === 'subtitle');
+      if (sourceSubs.length > 0) {
+        // Each kept track as the container takes it: text becomes mov_text in
+        // MP4 and MOV (WebVTT in WebM), and picture subtitles, which those
+        // cannot hold, are left out (the Audio & Subtitles panel says so).
+        const wanted = ffmpegConfig.subtitleTracks ?? sourceSubs.map(track => track.ordinal);
+        const placed = wanted
+          .map(ordinal => ({ ordinal, codec: subtitleOutputCodec(outputPath, sourceSubs.find(track => track.ordinal === ordinal)?.codec) }))
+          .filter(entry => entry.codec !== null);
+        for (const { ordinal } of placed) ffmpegArgs.push('-map', `1:s:${ordinal}?`);
+        placed.forEach(({ codec }, outIdx) => ffmpegArgs.push(`-c:s:${outIdx}`, codec!));
+      } else {
+        if (ffmpegConfig.subtitleTracks === undefined) ffmpegArgs.push('-map', '1:s?');
+        else for (const index of ffmpegConfig.subtitleTracks) ffmpegArgs.push('-map', `1:s:${index}?`);
+        ffmpegArgs.push('-c:s', subtitleOutputCodec(outputPath, undefined) ?? 'copy');
+      }
       // A kept ASS track's fonts, which the video carries as attachments.
-      const kept = (sourceTracks ?? []).filter(track => track.type === 'subtitle'
-        && (ffmpegConfig.subtitleTracks === undefined || ffmpegConfig.subtitleTracks.includes(track.ordinal)));
+      const kept = sourceSubs.filter(track => ffmpegConfig.subtitleTracks === undefined || ffmpegConfig.subtitleTracks.includes(track.ordinal));
       if (holdsAttachments(outputPath) && kept.some(track => isStyledSubtitleCodec(track.codec))) {
         ffmpegArgs.push('-map', '1:t?', '-c:t', 'copy');
       }
@@ -332,7 +354,10 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
           subtitleTrackRules: ffmpegConfig.subtitleTrackRules,
           externalTracks: ffmpegConfig.externalTracks,
           subtitleTrackOrder: ffmpegConfig.subtitleTrackOrder,
-        }).filter(lane => lane.enabled && !(burn && lane.burnIn));
+        }).filter(lane => lane.enabled && !(burn && lane.burnIn))
+          // Picture subtitles in a container that cannot hold them are left
+          // out (the Audio & Subtitles panel says so); text is converted.
+          .filter(lane => subtitleOutputCodec(outputPath, subtitleLaneCodec(lane)) !== null);
 
     let nextInputIdx = 2;
     const delayedSourceInputs = new Map<number, number>();
@@ -421,9 +446,7 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
     // container that holds them.
     const fontInputs = holdsAttachments(outputPath)
       ? [...new Set(resolvedSubtitles
-          .filter(lane => isStyledSubtitleCodec(lane.origin === 'external' && lane.external
-            ? lane.external.probed?.codec ?? path.extname(lane.external.path).slice(1)
-            : lane.sourceTrack?.codec))
+          .filter(lane => isStyledSubtitleCodec(subtitleLaneCodec(lane)))
           .map(lane => (lane.origin === 'external' ? externalInputByToken.get(lane.token)! : 1)))]
       : [];
     for (const idx of fontInputs) ffmpegArgs.push('-map', `${idx}:t?`);
@@ -486,7 +509,7 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
       }
     } else {
       resolvedSubtitles.forEach((lane, outIdx) => {
-        ffmpegArgs.push(`-c:s:${outIdx}`, 'copy');
+        ffmpegArgs.push(`-c:s:${outIdx}`, subtitleOutputCodec(outputPath, subtitleLaneCodec(lane)) ?? 'copy');
         if (lane.language) {
           ffmpegArgs.push(`-metadata:s:s:${outIdx}`, `language=${lane.language}`);
         }

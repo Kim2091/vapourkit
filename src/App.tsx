@@ -6,6 +6,7 @@ import { NotificationContainer } from './components/NotificationContainer';
 import { ConfirmDialogHost } from './components/ConfirmDialogHost';
 import { ask } from './utils/dialogs';
 import { notify } from './utils/notifications';
+import { cutAudioFor, outputProblemsFor } from './utils/trackStudio';
 import { createSourceFrameLoader, draftFrameWidth } from './utils/sourceFrameLoader';
 import { fromTemplate, prepareForEditor } from './utils/stepFromTemplate';
 import { isMainChainStep } from '../electron/chainGraph';
@@ -1550,10 +1551,18 @@ function App() {
   // the same button turns into.
   const startBlockedByEditor = !isProcessing && Boolean(activeFilterEditorId);
 
+  // A format that cannot hold what is asked of it (AV1, FLAC or Opus in MOV):
+  // FFmpeg would fail at its first write, so Start says why instead.
+  const outputProblems = useMemo(
+    () => (benchmarkMode ? [] : outputProblemsFor({ encoding, outputFormat, sourceTracks: videoInfo?.tracks, timeline: timelineActive })),
+    [benchmarkMode, encoding, outputFormat, videoInfo?.tracks, timelineActive],
+  );
+
   const isStartDisabled = (() => {
     // Disable if stopping
     if (isStopping) return true;
     if (startBlockedByEditor) return true;
+    if (outputProblems.length > 0) return true;
 
     // Basic validation - benchmark mode doesn't need outputPath
     if (!videoInfo) return true;
@@ -2020,6 +2029,7 @@ function App() {
                     onBenchmarkModeChange={setBenchmarkMode}
                     onProfile={() => setShowProfile(true)}
                     profileDisabledReason={profileBlockedReason}
+                    formatProblems={outputProblems}
                   />
 
                   <div id="audio-subtitles-panel">
@@ -2030,6 +2040,7 @@ function App() {
                     disabled={isProcessing}
                     outputFormat={outputFormat}
                     isBatch={queueStore.showQueue || queue.length > 0}
+                    timeline={timelineActive}
                   />
 
                   </div>
@@ -2089,6 +2100,7 @@ function App() {
             disabled={isProcessing}
             onChange={handleUpdateEncoding}
             onClose={closeTrackPopover}
+            cut={timelineActive ? cutAudioFor(encoding, outputFormat) : null}
             onMore={() => {
               setTrackPopover(null);
               document.getElementById('audio-subtitles-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
@@ -2104,7 +2116,7 @@ function App() {
           isStartDisabled={isStartDisabled}
           startDisabledReason={startBlockedByEditor
             ? 'Close the editor above the preview before processing'
-            : undefined}
+            : outputProblems[0]}
           upscaleProgress={upscaleProgress}
           isValidating={isValidating}
           validationStatus={validationStatus}

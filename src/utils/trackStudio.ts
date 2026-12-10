@@ -14,6 +14,17 @@ import {
   type ResolvedAudioLane,
   type ResolvedSubtitleLane,
 } from '../../electron/mediaTracks';
+import { resolveEncodingArgs, splitArgs } from '../../electron/encodingSettings';
+import {
+  audioCodecName,
+  cutAudioEncoding,
+  outputContainerProblems,
+  subtitleOutputCodec,
+  timelineAudioEncoding,
+  writtenAudioCodecs,
+  type TimelineAudioEncoding,
+} from '../../electron/outputTracks';
+import { videoEncoderOf } from '../../electron/sourceTiming';
 
 export function buildEncodingDefaults(encoding: EncodingSettings) {
   return {
@@ -553,9 +564,51 @@ export function formatTrackSpecSummary(track?: {
   return parts.join(' · ');
 }
 
-export function formatAudioOutputBadge(lane: ResolvedAudioLane): string {
+/**
+ * How an edited timeline writes its audio: every track is cut, so it is new
+ * sound and is encoded, a Copy track with the run's audio default
+ * (timelineAudioEncoding). Null fallback: the run has no audio.
+ */
+export interface CutAudio {
+  outputPath: string;
+  fallback: TimelineAudioEncoding | null;
+}
+
+/** The CutAudio of these settings, for an edited timeline written as `outputFormat`. */
+export function cutAudioFor(encoding: EncodingSettings, outputFormat: string): CutAudio {
+  const outputPath = `output.${outputFormat}`;
+  const noAudio = encoding.mode === 'advanced' && /(?:^|\s)-an(?:\s|$)/.test(encoding.customArgs);
+  const defaults = encoding.mode === 'simple'
+    ? { audioCodec: encoding.simple.audioCodec, audioBitrateKbps: encoding.simple.audioBitrateKbps, audioChannels: encoding.simple.audioChannels }
+    : undefined;
+  return { outputPath, fallback: noAudio ? null : timelineAudioEncoding(outputPath, defaults) };
+}
+
+/** What an enabled track is written as on an edited timeline, e.g. "AAC 192k". */
+function cutAudioLabel(lane: ResolvedAudioLane, cut: CutAudio): string | null {
+  if (!cut.fallback) return null;
+  const encoding = cutAudioEncoding(lane, cut.outputPath, cut.fallback);
+  return `${audioCodecName(encoding.codec)}${encoding.bitrateKbps ? ` ${encoding.bitrateKbps}k` : ''}`;
+}
+
+/**
+ * Why an audio track set to Copy is encoded on an edited timeline, for its
+ * tooltip and inspector, or null when nothing differs from what it says.
+ */
+export function cutAudioNote(lane: ResolvedAudioLane, cut: CutAudio | null | undefined): string | null {
+  if (!cut || !lane.enabled || lane.effectiveAction !== 'copy') return null;
+  const label = cutAudioLabel(lane, cut);
+  if (!label) return null;
+  return `The video is cut on the timeline, so this track is cut too. Cut sound is new sound and can't be copied: it is encoded as ${label}, the audio setting in Output. Close Tracks, or leave the video uncut, to copy it.`;
+}
+
+export function formatAudioOutputBadge(lane: ResolvedAudioLane, cut?: CutAudio | null): string {
   if (!lane.enabled) {
     return lane.inheritMutedByGlobal ? 'Muted (Global None)' : 'Muted';
+  }
+  if (cut && lane.effectiveAction === 'copy') {
+    const label = cutAudioLabel(lane, cut);
+    if (label) return `${label} (cut)`;
   }
   if (lane.effectiveAction === 'copy') return 'Copy';
   const codec = (lane.codec ?? 'aac').toUpperCase();
@@ -564,35 +617,66 @@ export function formatAudioOutputBadge(lane: ResolvedAudioLane): string {
   return `${lane.autoEncodedForDsp ? 'Auto ' : ''}${codec}${bitrate}${ch}`;
 }
 
+/**
+ * Why these settings cannot be written as `outputFormat` at all, in plain
+ * sentences (outputContainerProblems), or none. `timeline` when Tracks is
+ * open with clips: its audio is encoded as cutAudioFor says.
+ */
+export function outputProblemsFor(params: {
+  encoding: EncodingSettings;
+  outputFormat: string;
+  sourceTracks: ContainerTrack[] | undefined;
+  timeline: boolean;
+}): string[] {
+  const { encoding, outputFormat } = params;
+  const args = resolveEncodingArgs(encoding);
+  const noAudio = encoding.mode === 'simple' ? encoding.simple.audioCodec === 'none' : /(?:^|\s)-an(?:\s|$)/.test(args);
+  const lanes = noAudio ? [] : resolveAudioTrackPlan({
+    sourceTracks: params.sourceTracks,
+    audioTracks: encoding.audioTracks,
+    audioTrackRules: encoding.audioTrackRules,
+    externalTracks: encoding.externalTracks,
+    audioTrackOrder: encoding.audioTrackOrder,
+    defaults: buildEncodingDefaults(encoding),
+  });
+  return outputContainerProblems({
+    output: outputFormat,
+    videoEncoder: videoEncoderOf(splitArgs(args)),
+    audioCodecs: writtenAudioCodecs(lanes, params.timeline ? cutAudioFor(encoding, outputFormat) : null),
+  });
+}
+
 export function getTrackCompatibilityWarnings(params: {
   outputFormat: string;
   audioLanes: ResolvedAudioLane[];
   subtitleLanes: ResolvedSubtitleLane[];
   isBatch?: boolean;
   hasExternalTracks?: boolean;
+  /** Set on an edited timeline: its audio is encoded as this says. */
+  cut?: CutAudio | null;
 }): string[] {
   const warnings: string[] = [];
   const ext = params.outputFormat.toLowerCase();
-  const enabledSubs = params.subtitleLanes.filter(l => l.enabled);
+  const enabledSubs = params.subtitleLanes.filter(l => l.enabled && !l.burnIn);
   const enabledAudio = params.audioLanes.filter(l => l.enabled);
+  const subtitleCodec = (lane: ResolvedSubtitleLane) => lane.sourceTrack?.codec
+    ?? lane.external?.probed?.codec
+    ?? (lane.external?.path.match(/\.([^./\\]+)$/)?.[1]);
 
-  if (ext !== 'mkv' && enabledSubs.length > 0) {
-    warnings.push(`Some subtitle formats (ASS/SSA/PGS) require MKV. Choose MKV to mux all subtitle types reliably into .${ext}.`);
+  const pictures = enabledSubs.filter(lane => subtitleOutputCodec(ext, subtitleCodec(lane)) === null);
+  if (pictures.length > 0) {
+    warnings.push(`Picture subtitles (PGS, VobSub) can't go into .${ext}, so ${pictures.length === 1 ? 'that track is' : `those ${pictures.length} tracks are`} left out. Choose MKV to keep them, or burn one in.`);
+  }
+  const styled = enabledSubs.filter(lane => subtitleOutputCodec(ext, subtitleCodec(lane)) !== 'copy'
+    && /^(ass|ssa)$/i.test(subtitleCodec(lane) ?? ''));
+  if (styled.length > 0) {
+    warnings.push(`ASS subtitles are written to .${ext} as plain text, without their fonts, colours and positions. Choose MKV to keep the styling.`);
   }
 
-  if (ext === 'mp4' || ext === 'mov') {
-    const incompatibleAudio = enabledAudio.some(l => {
-      const codec = l.effectiveAction === 'encode'
-        ? l.codec
-        : (l.sourceTrack?.codec ?? l.external?.probed?.codec)?.toLowerCase();
-      return codec === 'pcm_s16le' || codec === 'flac' || (ext === 'mov' && codec === 'opus');
-    });
-    if (incompatibleAudio) {
-      warnings.push(`FLAC/PCM${ext === 'mov' ? '/Opus' : ''} audio may fail to mux into .${ext}. Switch those tracks to AAC/AC-3 or choose MKV.`);
-    }
-  }
+  const audioProblems = outputContainerProblems({ output: ext, videoEncoder: null, audioCodecs: writtenAudioCodecs(enabledAudio, params.cut ?? null) });
+  warnings.push(...audioProblems);
 
-  if (ext === 'webm') {
+  if (ext === 'webm' && !params.cut) {
     const incompatibleWebm = enabledAudio.some(l => {
       const codec = l.effectiveAction === 'encode'
         ? l.codec
