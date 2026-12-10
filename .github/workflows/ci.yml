@@ -134,19 +134,40 @@ jobs:
           test -x "$appimage"
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout --signal=TERM 30s "$appimage" --version
       # No python3-venv: setup downloads its own Python, and without the
-      # package the host-Python fallback cannot quietly stand in for it.
-      - name: Install the self-test prerequisites
-        run: sudo apt-get install -y --no-install-recommends ffmpeg
+      # package the host-Python fallback cannot quietly stand in for it. No
+      # distribution ffmpeg either: setup downloads the pinned SVT-AV1-Essential
+      # build (ffmpegBuild.ts), and a distribution ffmpeg would hide a failed download.
+      - name: Check no distribution ffmpeg can stand in for the pinned build
+        run: |
+          if command -v ffmpeg; then sudo apt-get remove -y ffmpeg || true; fi
+          ! command -v ffmpeg
       # The core environment the self-test sets up; rebuilt when its definition changes.
       - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/vk-self-test
-          key: self-test-linux-${{ hashFiles('electron/vapoursynthCore.ts', 'electron/constants.ts', 'electron/dependencyManager.ts', 'electron/venvHealth.ts', 'electron/pythonEnv/managedPython.ts') }}
-      - name: Self-test the packaged AppImage (setup, script, vspipe into FFmpeg)
+          key: self-test-linux-${{ hashFiles('electron/vapoursynthCore.ts', 'electron/constants.ts', 'electron/dependencyManager.ts', 'electron/venvHealth.ts', 'electron/pythonEnv/managedPython.ts', 'electron/ffmpegBuild.ts', 'electron/ffmpegManager.ts') }}
+      - name: Self-test the packaged AppImage (setup, script, vspipe into FFmpeg, CPU AV1)
         shell: bash
         run: |
           appimage="$(find release -maxdepth 1 -type f -name '*.AppImage' -print -quit)"
           APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a timeout --signal=TERM 15m "$appimage" --no-sandbox --self-test="$RUNNER_TEMP/vk-self-test"
+      - name: Check the pinned FFmpeg build (SVT-AV1-Essential)
+        shell: bash
+        run: |
+          bin="$RUNNER_TEMP/vk-self-test/ffmpeg/bin"
+          cat "$RUNNER_TEMP/vk-self-test/ffmpeg/.vapourkit-ffmpeg-build"
+          "$bin/ffmpeg" -hide_banner -version > "$RUNNER_TEMP/ffmpeg-version.txt"
+          sed -n 1p "$RUNNER_TEMP/ffmpeg-version.txt"
+          "$bin/ffmpeg" -hide_banner -h encoder=libsvtav1 > "$RUNNER_TEMP/svtav1-help.txt"
+          cat "$RUNNER_TEMP/svtav1-help.txt"
+          grep -q 'yuv420p10le' "$RUNNER_TEMP/svtav1-help.txt"
+          "$bin/ffmpeg" -hide_banner -nostdin -f lavfi -i testsrc2=size=640x360:rate=24:duration=1 \
+            -pix_fmt yuv420p10le -c:v libsvtav1 -svtav1-params speed=fast -crf 30 -y "$RUNNER_TEMP/av1.mkv" > "$RUNNER_TEMP/av1.log" 2>&1
+          cat "$RUNNER_TEMP/av1.log"
+          grep -q 'SVT-AV1-Essential' "$RUNNER_TEMP/av1.log"
+          probe="$("$bin/ffprobe" -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt -of csv=p=0 "$RUNNER_TEMP/av1.mkv")"
+          echo "$probe"
+          test "$probe" = 'av1,yuv420p10le'
       - name: Check the venv runs on the managed Python
         shell: bash
         run: |
@@ -206,8 +227,8 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/vk-self-test
-          key: self-test-windows-${{ hashFiles('electron/vapoursynthCore.ts', 'electron/constants.ts', 'electron/dependencyManager.ts') }}
-      - name: Self-test the packaged executable (setup, script, vspipe into FFmpeg)
+          key: self-test-windows-${{ hashFiles('electron/vapoursynthCore.ts', 'electron/constants.ts', 'electron/dependencyManager.ts', 'electron/ffmpegBuild.ts', 'electron/ffmpegManager.ts') }}
+      - name: Self-test the packaged executable (setup, script, vspipe into FFmpeg, CPU AV1)
         shell: pwsh
         run: |
           $app = Start-Process -FilePath "$PWD/release/win-unpacked/Vapourkit.exe" -ArgumentList "--self-test=$env:RUNNER_TEMP\vk-self-test" -PassThru -NoNewWindow
@@ -216,6 +237,22 @@ jobs:
             throw 'Self-test did not finish within 15 minutes'
           }
           if ($app.ExitCode -ne 0) { throw "Self-test failed with exit code $($app.ExitCode)" }
+      - name: Check the pinned FFmpeg build (SVT-AV1-Essential)
+        shell: pwsh
+        run: |
+          $bin = "$env:RUNNER_TEMP\vk-self-test\ffmpeg\bin"
+          Get-Content "$env:RUNNER_TEMP\vk-self-test\ffmpeg\.vapourkit-ffmpeg-build"
+          & "$bin\ffmpeg.exe" -hide_banner -version | Select-Object -First 1
+          $help = & "$bin\ffmpeg.exe" -hide_banner -h encoder=libsvtav1 | Out-String
+          $help
+          if ($help -notmatch 'yuv420p10le') { throw 'libsvtav1 does not take yuv420p10le' }
+          $log = & "$bin\ffmpeg.exe" -hide_banner -nostdin -f lavfi -i testsrc2=size=640x360:rate=24:duration=1 -pix_fmt yuv420p10le -c:v libsvtav1 -svtav1-params speed=fast -crf 30 -y "$env:RUNNER_TEMP\av1.mkv" 2>&1 | Out-String
+          $log
+          if ($LASTEXITCODE -ne 0) { throw "AV1 encode failed with $LASTEXITCODE" }
+          if ($log -notmatch 'SVT-AV1-Essential') { throw 'libsvtav1 is not SVT-AV1-Essential' }
+          $probe = (& "$bin\ffprobe.exe" -v error -select_streams v:0 -show_entries stream=codec_name,pix_fmt -of csv=p=0 "$env:RUNNER_TEMP\av1.mkv" | Out-String).Trim()
+          $probe
+          if ($probe -ne 'av1,yuv420p10le') { throw "Unexpected AV1 output: $probe" }
       - name: Show the self-test log
         if: failure()
         shell: pwsh

@@ -5,12 +5,15 @@
 // machine". It runs the same code a user's first render does:
 //
 //   1. core setup into the data folder (Python, VapourSynth, BestSource,
-//      FFmpeg on Windows), skipped when that folder already has it;
-//   2. a 10-frame synthetic clip made with FFmpeg;
-//   3. a script from the real generator with CPU-only filters;
-//   4. the real UpscaleExecutor, vspipe into FFmpeg (the default libx264);
-//   5. ffprobe counts the output's frames;
-//   6. on Windows, that VapourSynth still has core.avs, which AviSynth
+//      the pinned FFmpeg build), skipped when that folder already has it; an
+//      FFmpeg that is not the pinned build is replaced, as at a user's launch;
+//   2. that FFmpeg's libsvtav1 is SVT-AV1-Essential and takes a speed;
+//   3. a 10-frame synthetic clip made with FFmpeg;
+//   4. a script from the real generator with CPU-only filters;
+//   5. the real UpscaleExecutor, vspipe into FFmpeg: the default libx264,
+//      then CPU AV1 from the simple settings (Essential, 10-bit);
+//   6. ffprobe counts each output's frames and checks the AV1 one's format;
+//   7. on Windows, that VapourSynth still has core.avs, which AviSynth
 //      plugin support depends on.
 //
 // The data folder defaults to <tmp>/vapourkit-self-test and is kept between
@@ -29,6 +32,8 @@ import { PATHS } from './constants';
 import { configManager } from './configManager';
 import { DependencyManager } from './dependencyManager';
 import { FFmpegManager } from './ffmpegManager';
+import { FFMPEG_BUILD } from './ffmpegBuild';
+import { DEFAULT_ENCODING } from './encodingSettings';
 import { VapourSynthScriptGenerator, type Filter } from './scriptGenerator';
 import { UpscaleExecutor } from './upscaleExecutor';
 import { probeVideo } from './videoUtils';
@@ -62,12 +67,33 @@ export async function runSelfTest(): Promise<number> {
     }
   }
 
+  // The launch check replaces an FFmpeg that is not the pinned build in the
+  // background; here it is awaited, so a cached data folder from an earlier
+  // pin (or none) is brought up to date the way a user's is.
+  const update = await FFmpegManager.ensureCurrent();
+  if (!await FFmpegManager.isCurrent()) {
+    console.error(`[self-test] FAIL: the pinned FFmpeg build (${FFMPEG_BUILD.id}) is not installed (update: ${update})`);
+    return 1;
+  }
+  step(`FFmpeg ${FFMPEG_BUILD.version} (${update})`);
+
   const ffmpeg = FFmpegManager.getFFmpegPath();
   const ffprobe = FFmpegManager.getFFprobePath();
   if (!ffmpeg || !ffprobe) {
     console.error('[self-test] FAIL: FFmpeg or ffprobe not found');
     return 1;
   }
+
+  step('checking libsvtav1 is SVT-AV1-Essential');
+  const essential = spawnSync(ffmpeg, [
+    '-hide_banner', '-nostdin', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=1',
+    '-pix_fmt', 'yuv420p10le', '-c:v', 'libsvtav1', '-svtav1-params', 'speed=faster', '-crf', '35', '-f', 'null', '-',
+  ], { encoding: 'utf8', timeout: 120000, windowsHide: true });
+  if (essential.status !== 0 || !/SVT-AV1-Essential/.test(essential.stderr) || !/faster \(\d+\)/.test(essential.stderr)) {
+    console.error(`[self-test] FAIL: libsvtav1 is not SVT-AV1-Essential or did not take speed=faster\n${essential.stderr || essential.error?.message || ''}`);
+    return 1;
+  }
+  step(essential.stderr.match(/SVT-AV1-Essential Encoder Lib \S+/)?.[0] ?? 'SVT-AV1-Essential');
 
   const work = path.join(PATHS.APP_DATA, 'self-test-run');
   await fs.emptyDir(work);
@@ -94,6 +120,8 @@ export async function runSelfTest(): Promise<number> {
     ],
   });
 
+  const av1Output = path.join(work, 'out-av1.mkv');
+  const savedEncoding = configManager.getEncodingSettings();
   try {
     step('rendering through vspipe and FFmpeg');
     const executor = new UpscaleExecutor(PATHS.VSPIPE, PATHS.PYTHON, null);
@@ -103,23 +131,35 @@ export async function runSelfTest(): Promise<number> {
       console.error(`[self-test] FAIL: the script did not evaluate\n${outputInfo.error}`);
       return 1;
     }
-    await executor.execute(script, output, clip, {
-      source: source.streams,
-      sourceTracks: source.display.tracks,
-      output: outputInfo,
+    const metadata = { source: source.streams, sourceTracks: source.display.tracks, output: outputInfo };
+    await executor.execute(script, output, clip, metadata);
+
+    // The script hands the encoder 8-bit; Essential takes only 10-bit, which
+    // the render arguments ask for (pixelFormatFixFor).
+    step('rendering CPU AV1 (SVT-AV1-Essential, speed faster)');
+    await configManager.setEncodingSettings({
+      ...DEFAULT_ENCODING,
+      simple: { codec: 'av1', encoder: 'software', preset: 'faster', quality: 35 },
     });
+    await new UpscaleExecutor(PATHS.VSPIPE, PATHS.PYTHON, null).execute(script, av1Output, clip, metadata);
   } finally {
+    await configManager.setEncodingSettings(savedEncoding).catch(() => false);
     await generator.cleanupScript(script).catch(() => {});
   }
 
-  const counted = spawnSync(ffprobe, [
-    '-v', 'error', '-count_frames', '-select_streams', 'v:0',
-    '-show_entries', 'stream=nb_read_frames', '-of', 'csv=p=0', output,
-  ], { encoding: 'utf8' });
-  const frames = Number.parseInt(counted.stdout.trim(), 10);
-  if (frames !== FRAMES) {
-    console.error(`[self-test] FAIL: expected ${FRAMES} frames in the output, ffprobe read ${counted.stdout.trim() || 'none'}\n${counted.stderr}`);
-    return 1;
+  let frames = 0;
+  for (const [file, expected] of [[output, 'h264,yuv420p'], [av1Output, 'av1,yuv420p10le']] as const) {
+    const counted = spawnSync(ffprobe, [
+      '-v', 'error', '-count_frames', '-select_streams', 'v:0',
+      '-show_entries', 'stream=codec_name,pix_fmt,nb_read_frames', '-of', 'csv=p=0', file,
+    ], { encoding: 'utf8' });
+    const [codec, pixelFormat, read] = counted.stdout.trim().split(',');
+    frames = Number.parseInt(read, 10);
+    if (frames !== FRAMES || `${codec},${pixelFormat}` !== expected) {
+      console.error(`[self-test] FAIL: expected ${FRAMES} frames of ${expected} in ${path.basename(file)}, ffprobe read ${counted.stdout.trim() || 'nothing'}\n${counted.stderr}`);
+      return 1;
+    }
+    step(`${path.basename(file)}: ${frames} frames, ${codec}, ${pixelFormat}`);
   }
 
   if (HOST === 'win32') {
