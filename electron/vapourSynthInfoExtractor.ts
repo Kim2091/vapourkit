@@ -5,7 +5,7 @@ import { setupVSEnvironment } from './utils';
 import { ErrorMessageHandler } from './errorMessageHandler';
 import { parseBestSourceProgress } from './bestSourceProgressParser';
 import { createEngineBuildTracker, type EngineBuildStatus } from './engineBuildProtocol';
-import { formatVapourSynthValidationError } from './vapourSynthErrorFormatter';
+import { cleanConsoleText, formatVapourSynthValidationError } from './vapourSynthErrorFormatter';
 import { createWorkloadSpawnOptions, terminateProcessTree } from './processLifecycle';
 import { parseVspipeInfo, type OutputInfo } from './vspipeInfo';
 
@@ -127,13 +127,14 @@ export class VapourSynthInfoExtractor {
 
       if (vspipe.stdout) {
         vspipe.stdout.on('data', (data: Buffer) => {
-          output += data.toString();
+          output += cleanConsoleText(data.toString());
         });
       }
 
       if (vspipe.stderr) {
         vspipe.stderr.on('data', (data: Buffer) => {
-          const text = data.toString();
+          // ONNX Runtime's UTF-16 warnings would read spaced out in the log.
+          const text = cleanConsoleText(data.toString());
           output += text;
           stderrOutput += text;
           buildTracker.push(text);

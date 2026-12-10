@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatVapourSynthValidationError } from './vapourSynthErrorFormatter';
+import { cleanConsoleText, formatVapourSynthValidationError, knownFailureCause } from './vapourSynthErrorFormatter';
 import { describeApi3PluginError } from './vapoursynthCore';
 
 describe('formatVapourSynthValidationError', () => {
@@ -77,5 +77,32 @@ describe('formatVapourSynthValidationError', () => {
       `${describeApi3PluginError(output)}\n\nScript evaluation failed:\n` +
       'Python exception: No attribute with the name ort exists. Did you mistype a plugin namespace or forget to install a plugin?',
     );
+  });
+});
+
+describe('output from ONNX Runtime and the GPU backends', () => {
+  const utf16 = (text: string) => text.split('').map(c => `${c}\0`).join('');
+  const directMlRefusal = 'Exception during initialization: D:\\a\\_work\\onnxruntime\\core\\providers\\dml\\DmlExecutionProvider\\src\\AbiCustomRegistry.cpp(519)\\onnxruntime.dll!00007FFB: '
+    + '(caller: 00007FFB) Exception(1) tid(3e4c) 80070057 The parameter is incorrect.';
+
+  it('reads UTF-16 and coloured warnings as plain text', () => {
+    expect(cleanConsoleText(utf16('\x1b[0;93m2026-12-10 [W:onnxruntime] warning\x1b[m'))).toBe('2026-12-10 [W:onnxruntime] warning');
+    expect(cleanConsoleText('plain\ntext')).toBe('plain\ntext');
+  });
+
+  it('leads a validation or preview error with the plain cause, and keeps the output after it', () => {
+    const message = formatVapourSynthValidationError(`${utf16('[W:onnxruntime] note\n')}Python exception: ${directMlRefusal}`);
+    expect(message).toMatch(/^DirectML could not start this model/);
+    expect(message).toContain('AbiCustomRegistry.cpp(519)');
+    expect(message).not.toContain('\0');
+  });
+
+  it('knows a GPU out of memory, a DirectML refusal and MIGraphX failing to start, and nothing else', () => {
+    expect(knownFailureCause(directMlRefusal)).toMatch(/^DirectML could not start/);
+    expect(knownFailureCause(utf16(directMlRefusal))).toMatch(/^DirectML could not start/);
+    expect(knownFailureCause('CUDA_ERROR_OUT_OF_MEMORY')).toMatch(/ran out of video memory/);
+    expect(knownFailureCause('vsmigx: failed to preload C:\\x\\amdhip64_6.dll')).toMatch(/^MIGraphX could not start/);
+    expect(knownFailureCause('Python exception: No module named foo')).toBeNull();
+    expect(knownFailureCause('Error: 80070057 The parameter is incorrect.')).toBeNull();
   });
 });

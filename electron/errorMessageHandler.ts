@@ -2,16 +2,10 @@ import { filterFailureHint } from './filterDiagnostics';
 // electron/errorMessageHandler.ts
 import { logger } from './logger';
 import { api3PluginCanBeTheCause, describeApi3PluginError } from './vapoursynthCore';
-import { stripPluginLoadWarnings } from './vapourSynthErrorFormatter';
+import { cleanConsoleText, knownFailureCause, stripPluginLoadWarnings } from './vapourSynthErrorFormatter';
 import { describeNvencDriverError, parseNvencDriverError } from './nvencCheck';
 
 const STDERR_LOG_TAIL = 16 * 1024;
-
-const GPU_OUT_OF_MEMORY = new RegExp([
-  '8007000E', 'E_OUTOFMEMORY', 'out of memory', 'CUDA_ERROR_OUT_OF_MEMORY',
-  'cudaErrorMemoryAllocation', 'hipErrorOutOfMemory', 'std::bad_alloc',
-  'failed to allocate',
-].join('|'), 'i');
 
 const FFMPEG_BANNER_LINE = /^\s*(ffmpeg version |built with |configuration: |lib(avutil|avcodec|avformat|avdevice|avfilter|swscale|swresample|postproc)\s+\d)/;
 
@@ -30,35 +24,15 @@ export class ErrorMessageHandler {
 
     // ONNX Runtime writes UTF-16 on Windows, which arrives with a NUL after
     // every character and would defeat every pattern below.
-    stderr = stderr.replace(/\0/g, '');
+    stderr = cleanConsoleText(stderr);
 
     // The end of the output holds the error; the whole buffer can be a
     // megabyte of runtime chatter.
     logger.error('End of stderr output:', stderr.slice(-STDERR_LOG_TAIL));
 
-    // The hex code is never localised, unlike the text around it.
-    if (GPU_OUT_OF_MEMORY.test(stderr)) {
-      return 'The GPU ran out of video memory running this model. Try a lower number of streams, '
-        + 'an FP16 model, a smaller input resolution, or the Tile step before the model, '
-        + 'and close other programs that use the GPU.';
-    }
-
-    // DirectML refusing an operation of the model as the session starts
-    // (its custom operator registry answers E_INVALIDARG). A tensor with
-    // more than 8 dimensions is one model that does this.
-    if (/AbiCustomRegistry\.cpp\(\d+\)/.test(stderr) && /80070057|parameter is incorrect/i.test(stderr)) {
-      return 'DirectML could not start this model: it refused one of the model\'s operations ("The parameter is incorrect"). '
-        + 'The model uses something DirectML can\'t run, for example a tensor with more than 8 dimensions. '
-        + 'Another backend, or a model exported differently, may work.';
-    }
-
-    // vsmigx loads the HIP runtime lazily, on the first MIGraphX call. When
-    // the GPU or driver can't run it, the load failure kills vspipe outright
-    // (no Python exception), leaving only this line to go on.
-    if (/vsmigx: failed to preload .*amdhip64/i.test(stderr)) {
-      return 'MIGraphX could not start the AMD HIP runtime. This GPU or driver is not supported by MIGraphX ' +
-        '(it needs an RX 6800 / RDNA3 or newer GPU and a current AMD driver). Switch the inference backend to DirectML or NCNN.';
-    }
+    // GPU memory, DirectML refusing the model, MIGraphX unable to start.
+    const cause = knownFailureCause(stderr);
+    if (cause) return cause;
 
     // A refused API 3 plugin surfaces as "No attribute with the name ort
     // exists", which names the wrong cause. Its notices alone are not the

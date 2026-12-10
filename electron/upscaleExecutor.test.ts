@@ -83,7 +83,23 @@ describe('stopping an upscale before it spawns', () => {
     const executor = new UpscaleExecutor('/vs/vspipe', '/py');
     const run = executor.execute('/s.vpy', '/out.mkv', '/in.mkv', probes({ ...okInfo, resolution: null, error: 'Python exception: no module' }));
 
-    await expect(run).rejects.toThrow('Python exception: no module');
+    await expect(run).rejects.toThrow('VapourSynth Error: no module');
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
+  it('gives a model DirectML refuses at the probe the same plain sentence as a failed render', async () => {
+    // The tester's case: the session fails while the script is evaluated, and
+    // onnxruntime's warning arrives as UTF-16 (a NUL after every character).
+    const utf16 = (text: string) => text.split('').map(c => `${c}\0`).join('');
+    const error = utf16('\x1b[0;93m2026-12-10 12:55:01 [W:onnxruntime:, session_state.cc:1280] Some nodes were not assigned\x1b[m\n')
+      + "Python exception: operator (): 'ortapi->CreateSessionFromArray(...)' failed: Exception during initialization: "
+      + 'D:\\a\\vs-wheels\\onnxruntime\\core\\providers\\dml\\DmlExecutionProvider\\src\\AbiCustomRegistry.cpp(519)\\onnxruntime.dll!00007FFB: '
+      + '(caller: 00007FFB) Exception(1) tid(3e4c) 80070057 The parameter is incorrect.\n';
+    const executor = new UpscaleExecutor('/vs/vspipe', '/py');
+    const run = executor.execute('/s.vpy', '/out.mkv', '/in.mkv', probes({ ...okInfo, resolution: null, error }));
+
+    await expect(run).rejects.toThrow(/^VapourSynth Error: DirectML could not start this model/);
+    await expect(run).rejects.not.toThrow(/\0|ortapi/);
     expect(spawn).not.toHaveBeenCalled();
   });
 });

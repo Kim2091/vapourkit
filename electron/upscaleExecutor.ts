@@ -15,6 +15,7 @@ import { PATHS } from './constants';
 import { setupVSEnvironment, pollGpuStats, GpuStats } from './utils';
 import { FFmpegManager } from './ffmpegManager';
 import { ErrorMessageHandler, ReportedRunError } from './errorMessageHandler';
+import { cleanConsoleText } from './vapourSynthErrorFormatter';
 import type { VideoMetadata } from './videoMetadataExtractor';
 import type { ContainerTrack } from './mediaTracks';
 import { VapourSynthInfoExtractor, OutputInfo } from './vapourSynthInfoExtractor';
@@ -196,7 +197,10 @@ export class UpscaleExecutor {
     await this.validateExecutables();
 
     if (outputInfo.error) {
-      const errorMsg = ErrorMessageHandler.formatUserErrorMessage('VapourSynth Error', outputInfo.error);
+      // A model that fails to start (DirectML refusing it, say) fails here,
+      // while the script is evaluated, so the probe's error gets the same
+      // plain sentence a failed render gets.
+      const errorMsg = ErrorMessageHandler.formatUserErrorMessage('VapourSynth Error', ErrorMessageHandler.extractErrorMessage(outputInfo.error));
       logger.errorWithDialog('VapourSynth Error', errorMsg);
       throw new Error(errorMsg);
     }
@@ -519,8 +523,9 @@ export class UpscaleExecutor {
     // Monitor vspipe stderr
     if (vspipe.stderr) {
       vspipe.stderr.on('data', (data: Buffer) => {
-        // ONNX Runtime writes UTF-16 on Windows, a NUL after every character.
-        const output = data.toString().replace(/\0/g, '');
+        // ONNX Runtime writes UTF-16 on Windows, a NUL after every character,
+        // and colours its warnings.
+        const output = cleanConsoleText(data.toString());
         // The error is at the end, so the buffer keeps the newest output.
         vspipeStderrBuffer = (vspipeStderrBuffer + output).slice(-MAX_STDERR_BUFFER_SIZE);
         buildTracker.push(output);
