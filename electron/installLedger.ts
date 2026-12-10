@@ -134,12 +134,59 @@ export async function readUpdateReport(): Promise<UpdateReport | null> {
 }
 
 /**
- * Records where an old portable swap left the user's files beside the exe,
- * for the update to `toVersion`. Written at once: the confirm that follows
- * lets the old swap finish, and the notice must not miss it.
+ * Records what an update did with the user's own files beside the exe (an
+ * old portable swap's, rescueFromOldSwap; or the new swap's renames), for the
+ * update from `fromVersion` to `toVersion`. Written at once: the confirm that
+ * follows lets the swap finish, and the notice must not miss it.
+ *
+ * The report is started here too when this update has none yet. Otherwise
+ * only a launch with a set-up data folder writes one (dependencyManager.ts),
+ * so an install that was never set up, or one whose stored version is lost,
+ * would update without ever saying where the user's files went.
  */
-export function recordFilesBesideApp(files: FilesBesideApp, toVersion: string): void {
-  fs.outputJsonSync(besideAppPath(), { toVersion, files }, { spaces: 2 });
+export function recordFilesBesideApp(files: FilesBesideApp, fromVersion: string | null, toVersion: string): void {
+  fs.outputJsonSync(besideAppPath(), { fromVersion, toVersion, files }, { spaces: 2 });
+  let existing: UpdateReport | null = null;
+  try {
+    existing = fs.readJsonSync(reportPath()) as UpdateReport;
+  } catch {
+    // None yet.
+  }
+  if (existing?.toVersion === toVersion) return;
+  fs.outputJsonSync(reportPath(), mergedReport(existing, emptyReportDraft(), fromVersion, toVersion, false), { spaces: 2 });
+}
+
+/**
+ * `existing` extended by one launch's work. `dataFolderKept`: this launch
+ * found a set-up data folder and brought it up to date, so the notice may
+ * say nothing was set up again. Once said for an update it stays said.
+ */
+export function mergedReport(
+  existing: UpdateReport | null,
+  draft: UpdateReportDraft,
+  fromVersion: string | null,
+  toVersion: string,
+  dataFolderKept: boolean,
+  now: Date = new Date(),
+): UpdateReport {
+  const union = (a: string[] = [], b: string[]) => [...new Set([...a, ...b])].sort();
+  const report: UpdateReport = {
+    fromVersion: existing ? existing.fromVersion : fromVersion,
+    toVersion,
+    createdAt: existing?.createdAt ?? now.toISOString(),
+    seen: existing?.toVersion === toVersion ? existing.seen : false,
+    templatesAdded: union(existing?.templatesAdded, draft.templatesAdded),
+    templatesUpdated: union(existing?.templatesUpdated, draft.templatesUpdated),
+    templatesRemoved: union(existing?.templatesRemoved, draft.templatesRemoved),
+    packagesInstalled: union(existing?.packagesInstalled, draft.packagesInstalled),
+    pluginsUpdated: union(existing?.pluginsUpdated, draft.pluginsUpdated),
+    scriptsUpdated: union(existing?.scriptsUpdated, draft.scriptsUpdated),
+    scriptsKept: union(existing?.scriptsKept, draft.scriptsKept),
+  };
+  // Reports written before this field existed came only from set-up launches.
+  const keptBefore = existing ? existing.dataFolderKept !== false : false;
+  report.dataFolderKept = dataFolderKept || keptBefore;
+  return report;
 }
 
 /**
@@ -153,26 +200,15 @@ export async function mergeUpdateReport(
   toVersion: string,
 ): Promise<void> {
   const existing = await readUpdateReport();
-  const union = (a: string[] = [], b: string[]) => [...new Set([...a, ...b])].sort();
-  const report: UpdateReport = {
-    fromVersion: existing ? existing.fromVersion : fromVersion,
-    toVersion,
-    createdAt: existing?.createdAt ?? new Date().toISOString(),
-    seen: existing?.toVersion === toVersion ? existing.seen : false,
-    templatesAdded: union(existing?.templatesAdded, draft.templatesAdded),
-    templatesUpdated: union(existing?.templatesUpdated, draft.templatesUpdated),
-    templatesRemoved: union(existing?.templatesRemoved, draft.templatesRemoved),
-    packagesInstalled: union(existing?.packagesInstalled, draft.packagesInstalled),
-    pluginsUpdated: union(existing?.pluginsUpdated, draft.pluginsUpdated),
-    scriptsUpdated: union(existing?.scriptsUpdated, draft.scriptsUpdated),
-    scriptsKept: union(existing?.scriptsKept, draft.scriptsKept),
-  };
-  await writeJsonAtomic(reportPath(), report);
+  await writeJsonAtomic(reportPath(), mergedReport(existing, draft, fromVersion, toVersion, true));
 }
 
 export async function markUpdateReportSeen(): Promise<void> {
   const report = await readUpdateReport();
-  if (report && !report.seen) await writeJsonAtomic(reportPath(), { ...report, seen: true });
+  if (!report || report.seen) return;
+  // besideApp is joined on read (readUpdateReport), not stored in the report.
+  const { besideApp: _joined, ...stored } = report;
+  await writeJsonAtomic(reportPath(), { ...stored, seen: true });
 }
 
 export async function clearUpdateReport(): Promise<void> {

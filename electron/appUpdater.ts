@@ -34,7 +34,10 @@ import {
   takeSwapResult,
   writeSwapPlan,
   type PendingSwap,
+  type SwapPaths,
+  type SwapPlan,
 } from './portableSwap';
+import { stripBom } from './textFile';
 import { recordFilesBesideApp } from './installLedger';
 import { addStartupNotice } from './startupNotices';
 import type { FilesBesideApp } from './ipc/types';
@@ -226,6 +229,25 @@ export function filesNotPutBackNotice(files: FilesBesideApp): { title: string; m
   return null;
 }
 
+/** What the swap's plan renames of the user's once it is confirmed (planSwap's keepAside). */
+export function plannedRenames(paths: Pick<SwapPaths, 'plan'>): { name: string; as: string }[] {
+  try {
+    const plan = JSON.parse(stripBom(fs.readFileSync(paths.plan, 'utf8'))) as Partial<SwapPlan>;
+    return (plan.keepAside ?? []).filter(entry => entry && typeof entry.name === 'string' && typeof entry.as === 'string');
+  } catch {
+    return [];
+  }
+}
+
+/** For the update notice; it opens once setup is complete, whether or not it was before the update. */
+function recordBesideApp(files: FilesBesideApp, pending: PendingSwap): void {
+  try {
+    recordFilesBesideApp(files, pending.from, pending.version);
+  } catch (error) {
+    logger.warn('Could not record the moved files for the update notice:', error);
+  }
+}
+
 /**
  * At startup, for the portable build: confirms a swap that started this
  * version once its window has loaded, or tells the user about one that was
@@ -250,13 +272,16 @@ export function settlePortableSwap(window: BrowserWindow): void {
         return;
       }
       if (rescue.report) {
-        try {
-          recordFilesBesideApp(rescue.report, pending.version);
-        } catch (error) {
-          logger.warn('Could not record the moved files for the update notice:', error);
-        }
+        recordBesideApp(rescue.report, pending);
         const notice = filesNotPutBackNotice(rescue.report);
         if (notice) addStartupNotice(notice);
+      }
+    } else {
+      // This build's own script: once confirmed, it puts back, renamed,
+      // whatever of the user's the new build took the name of.
+      const renamed = plannedRenames(paths);
+      if (renamed.length > 0) {
+        recordBesideApp({ folder: dir, restored: [], renamed, kept: [], keptIn: null, backupKeptIn: null }, pending);
       }
     }
     window.webContents.once('did-finish-load', () => {

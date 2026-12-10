@@ -122,6 +122,8 @@ export interface UpdateReport {
   scriptsKept: string[];
   /** The user's files beside the exe that an old portable swap moved, and where they are now */
   besideApp?: FilesBesideApp;
+  /** False when no set-up data folder was brought up to date for this update; absent means true */
+  dataFolderKept?: boolean;
 }
 
 /** An edited filter template the update left for the user; see electron/templateReconcile.ts. */

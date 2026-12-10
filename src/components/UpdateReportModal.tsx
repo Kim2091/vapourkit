@@ -103,12 +103,16 @@ const DoneRow = memo<{ label: string; items: string[]; format?: (item: string) =
  */
 export const FilesBesideAppSection = memo<{ files: FilesBesideApp }>(({ files }) => {
   const notBack = files.kept.length > 0 || files.backupKeptIn !== null;
+  // This version's own update moves only files the new version has a name for.
+  const onlyRenamed = !notBack && files.restored.length === 0;
   return (
     <section>
       <SectionHeader icon={FolderOpen} title="Your files beside Vapourkit.exe" />
       <p className="px-4 py-2.5 border-b border-ink-900 text-[11px] leading-relaxed text-ink-400">
-        The version you updated from moves everything beside Vapourkit.exe out of the way while it updates, and would
-        have removed your own files with its old files. {notBack ? 'Most of them were moved back; nothing was deleted.' : 'They were all moved back.'}
+        {onlyRenamed
+          ? 'The new version has files with the same names as some of yours, so yours were kept beside them under a new name. Nothing was deleted.'
+          : <>The version you updated from moves everything beside Vapourkit.exe out of the way while it updates, and would
+            have removed your own files with its old files. {notBack ? 'Most of them were moved back; nothing was deleted.' : 'They were all moved back.'}</>}
       </p>
       <DoneRow label="Put back where they were" items={files.restored} />
       <DoneRow
@@ -132,6 +136,30 @@ export const FilesBesideAppSection = memo<{ files: FilesBesideApp }>(({ files })
         </div>
       )}
     </section>
+  );
+});
+
+/**
+ * The notice's first lines: what was kept. Says nothing was set up again
+ * only when a set-up data folder was brought up to date for this update.
+ */
+export const UpdateSummary = memo<{ report: UpdateReport }>(({ report }) => {
+  const dataKept = report.dataFolderKept !== false;
+  const from = report.fromVersion ? `Updated from ${report.fromVersion}.` : '';
+  return (
+    <div className="px-4 py-3 border-b border-ink-900 flex items-start gap-3">
+      <CheckCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-ok-400" />
+      <div className="min-w-0 flex-1">
+        <p className="text-[12.5px] font-medium text-ok-400">
+          {dataKept ? `${from ? `${from} ` : ''}Nothing was set up again.` : from || `Updated to ${report.toVersion}.`}
+        </p>
+        {dataKept && (
+          <p className="text-[11px] leading-relaxed text-ink-500 mt-0.5">
+            The data folder was kept as it was: your settings, workflows, custom filters, models, TensorRT engines and Python environment.
+          </p>
+        )}
+      </div>
+    </div>
   );
 });
 
@@ -194,19 +222,7 @@ export const UpdateReportModal = memo<UpdateReportModalProps>(({ show, onClose }
       className="max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col"
     >
       <div className="flex-1 overflow-y-auto">
-        {report && (
-        <div className="px-4 py-3 border-b border-ink-900 flex items-start gap-3">
-          <CheckCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-ok-400" />
-          <div className="min-w-0 flex-1">
-            <p className="text-[12.5px] font-medium text-ok-400">
-              {report?.fromVersion ? `Updated from ${report.fromVersion}. Nothing was set up again.` : 'Nothing was set up again.'}
-            </p>
-            <p className="text-[11px] leading-relaxed text-ink-500 mt-0.5">
-              The data folder was kept as it was: your settings, workflows, custom filters, models, TensorRT engines and Python environment.
-            </p>
-          </div>
-        </div>
-        )}
+        {report && <UpdateSummary report={report} />}
 
         {report?.besideApp && <FilesBesideAppSection files={report.besideApp} />}
 
@@ -223,7 +239,7 @@ export const UpdateReportModal = memo<UpdateReportModalProps>(({ show, onClose }
           </section>
         )}
 
-        {report && (
+        {report && report.dataFolderKept !== false && (
           <section className={decisions.length > 0 ? 'mt-2 border-t border-ink-700' : ''}>
             <SectionHeader icon={PackageCheck} title="Done automatically" />
             {nothingElse ? (

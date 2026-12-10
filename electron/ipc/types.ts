@@ -49,6 +49,13 @@ export interface UpdateReport {
    * rescueFromOldSwap in portableSwap.ts. Absent when the update moved none.
    */
   besideApp?: FilesBesideApp;
+  /**
+   * A launch with a set-up data folder brought it up to date for this update,
+   * so nothing was set up again. False when the report was started only to
+   * say where the user's files beside the exe went (an install not set up
+   * yet, say); absent in reports from before this field (those were all true).
+   */
+  dataFolderKept?: boolean;
 }
 
 /** Where an old portable swap's moves left the user's own files beside the exe. */

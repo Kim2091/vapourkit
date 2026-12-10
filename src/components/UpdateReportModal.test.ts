@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { FilesBesideAppSection } from './UpdateReportModal';
-import type { FilesBesideApp } from '../electron';
+import { FilesBesideAppSection, UpdateSummary } from './UpdateReportModal';
+import type { FilesBesideApp, UpdateReport } from '../electron';
 
 const base: FilesBesideApp = {
   folder: 'C:\\Apps\\Vapourkit',
@@ -37,5 +37,37 @@ describe('files beside the exe in the update notice', () => {
     const html = render({ ...base, backupKeptIn });
     expect(html).not.toContain('They were all moved back.');
     expect(html).toContain(backupKeptIn);
+  });
+});
+
+describe('the update notice\'s summary', () => {
+  const report: UpdateReport = {
+    fromVersion: '2.2.0-RC2', toVersion: '2.2.0', createdAt: '2026-12-10T09:14:00.000Z', seen: false,
+    templatesAdded: [], templatesUpdated: [], templatesRemoved: [], packagesInstalled: [], pluginsUpdated: [],
+    scriptsUpdated: [], scriptsKept: [],
+  };
+  const summary = (r: UpdateReport) => renderToStaticMarkup(createElement(UpdateSummary, { report: r }));
+
+  it('says nothing was set up again when a set-up data folder was kept', () => {
+    const html = summary({ ...report, dataFolderKept: true });
+    expect(html).toContain('Updated from 2.2.0-RC2. Nothing was set up again.');
+    expect(html).toContain('The data folder was kept as it was');
+    // Reports from before the field were all from set-up launches.
+    expect(summary(report)).toContain('Nothing was set up again.');
+  });
+
+  it('claims nothing about the data folder for an install that was not set up when it updated', () => {
+    const html = summary({ ...report, dataFolderKept: false });
+    expect(html).toContain('Updated from 2.2.0-RC2.');
+    expect(html).not.toContain('Nothing was set up again');
+    expect(html).not.toContain('data folder');
+  });
+});
+
+describe('files the new update renamed', () => {
+  it('says why they were renamed, without talking about the old update', () => {
+    const html = render({ ...base, restored: [] });
+    expect(html).toContain('same names as some of yours');
+    expect(html).not.toContain('version you updated from');
   });
 });

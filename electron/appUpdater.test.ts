@@ -9,7 +9,10 @@ vi.mock('./modelHandlers', () => ({ isModelOperationActive: () => state.building
 vi.mock('./pip', () => ({ pipLockHolder: () => state.pip }));
 vi.mock('./updateChecker', () => ({ getLastFoundRelease: () => null }));
 
-import { checksumFor, filesNotPutBackNotice, installBlocker } from './appUpdater';
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
+import { checksumFor, filesNotPutBackNotice, installBlocker, plannedRenames } from './appUpdater';
 
 describe('checksumFor', () => {
   const hashA = 'a'.repeat(64);
@@ -64,5 +67,21 @@ describe('filesNotPutBackNotice', () => {
   it('names the kept backup folder when files could not be moved at all', () => {
     const backupKeptIn = 'C:\\Apps\\Vapourkit\\.vapourkit-update\\kept-2026-12-10-07-30-00-backup';
     expect(filesNotPutBackNotice({ ...base, backupKeptIn })?.detail).toContain(backupKeptIn);
+  });
+});
+
+describe('plannedRenames', () => {
+  it('lists what the new swap puts back renamed once confirmed, for the update notice', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'vk-plan-'));
+    try {
+      const plan = path.join(dir, 'plan.json');
+      expect(plannedRenames({ plan })).toEqual([]);
+      fs.writeFileSync(plan, `﻿${JSON.stringify({ moveOut: ['Vapourkit.exe', 'README.txt'], keepAside: [{ name: 'README.txt', as: 'README (before update).txt' }] })}`);
+      expect(plannedRenames({ plan })).toEqual([{ name: 'README.txt', as: 'README (before update).txt' }]);
+      fs.writeFileSync(plan, '{not json');
+      expect(plannedRenames({ plan })).toEqual([]);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
