@@ -9,6 +9,7 @@ Save the current setup as a named profile, such as "Fast" or "Max quality", and 
 - Profiles apply to whatever the window shows: the project, or the queue item being edited. To switch a pending queue item without opening it, use the profile button on its row. Queue rows show the profile each item matches.
 - Manage profiles to rename, update, delete, export to a `.vkprofile` file and import. An imported profile finds your copy of each model by name, whatever its precision or format. Models you don't have are listed so you can pick a replacement.
 - Profiles are kept in `profiles.json` in the config folder. A profile that can't be read is hidden but kept in the file, and a file from a newer Vapourkit is never written over.
+- **Fixed since RC2:** with Windows display scaling at 150% (a 1186-pixel-wide window, say) or a narrow window, the title bar and the bar at the bottom ran past the right edge, hiding the GPU meter, Start benchmark or Start processing. On narrower windows the buttons there now show only their icons (with the name on hover), and the wordmark and meter bars make room, so both bars fit down to the smallest window size.
 
 ### Cut a video and process each part differently
 The track editor replaces Segment. Click **Tracks** in the timeline bar to cut the loaded video into clips, then give each clip its own steps: a heavier denoise on a grainy scene, a different grade on a flashback.

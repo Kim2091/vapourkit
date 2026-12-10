@@ -68,7 +68,7 @@ export const ProfileSwitcher = memo<ProfileSwitcherProps>(({
         aria-expanded={open}
       >
         <Layers className="w-3.5 h-3.5 flex-shrink-0" />
-        <span className="font-display text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-500 flex-shrink-0">Profile</span>
+        <span className="hidden xl:inline font-display text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-500 flex-shrink-0">Profile</span>
         <span className={`truncate font-semibold ${state.activeId ? '' : 'text-ink-200'}`}>{state.label}</span>
         <ChevronDown className={`w-3.5 h-3.5 flex-shrink-0 text-ink-500 transition-transform ${open ? 'rotate-180' : ''}`} />
       </button>

@@ -78,13 +78,20 @@ const formatEta = (seconds: number) => {
 };
 
 const Stat = ({ label, value }: { label?: string; value: string }) => (
-  <span className="flex items-baseline gap-1.5 text-[12.5px] text-ink-400 whitespace-nowrap">
-    {label && <span>{label}</span>}
+  <span className="flex items-baseline gap-1.5 text-[12.5px] text-ink-400 whitespace-nowrap flex-shrink-0">
+    {label && <span className="hidden lg:inline">{label}</span>}
     <span className="font-medium text-ink-200 tabular-nums">{value}</span>
   </span>
 );
 
 const Divider = () => <span className="w-px h-3.5 bg-ink-750 flex-shrink-0" />;
+
+/**
+ * A secondary button's words: shown from 1280 px wide, the icon alone below,
+ * so the bar fits down to the window's minimum width (900 px) with Start
+ * processing always in view. The button's title and aria-label say it then.
+ */
+const Label = ({ children }: { children: string }) => <span className="hidden xl:inline">{children}</span>;
 
 const BTN = 'h-8 px-3 rounded-md inline-flex items-center gap-2 text-[12.5px] font-semibold border transition-colors flex-shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500 disabled:cursor-not-allowed';
 const BTN_SECONDARY = `${BTN} bg-ink-850 border-ink-750 text-ink-300 hover:bg-ink-800 hover:border-ink-700 disabled:opacity-40`;
@@ -140,7 +147,7 @@ export const ActionBar = memo(function ActionBar({
       : { label: upscaleProgress?.message || 'Ready', tone: 'border-ink-750 bg-ink-850 text-ink-400' };
 
   return (
-    <div className="h-[52px] flex-shrink-0 relative flex items-center gap-3 px-4 bg-ink-900 border-t border-ink-800">
+    <div className="h-[52px] flex-shrink-0 relative flex items-center gap-2 xl:gap-3 px-3 xl:px-4 bg-ink-900 border-t border-ink-800">
       {/* Progress is the bar's top edge — it costs no height of its own */}
       {percent !== undefined && (
         <span
@@ -154,7 +161,7 @@ export const ActionBar = memo(function ActionBar({
         />
       )}
 
-      <span className={`inline-flex items-center gap-2 h-[26px] px-2.5 rounded-md border text-[12px] font-medium flex-shrink-0 max-w-[280px] ${state.tone}`}>
+      <span className={`inline-flex items-center gap-2 h-[26px] px-2.5 rounded-md border text-[12px] font-medium min-w-[70px] max-w-[180px] lg:max-w-[240px] xl:max-w-[280px] ${state.tone}`} title={state.label}>
         {isProcessing && !isStopping && <Play className="w-3.5 h-3.5 flex-shrink-0" />}
         {isStopping && <Loader2 className="w-3.5 h-3.5 flex-shrink-0 animate-spin" />}
         <span className="truncate">{state.label}</span>
@@ -178,13 +185,13 @@ export const ActionBar = memo(function ActionBar({
 
       {showNoFiltersWarning && (
         <span
-          className="inline-flex items-center gap-2 h-[26px] px-2.5 rounded-md border border-warn-500/40 bg-warn-500/12 text-warn-400 text-[12px] flex-shrink-0"
+          className="inline-flex items-center gap-2 h-[26px] px-2.5 rounded-md border border-warn-500/40 bg-warn-500/12 text-warn-400 text-[12px] min-w-0"
           title={partialUnfiltered
             ? `${unfilteredClipCount} clip${unfilteredClipCount === 1 ? '' : 's'} on the timeline will be re-encoded without any filters`
             : 'No filters are enabled — the video will only be re-encoded with your current settings'}
         >
           <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
-          <span className="truncate">
+          <span className="truncate hidden lg:inline">
             {partialUnfiltered
               ? `${unfilteredClipCount} clip${unfilteredClipCount === 1 ? '' : 's'} without filters`
               : 'No filters — re-encode only'}
@@ -214,10 +221,11 @@ export const ActionBar = memo(function ActionBar({
             : 'bg-transparent border-transparent text-ink-400 hover:text-ink-200 hover:bg-ink-850'
         }`}
         aria-pressed={showConsole}
+        aria-label="Console"
         title={showConsole ? 'Hide console' : 'Show console'}
       >
         <Terminal className="w-4 h-4" />
-        Console
+        <Label>Console</Label>
       </button>
 
       {!isProcessing && (
@@ -240,11 +248,12 @@ export const ActionBar = memo(function ActionBar({
                 ? `Error: ${validationError}`
                 : 'Validate the current workflow by processing the first 5 seconds'
           }
+          aria-label={isValidating ? 'Cancel validation' : 'Validate'}
         >
           {isValidating ? <><XCircle className="w-4 h-4" />Cancel</>
-            : validationStatus === 'success' ? <><CheckCircle className="w-4 h-4" />Valid</>
-            : validationStatus === 'error' ? <><AlertCircle className="w-4 h-4" />Failed</>
-            : <><CheckCircle className="w-4 h-4" />Validate</>}
+            : validationStatus === 'success' ? <><CheckCircle className="w-4 h-4" /><Label>Valid</Label></>
+            : validationStatus === 'error' ? <><AlertCircle className="w-4 h-4" /><Label>Failed</Label></>
+            : <><CheckCircle className="w-4 h-4" /><Label>Validate</Label></>}
         </button>
       )}
 
@@ -267,12 +276,13 @@ export const ActionBar = memo(function ActionBar({
             : chainPreviewOpen
               ? 'Close the chain preview'
               : 'Preview each step of the chain, at full resolution, in the app'}
+          aria-label={chainPreviewOpen ? 'Close the chain preview' : 'Inspect'}
         >
           {/* Opening can sit in an engine build for minutes, so this stays a
               live control rather than a disabled spinner. */}
           {isOpeningChainPreview
             ? <><Loader2 className="w-4 h-4 animate-spin" />Cancel</>
-            : <><Layers className="w-4 h-4" />{chainPreviewOpen ? 'Close' : 'Inspect'}</>}
+            : <><Layers className="w-4 h-4" /><Label>{chainPreviewOpen ? 'Close' : 'Inspect'}</Label></>}
         </button>
       )}
 
@@ -290,11 +300,12 @@ export const ActionBar = memo(function ActionBar({
                   : BTN_SECONDARY
           }
           title="Open the script with the current workflow in vs-view, a separate window for checking it frame by frame"
+          aria-label="Open in vs-view"
         >
-          {isLaunchingPreviewer ? <><Loader2 className="w-4 h-4 animate-spin" />Launching</>
-            : previewerStatus === 'success' ? <><CheckCircle className="w-4 h-4" />Launched</>
-            : previewerStatus === 'error' ? <><XCircle className="w-4 h-4" />Failed</>
-            : <><ExternalLink className="w-4 h-4" />Open in vs-view</>}
+          {isLaunchingPreviewer ? <><Loader2 className="w-4 h-4 animate-spin" /><Label>Launching</Label></>
+            : previewerStatus === 'success' ? <><CheckCircle className="w-4 h-4" /><Label>Launched</Label></>
+            : previewerStatus === 'error' ? <><XCircle className="w-4 h-4" /><Label>Failed</Label></>
+            : <><ExternalLink className="w-4 h-4" /><Label>Open in vs-view</Label></>}
         </button>
       )}
 

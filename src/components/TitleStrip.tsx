@@ -49,7 +49,7 @@ const Meter = ({ label, percent, value, tone }: {
 }) => (
   <div className="flex items-center gap-1.5">
     <span className="text-[10px] font-display uppercase tracking-[0.1em] text-ink-500 leading-none">{label}</span>
-    <div className="w-[60px] h-[5px] rounded-full bg-ink-800 overflow-hidden">
+    <div className="hidden xl:block w-[60px] h-[5px] rounded-full bg-ink-800 overflow-hidden">
       {/* No tween. A 500ms width transition ran a burst of animation frames
           (layout, paint, composite) after every 3s poll, which is the GPU
           load the meter then reported, which moved the bar again. */}
@@ -108,33 +108,37 @@ export const TitleStrip = memo<TitleStripProps>(({
   }, [showBackendMenu]);
 
   return (
-    <div className="h-11 flex-shrink-0 flex items-center gap-4 px-4 bg-ink-900 border-b border-ink-800">
-      <span className="font-display text-[13.5px] font-semibold uppercase tracking-[0.16em] text-ink-200 select-none whitespace-nowrap">
+    // Below 1280 px wide (the default window at 150% scaling is about 1186)
+    // the workflow buttons and meters drop their words and bars, and below
+    // 1024 the name goes (the rail shows the logo), so the strip fits down to
+    // the window's minimum width of 900 px. Titles keep every word.
+    <div className="h-11 flex-shrink-0 flex items-center gap-3 xl:gap-4 px-3 xl:px-4 bg-ink-900 border-b border-ink-800">
+      <span className="hidden lg:inline font-display text-[13.5px] font-semibold uppercase tracking-[0.16em] text-ink-200 select-none whitespace-nowrap">
         Vapourkit
       </span>
 
-      <span className="w-px h-5 bg-ink-800 flex-shrink-0" />
+      <span className="hidden lg:inline-block w-px h-5 bg-ink-800 flex-shrink-0" />
 
       {/* Workflow actions — visible and labeled, not behind a flyout */}
       {(onLoadWorkflow || onImportWorkflow || onExportWorkflow) && (
         <div className="flex items-center gap-1.5 flex-shrink-0">
           <span className="font-display text-[10px] font-semibold uppercase tracking-[0.12em] text-ink-500 select-none mr-0.5">Workflow</span>
           {onLoadWorkflow && (
-            <button onClick={onLoadWorkflow} disabled={isProcessing} title="Load a workflow temporarily — your current settings return when it’s cleared" className={WORKFLOW_BTN}>
+            <button onClick={onLoadWorkflow} disabled={isProcessing} title="Open a workflow: load it temporarily — your current settings return when it’s cleared" aria-label="Open workflow" className={WORKFLOW_BTN}>
               <FolderOpen className="w-3.5 h-3.5" />
-              Open
+              <span className="hidden xl:inline">Open</span>
             </button>
           )}
           {onImportWorkflow && (
-            <button onClick={onImportWorkflow} disabled={isProcessing} title="Import filters from a workflow file into the current chain" className={WORKFLOW_BTN}>
+            <button onClick={onImportWorkflow} disabled={isProcessing} title="Import filters from a workflow file into the current chain" aria-label="Import workflow" className={WORKFLOW_BTN}>
               <Download className="w-3.5 h-3.5" />
-              Import
+              <span className="hidden xl:inline">Import</span>
             </button>
           )}
           {onExportWorkflow && (
-            <button onClick={onExportWorkflow} disabled={isProcessing} title="Export the current settings as a workflow file" className={WORKFLOW_BTN}>
+            <button onClick={onExportWorkflow} disabled={isProcessing} title="Export the current settings as a workflow file" aria-label="Export workflow" className={WORKFLOW_BTN}>
               <Upload className="w-3.5 h-3.5" />
-              Export
+              <span className="hidden xl:inline">Export</span>
             </button>
           )}
         </div>
@@ -142,7 +146,7 @@ export const TitleStrip = memo<TitleStripProps>(({
 
       {workflowName && (
         <span
-          className="inline-flex items-center gap-2 h-[26px] pl-2 pr-1.5 rounded-md border border-accent-500/45 bg-accent-500/12 text-accent-400 text-[12px] max-w-[240px]"
+          className="inline-flex items-center gap-2 h-[26px] pl-2 pr-1.5 rounded-md border border-accent-500/45 bg-accent-500/12 text-accent-400 text-[12px] min-w-[64px] max-w-[240px]"
           title={`Active workflow: ${workflowName}`}
         >
           <FileCheck2 className="w-3.5 h-3.5 flex-shrink-0" />
