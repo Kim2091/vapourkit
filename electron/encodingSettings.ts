@@ -13,6 +13,8 @@ export type { AudioTrackRule, ExternalTrack, SubtitleTrackRule, TrackAudioCodec 
 // electron/encodingSettings.ts - The video encoding settings, and the FFmpeg arguments they resolve to.
 
 import {
+  av1SpeedForPreset,
+  av1SpeedOf,
   clampQuality,
   generateFfmpegArgs,
   getAvailableEncoders,
@@ -125,7 +127,10 @@ function normalizeSimple(value: unknown): SimpleEncoding | null {
   if (!SIMPLE_CODECS.includes(simple.codec as SimpleCodec)) return null;
   const codec = simple.codec as SimpleCodec;
   const encoder = getAvailableEncoders(codec).includes(simple.encoder as Encoder) ? simple.encoder as Encoder : 'software';
-  const preset = validPreset(codec, encoder, simple.preset) ? simple.preset : getDefaultPreset(encoder, codec);
+  const preset = validPreset(codec, encoder, simple.preset) ? simple.preset
+    // A CPU AV1 setting saved with a numeric SVT-AV1 preset: the nearest Essential speed.
+    : (codec === 'av1' && encoder === 'software' && typeof simple.preset === 'string' && av1SpeedForPreset(simple.preset))
+      || getDefaultPreset(encoder, codec);
   const quality = clampQuality(codec, encoder, typeof simple.quality === 'number' ? simple.quality : NaN);
   const result: SimpleEncoding = { codec, encoder, preset, quality };
   if (simple.rateControl === 'quality' || simple.rateControl === 'bitrate') result.rateControl = simple.rateControl;
@@ -282,7 +287,8 @@ function closestSimple(args: string): SimpleEncoding {
   const named = simpleCodecOf(args.match(/-c:v\s+(\S+)/)?.[1] ?? '');
   const codec = named?.codec ?? DEFAULT_SIMPLE_ENCODING.codec;
   const encoder = named?.encoder ?? DEFAULT_SIMPLE_ENCODING.encoder;
-  const preset = args.match(/-preset\s+(\S+)/)?.[1];
+  let preset = args.match(/-preset\s+(\S+)/)?.[1];
+  if (codec === 'av1' && encoder === 'software') preset = av1SpeedOf(args) ?? (preset && av1SpeedForPreset(preset)) ?? preset;
   const quality = args.match(/-(?:crf|cq|qp_i|global_quality)\s+(\d+(?:\.\d+)?)/)?.[1];
   return {
     codec,

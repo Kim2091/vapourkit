@@ -1,5 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
+  av1SpeedForPreset,
+  av1SpeedOf,
+  getQualityStep,
   parseFfmpegArgs,
   generateFfmpegArgs,
   getRecommendedCrfRange,
@@ -32,12 +35,23 @@ describe('parseFfmpegArgs', () => {
     expect(result.crf).toBe(20);
   });
 
-  it('parses AV1 software args', () => {
+  it('parses AV1 software args saved with a numeric SVT-AV1 preset as the nearest Essential speed', () => {
     const result = parseFfmpegArgs('-c:v libsvtav1 -preset 8 -crf 25');
     expect(result.codec).toBe('av1');
     expect(result.encoder).toBe('software');
-    expect(result.preset).toBe('8');
+    expect(result.preset).toBe('faster');
     expect(result.crf).toBe(25);
+  });
+
+  it('parses an Essential speed and a quarter-step CRF', () => {
+    const result = parseFfmpegArgs('-c:v libsvtav1 -svtav1-params speed=slow -crf 27.75 -vf setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709 -map_metadata 1');
+    expect(result).toEqual({ codec: 'av1', encoder: 'software', preset: 'slow', crf: 27.75 });
+  });
+
+  it('keeps other SVT-AV1 parameters and off-step CRFs as custom', () => {
+    expect(parseFfmpegArgs('-c:v libsvtav1 -svtav1-params speed=slow:film-grain=8 -crf 30').codec).toBe('custom');
+    expect(parseFfmpegArgs('-c:v libsvtav1 -svtav1-params speed=slow -crf 30.3').codec).toBe('custom');
+    expect(parseFfmpegArgs('-c:v libx264 -preset medium -crf 18.5').codec).toBe('custom');
   });
 
   it('detects custom codec as custom', () => {
@@ -98,10 +112,9 @@ describe('getRecommendedCrfRange', () => {
     expect(getRecommendedCrfRange('h265').default).toBe(20);
   });
 
-  it('returns correct range for av1', () => {
+  it('returns the SVT-AV1-Essential CRF range for av1', () => {
     const range = getRecommendedCrfRange('av1');
-    expect(range.max).toBe(63);
-    expect(range.default).toBe(25);
+    expect(range).toEqual({ min: 1, max: 70, default: 25 });
   });
 });
 
@@ -116,11 +129,8 @@ describe('getAvailablePresets', () => {
     expect(presets).toEqual(['speed', 'balanced', 'quality']);
   });
 
-  it('returns numeric presets for software av1', () => {
-    const presets = getAvailablePresets('av1', 'software');
-    expect(presets).toHaveLength(13); // 0-12
-    expect(presets[0]).toBe('0');
-    expect(presets[12]).toBe('12');
+  it('returns the Essential speeds for software av1, fastest first', () => {
+    expect(getAvailablePresets('av1', 'software')).toEqual(['faster', 'fast', 'medium', 'slow', 'slower']);
   });
 
   it('returns single preset for prores', () => {
@@ -133,8 +143,8 @@ describe('getDefaultPreset', () => {
     expect(getDefaultPreset('software', 'h264')).toBe('medium');
   });
 
-  it('returns 8 for software av1', () => {
-    expect(getDefaultPreset('software', 'av1')).toBe('8');
+  it('returns medium for software av1', () => {
+    expect(getDefaultPreset('software', 'av1')).toBe('medium');
   });
 
   it('returns p7 for nvidia', () => {
@@ -268,10 +278,54 @@ describe('hardware encoder rate control', () => {
   });
 
   it('keeps -crf for software encoders', () => {
-    const config: FfmpegConfig = { codec: 'av1', encoder: 'software', preset: '8', crf: 25 };
+    const config: FfmpegConfig = { codec: 'av1', encoder: 'software', preset: 'medium', crf: 25 };
     const result = generateFfmpegArgs(config);
     expect(result).toContain('-crf 25');
     expect(result).not.toContain('-cq');
+  });
+
+  it('gives SVT-AV1-Essential its speed in -svtav1-params and no -preset', () => {
+    expect(generateFfmpegArgs({ codec: 'av1', encoder: 'software', preset: 'slow', crf: 27.25 }))
+      .toBe('-c:v libsvtav1 -svtav1-params speed=slow -crf 27.25 -vf setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709 -map_metadata 1');
+    // A numeric preset that reaches here (an old queue item) becomes its nearest speed.
+    expect(generateFfmpegArgs({ codec: 'av1', encoder: 'software', preset: '10', crf: 30 })).toContain('-svtav1-params speed=faster');
+    expect(generateFfmpegArgs({ codec: 'av1', encoder: 'software', preset: 'ultrafast', crf: 30 })).toContain('-svtav1-params speed=medium');
+  });
+
+  it('round-trips every Essential speed through the argument string', () => {
+    for (const preset of getAvailablePresets('av1', 'software')) {
+      const parsed = parseFfmpegArgs(generateFfmpegArgs({ codec: 'av1', encoder: 'software', preset, crf: 32.5 }));
+      expect(parsed).toEqual({ codec: 'av1', encoder: 'software', preset, crf: 32.5 });
+    }
+  });
+});
+
+describe('SVT-AV1-Essential speeds', () => {
+  it('maps each numeric SVT-AV1 preset to the nearest speed, ties to the slower', () => {
+    const expected: Record<string, string> = {
+      '-2': 'slower', '-1': 'slower', '0': 'slower', '1': 'slower', '2': 'slower', '3': 'slower', '4': 'slow',
+      '5': 'medium', '6': 'fast', '7': 'fast', '8': 'faster', '9': 'faster', '12': 'faster', '13': 'faster',
+    };
+    for (const [preset, speed] of Object.entries(expected)) expect(av1SpeedForPreset(preset), preset).toBe(speed);
+    expect(av1SpeedForPreset('medium')).toBeNull();
+    expect(av1SpeedForPreset('p7')).toBeNull();
+  });
+
+  it('reads the speed out of -svtav1-params', () => {
+    expect(av1SpeedOf('-c:v libsvtav1 -svtav1-params speed=fast -crf 30')).toBe('fast');
+    expect(av1SpeedOf('-c:v libsvtav1 -svtav1-params tune=0:speed=slower')).toBe('slower');
+    expect(av1SpeedOf('-c:v libsvtav1 -svtav1-params speed=bogus')).toBeNull();
+    expect(av1SpeedOf('-c:v libsvtav1 -preset 6')).toBeNull();
+  });
+
+  it('moves the quality in quarter steps for CPU AV1 only', () => {
+    expect(getQualityStep('av1', 'software')).toBe(0.25);
+    expect(getQualityStep('av1', 'nvidia')).toBe(1);
+    expect(getQualityStep('h264', 'software')).toBe(1);
+    expect(clampQuality('av1', 'software', 27.3)).toBe(27.25);
+    expect(clampQuality('av1', 'software', 0)).toBe(1);
+    expect(clampQuality('av1', 'software', 80)).toBe(70);
+    expect(clampQuality('h264', 'software', 18.6)).toBe(19);
   });
 });
 

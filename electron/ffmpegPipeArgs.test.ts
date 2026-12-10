@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { buildPipeFFmpegArgs, movflagsFor, timelineFilterGraph, vspipeArgs, type PipeArgsInput } from './ffmpegPipeArgs';
+import { buildPipeFFmpegArgs, movflagsFor, pixelFormatFixFor, profileEncoderArgs, timelineFilterGraph, vspipeArgs, type PipeArgsInput } from './ffmpegPipeArgs';
 import { timelineTracksFor } from './timelineTracks';
 import type { ResolvedAudioLane } from './mediaTracks';
 
@@ -97,6 +97,44 @@ describe('the ffmpeg encode', () => {
     expect(build({ benchmarkMode: true, outputInfo: { ...cfr, pixelFormat: 'RGBS' } })).toEqual([
       '-hide_banner', '-nostats', '-stats_period', '0.5', '-progress', 'pipe:2', '-f', 'matroska', '-i', 'pipe:0', '-f', 'null', '-',
     ]);
+  });
+});
+
+describe('SVT-AV1-Essential pixel format', () => {
+  const av1 = ['-c:v', 'libsvtav1', '-svtav1-params', 'speed=medium', '-crf', '25'];
+
+  it('asks for 10-bit 4:2:0 for libsvtav1, which Essential encodes only in', () => {
+    expect(pixelFormatFixFor(av1)).toEqual(['-pix_fmt:v:0', 'yuv420p10le']);
+    // An 8-bit format typed in advanced mode (or kept from before Essential) would fail the encode.
+    expect(pixelFormatFixFor([...av1, '-pix_fmt', 'yuv420p'])).toEqual(['-pix_fmt:v:0', 'yuv420p10le']);
+    expect(pixelFormatFixFor([...av1, '-pix_fmt', 'yuv420p10le'])).toEqual([]);
+    expect(pixelFormatFixFor([...av1, '-pix_fmt:v', 'yuv420p10le'])).toEqual([]);
+  });
+
+  it('leaves other encoders alone', () => {
+    for (const encoder of ['libx264', 'libx265', 'av1_nvenc', 'libaom-av1', 'prores_ks']) {
+      expect(pixelFormatFixFor(['-c:v', encoder, '-pix_fmt', 'yuv420p'])).toEqual([]);
+    }
+    expect(pixelFormatFixFor(['-c:v', 'libsvtav1', '-c:v', 'libx264'])).toEqual([]);
+  });
+
+  it('puts it on the main output after the user\'s arguments, not on the preview', () => {
+    for (const outputInfo of [cfr, { ...cfr, pixelFormat: 'YUV420P8' }, { ...cfr, pixelFormat: 'RGB24' }]) {
+      const args = build({ outputInfo, ffmpegConfig: { ...baseInput.ffmpegConfig, videoArgs: [...av1, '-pix_fmt', 'yuv420p'] } });
+      const fix = args.lastIndexOf('-pix_fmt:v:0');
+      expect(args[fix + 1]).toBe('yuv420p10le');
+      expect(fix).toBeGreaterThan(args.indexOf('yuv420p'));
+      expect(fix).toBeLessThan(args.indexOf('C:/out.mp4'));
+      expect(args.filter(arg => arg === '-pix_fmt:v:0')).toHaveLength(1);
+    }
+  });
+
+  it('reaches a timeline run and a profile encoder run', () => {
+    const timeline = build({ timelineAudio: null, ffmpegConfig: { ...baseInput.ffmpegConfig, videoArgs: av1 } });
+    expect(valueOf(timeline, '-pix_fmt:v:0')).toBe('yuv420p10le');
+    const profile = profileEncoderArgs({ ...cfr, pixelFormat: 'YUV420P8' }, av1);
+    expect(valueOf(profile, '-pix_fmt:v:0')).toBe('yuv420p10le');
+    expect(profileEncoderArgs(cfr, ['-c:v', 'libx264'])).not.toContain('-pix_fmt:v:0');
   });
 });
 

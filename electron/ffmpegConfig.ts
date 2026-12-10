@@ -90,7 +90,7 @@ interface QualityRange {
  * The number the slider produces is fed straight to the encoder, so each entry
  * mirrors that encoder's own scale rather than rescaling a shared 0-51/0-63
  * range onto it:
- *  - software (x264/x265/SVT-AV1) takes -crf on its native scale
+ *  - software (x264/x265/SVT-AV1-Essential) takes -crf on its native scale
  *  - NVENC takes -cq, where 0 means "automatic" rather than "lossless", so the
  *    minimum is 1
  *  - AMF takes a real quantiser; AV1 uses the 0-255 qindex scale, not 0-63
@@ -99,7 +99,9 @@ interface QualityRange {
 const QUALITY_RANGES: Record<string, QualityRange> = {
   'h264-software': { min: 0, max: 51, default: 18 },
   'h265-software': { min: 0, max: 51, default: 20 },
-  'av1-software': { min: 0, max: 63, default: 25 },
+  // SVT-AV1-Essential: CRF 1-70 in quarter steps. Its quality presets are
+  // CRF 20/25/30/35/40 (higher to lower) up to 1080p and 5 more above.
+  'av1-software': { min: 1, max: 70, default: 25 },
 
   'h264-nvidia': { min: 1, max: 51, default: 20 },
   'h265-nvidia': { min: 1, max: 51, default: 20 },
@@ -117,6 +119,45 @@ const QUALITY_RANGES: Record<string, QualityRange> = {
 const FALLBACK_QUALITY_RANGE: QualityRange = { min: 0, max: 51, default: 18 };
 
 /**
+ * SVT-AV1-Essential's speed presets (the FFmpeg Vapourkit installs links it,
+ * ffmpegBuild.ts), fastest first, with the numeric SVT-AV1 preset each one
+ * stands for (Essential 4.3.1, as its encoder banner reports them).
+ * Essential's default is slow up to 1080p and medium above.
+ */
+export const AV1_SPEEDS = ['faster', 'fast', 'medium', 'slow', 'slower'] as const;
+export type Av1Speed = typeof AV1_SPEEDS[number];
+const AV1_SPEED_PRESET: Record<Av1Speed, number> = { faster: 8, fast: 6, medium: 5, slow: 4, slower: 2 };
+
+/**
+ * The Essential speed nearest a numeric SVT-AV1 preset (-1 to 13), for
+ * settings saved before Vapourkit offered speeds; a tie goes to the slower,
+ * better-quality one. Null for anything that is not a preset number.
+ */
+export function av1SpeedForPreset(preset: string): Av1Speed | null {
+  if (!/^-?\d+$/.test(preset)) return null;
+  const value = parseInt(preset, 10);
+  let best: Av1Speed = 'slower';
+  for (const speed of AV1_SPEEDS) {
+    const distance = Math.abs(AV1_SPEED_PRESET[speed] - value);
+    const bestDistance = Math.abs(AV1_SPEED_PRESET[best] - value);
+    if (distance < bestDistance || (distance === bestDistance && AV1_SPEED_PRESET[speed] < AV1_SPEED_PRESET[best])) best = speed;
+  }
+  return best;
+}
+
+/** The Essential speed an argument string asks for in -svtav1-params, if any. */
+export function av1SpeedOf(args: string): Av1Speed | null {
+  const params = args.match(/-svtav1-params\s+(\S+)/)?.[1];
+  const speed = params?.split(':').map(entry => entry.split('=')).find(([key]) => key === 'speed')?.[1];
+  return (AV1_SPEEDS as readonly string[]).includes(speed ?? '') ? speed as Av1Speed : null;
+}
+
+/** The step a quality value moves in: SVT-AV1 takes CRF in quarter steps, the rest whole numbers. */
+export function getQualityStep(codec: Codec, encoder: Encoder): number {
+  return codec === 'av1' && encoder === 'software' ? 0.25 : 1;
+}
+
+/**
  * Clamp a quality value into the range its codec+encoder pair actually accepts
  */
 export function clampQuality(codec: Codec, encoder: Encoder, value: number): number {
@@ -124,7 +165,8 @@ export function clampQuality(codec: Codec, encoder: Encoder, value: number): num
   if (!Number.isFinite(value)) {
     return range.default;
   }
-  return Math.min(range.max, Math.max(range.min, Math.round(value)));
+  const step = getQualityStep(codec, encoder);
+  return Math.min(range.max, Math.max(range.min, Math.round(value / step) * step));
 }
 
 /**
@@ -176,26 +218,30 @@ export function parseFfmpegArgs(args: string): FfmpegConfig {
   // Set default preset based on encoder and codec
   preset = getDefaultPreset(encoder, codec);
 
-  // Parse preset
+  // Parse preset. A CPU AV1 encode names an Essential speed in
+  // -svtav1-params; one saved with a numeric SVT-AV1 preset gets the nearest speed.
   const presetMatch = args.match(/-preset\s+(\S+)/);
   if (presetMatch) {
     preset = presetMatch[1] as Preset;
+  }
+  if (codec === 'av1' && encoder === 'software') {
+    preset = av1SpeedOf(args) ?? (presetMatch ? av1SpeedForPreset(presetMatch[1]) : null) ?? preset;
   }
 
   // Parse the quality value. Which flag carries it depends on the encoder, so
   // accept any of them and fall back to this pair's default.
   crf = getRecommendedCrfRange(codec, encoder).default;
   const qualityMatch =
-    args.match(/-crf\s+(\d+)/) ??
+    args.match(/-crf\s+(\d+(?:\.\d+)?)/) ??
     args.match(/-cq\s+(\d+)/) ??
     args.match(/-qp_i\s+(\d+)/) ??
     args.match(/-global_quality\s+(\d+)/);
   if (qualityMatch) {
-    crf = clampQuality(codec, encoder, parseInt(qualityMatch[1], 10));
+    crf = clampQuality(codec, encoder, parseFloat(qualityMatch[1]));
   }
 
   // If it's a custom codec or has additional flags, mark as custom
-  if (codec === 'custom' || hasCustomFlags(args)) {
+  if (codec === 'custom' || hasCustomFlags(args, getQualityStep(codec, encoder) < 1)) {
     return {
       codec: 'custom',
       encoder: 'software',
@@ -211,12 +257,14 @@ export function parseFfmpegArgs(args: string): FfmpegConfig {
 /**
  * Check if args contain custom flags beyond the basic codec/preset/crf
  */
-function hasCustomFlags(args: string): boolean {
+function hasCustomFlags(args: string, quarterCrf = false): boolean {
   // Remove known flags
   const cleaned = args
     .replace(/-c:v\s+\S+/, '')
     .replace(/-preset\s+\S+/, '')
-    .replace(/-crf\s+\d+/, '')
+    .replace(/-svtav1-params\s+speed=(?:faster|fast|medium|slow|slower)(?!\S)/, '')
+    // SVT-AV1 takes CRF in quarter steps; the others only whole numbers.
+    .replace(quarterCrf ? /-crf\s+\d+(?:\.(?:25|50?|75))?(?!\S)/ : /-crf\s+\d+/, '')
     // Hardware rate-control flags this module generates itself. -b:v is only
     // matched at 0 so a real bitrate target still counts as custom.
     .replace(/-cq\s+\d+/, '')
@@ -255,8 +303,12 @@ export function generateFfmpegArgs(config: FfmpegConfig): string {
     parts.push(`-c:v ${codecFlag}`);
   }
 
-  // Add preset (not applicable to ProRes)
-  if (config.codec !== 'prores') {
+  // Add preset (not applicable to ProRes). SVT-AV1-Essential takes a named
+  // speed in its own parameters; given both, it follows the speed and
+  // ignores -preset, so only the speed is written.
+  if (config.codec === 'av1' && config.encoder === 'software') {
+    parts.push(`-svtav1-params speed=${av1SpeedForPreset(config.preset) ?? ((AV1_SPEEDS as readonly string[]).includes(config.preset) ? config.preset : getDefaultPreset('software', 'av1'))}`);
+  } else if (config.codec !== 'prores') {
     parts.push(`-preset ${config.preset}`);
   }
 
@@ -337,10 +389,9 @@ export function getAvailablePresets(codec: Codec, encoder: Encoder): Preset[] {
     return ['veryfast', 'faster', 'fast', 'medium', 'slow', 'slower', 'veryslow'];
   }
   
-  // SVT-AV1 uses numeric presets 0-12 (0=slowest/best, 12=fastest)
-  // Preset 13 is only for debugging, so we exclude it
+  // SVT-AV1-Essential's named speeds (AV1_SPEEDS)
   if (codec === 'av1') {
-    return ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'];
+    return [...AV1_SPEEDS];
   }
   
   // Software encoders (x264, x265) use standard presets
@@ -352,9 +403,10 @@ export function getAvailablePresets(codec: Codec, encoder: Encoder): Preset[] {
  */
 export function getDefaultPreset(encoder: Encoder, codec?: Codec): Preset {
   if (encoder === 'software') {
-    // SVT-AV1 uses numeric presets, default to 8 (balanced speed/quality)
+    // SVT-AV1-Essential: medium, its own default above 1080p, where
+    // upscaled renders usually land
     if (codec === 'av1') {
-      return '8';
+      return 'medium';
     }
     // x264/x265: use medium for balanced speed/quality
     return 'medium';

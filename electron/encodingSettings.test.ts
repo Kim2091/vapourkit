@@ -123,9 +123,10 @@ describe('encodingFrom', () => {
     const simple = encodingFrom(advanced, '-c:v libx265 -preset fast -crf 22');
     expect(simple).toEqual({ mode: 'simple', simple: { codec: 'h265', encoder: 'software', preset: 'fast', quality: 22 }, customArgs: advanced.customArgs });
 
+    // A numeric SVT-AV1 preset from before Essential comes back as the nearest speed.
     const stored: EncodingSettings = { ...DEFAULT_ENCODING, simple: { codec: 'av1', encoder: 'software', preset: '6', quality: 30 } };
     const custom = encodingFrom(stored, '-c:v libx264 -tune film');
-    expect(custom).toEqual({ mode: 'advanced', simple: stored.simple, customArgs: '-c:v libx264 -tune film' });
+    expect(custom).toEqual({ mode: 'advanced', simple: { ...stored.simple, preset: 'fast' }, customArgs: '-c:v libx264 -tune film' });
   });
 
   it('makes stored settings valid', () => {
@@ -133,6 +134,44 @@ describe('encodingFrom', () => {
       .toEqual({ mode: 'simple', simple: { codec: 'h264', encoder: 'nvidia', preset: 'p7', quality: 1 }, customArgs: '' });
     expect(normalizeEncodingSettings({ mode: 'custom', simple: DEFAULT_ENCODING.simple, customArgs: '' })).toBeNull();
     expect(normalizeEncodingSettings({ mode: 'simple', simple: { codec: 'custom' }, customArgs: '' })).toBeNull();
+  });
+});
+
+describe('CPU AV1 settings from before SVT-AV1-Essential', () => {
+  it('turns a saved numeric preset into the nearest speed', () => {
+    for (const [preset, speed] of [['0', 'slower'], ['4', 'slow'], ['5', 'medium'], ['6', 'fast'], ['8', 'faster'], ['12', 'faster']]) {
+      const normalized = normalizeEncodingSettings({ mode: 'simple', simple: { codec: 'av1', encoder: 'software', preset, quality: 30 }, customArgs: '' });
+      expect(normalized?.simple.preset, preset).toBe(speed);
+    }
+  });
+
+  it('keeps a quality the old 0-63 scale allowed, on the 1-70 one', () => {
+    expect(normalizeEncodingSettings({ mode: 'simple', simple: { codec: 'av1', encoder: 'software', preset: '8', quality: 0 }, customArgs: '' })?.simple.quality).toBe(1);
+    expect(normalizeEncodingSettings({ mode: 'simple', simple: { codec: 'av1', encoder: 'software', preset: '8', quality: 63 }, customArgs: '' })?.simple.quality).toBe(63);
+    expect(normalizeEncodingSettings({ mode: 'simple', simple: { codec: 'av1', encoder: 'software', preset: 'slow', quality: 27.25 }, customArgs: '' })?.simple.quality).toBe(27.25);
+  });
+
+  it('reads an old argument string as simple settings with a speed', () => {
+    const old = '-c:v libsvtav1 -preset 6 -crf 25 -vf setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709 -map_metadata 1';
+    const encoding = migrateLegacyArgs(old);
+    expect(encoding.mode).toBe('simple');
+    expect(encoding.simple).toEqual({ codec: 'av1', encoder: 'software', preset: 'fast', quality: 25 });
+    expect(resolveEncodingArgs(encoding)).toBe('-c:v libsvtav1 -svtav1-params speed=fast -crf 25 -vf setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709 -map_metadata 1');
+  });
+
+  it('follows the old string a stored record was saved with', () => {
+    const stored = { mode: 'simple', simple: { codec: 'av1', encoder: 'software', preset: '10', quality: 30 }, customArgs: '' };
+    const encoding = encodingFrom(stored, '-c:v libsvtav1 -preset 10 -crf 30 -vf setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709 -map_metadata 1');
+    expect(encoding?.mode).toBe('simple');
+    expect(encoding?.simple).toMatchObject({ codec: 'av1', encoder: 'software', preset: 'faster', quality: 30 });
+  });
+
+  it('keeps hand-typed SVT-AV1 arguments in advanced mode, with the closest speed for the simple controls', () => {
+    const typed = '-c:v libsvtav1 -preset 3 -crf 28 -svtav1-params tune=0';
+    const encoding = migrateLegacyArgs(typed);
+    expect(encoding.mode).toBe('advanced');
+    expect(resolveEncodingArgs(encoding)).toBe(typed);
+    expect(encoding.simple.preset).toBe('slower');
   });
 });
 

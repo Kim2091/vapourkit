@@ -13,7 +13,7 @@ import {
   type ContainerTrack,
   type TrackAudioCodec,
 } from './mediaTracks';
-import { frameRateFixFor, videoTimescaleFor, type AudioTrim } from './sourceTiming';
+import { frameRateFixFor, videoEncoderOf, videoTimescaleFor, type AudioTrim } from './sourceTiming';
 import type { TimelineAudio } from './timelinePlan';
 import { pictureBurnInGraph, takeVideoFilter, textBurnInGraph, type BurnIn } from './subtitleBurnIn';
 
@@ -81,6 +81,24 @@ export function profileOffset(input: {
 export function vspipeProfileArgs(scriptPath: string, graphPath: string, window: ProfileWindow, toEncoder = false): string[] {
   const range = ['--outputindex', '0', '--start', String(window.start), '--end', String(window.end), '--filter-time-graph', graphPath];
   return toEncoder ? ['-c', 'mkv', '-p', ...range, scriptPath, '-'] : ['-p', ...range, scriptPath, '--'];
+}
+
+/**
+ * The pixel format SVT-AV1-Essential needs, or nothing. Essential encodes in
+ * 10-bit only and refuses anything else ("Encoder Bit Depth shall be only
+ * 10"), while the pipe usually carries 8-bit (the default processing format)
+ * and settings and workflows from before Essential may name yuv420p. So a
+ * libsvtav1 encode that does not already ask for yuv420p10le gets it, after
+ * the user's own arguments so it is the one ffmpeg uses; 8-bit sources are
+ * converted up, 10-bit ones pass as they are. Other encoders are left alone.
+ */
+export function pixelFormatFixFor(videoArgs: readonly string[]): string[] {
+  if (videoEncoderOf(videoArgs) !== 'libsvtav1') return [];
+  let pixelFormat: string | null = null;
+  videoArgs.forEach((arg, index) => {
+    if (/^-pix_fmt(?::v(?::0)?)?$/.test(arg) && index + 1 < videoArgs.length) pixelFormat = videoArgs[index + 1];
+  });
+  return pixelFormat === 'yuv420p10le' ? [] : ['-pix_fmt:v:0', 'yuv420p10le'];
 }
 
 export function isRgbFormat(pixelFormat: string | null | undefined): boolean {
@@ -470,6 +488,7 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
 
   const timescale = videoTimescaleFor(outputInfo.fpsString, !!outputInfo.variableFrameRate);
   ffmpegArgs.push('-fps_mode:v:0', 'passthrough', '-enc_time_base:v:0', `1/${timescale}`);
+  ffmpegArgs.push(...pixelFormatFixFor(ffmpegConfig.videoArgs ?? []));
   const frameRateFix = frameRateFixFor(ffmpegConfig.videoArgs ?? [], outputInfo.fpsString);
   if (frameRateFix) ffmpegArgs.push('-bsf:v:0', frameRateFix);
   if (MOV_FAMILY.has(path.extname(outputPath).toLowerCase())) {
@@ -555,7 +574,7 @@ export function profileVideoArgs(videoArgs: string[]): string[] {
 export function profileEncoderArgs(outputInfo: OutputInfo, videoArgs: string[]): string[] {
   return [
     '-hide_banner', '-nostats', '-loglevel', 'warning', ...pipeInputArgs(outputInfo),
-    '-map', '0:v:0', ...profileVideoArgs(videoArgs), '-fps_mode:v:0', 'passthrough',
+    '-map', '0:v:0', ...profileVideoArgs(videoArgs), ...pixelFormatFixFor(videoArgs), '-fps_mode:v:0', 'passthrough',
     '-an', '-sn', '-f', 'null', '-',
   ];
 }

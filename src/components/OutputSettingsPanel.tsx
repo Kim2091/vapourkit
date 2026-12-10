@@ -16,6 +16,7 @@ import {
   getEncoderShortName,
   getPresetDisplayName,
   getQualityLabel,
+  getQualityStep,
 } from '../../electron/ffmpegConfig';
 import {
   simpleArgsOf,
@@ -134,6 +135,8 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
   };
 
   const crfRange = getRecommendedCrfRange(config.codec, config.encoder);
+  const qualityStep = getQualityStep(config.codec, config.encoder);
+  const essentialAv1 = config.codec === 'av1' && config.encoder === 'software';
   const availableEncoders = getAvailableEncoders(config.codec);
 
   return (
@@ -394,24 +397,21 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
                       <option value="veryslow">Very Slow</option>
                     </>
                   )}
-                  {config.encoder === 'software' && config.codec === 'av1' && (
+                  {essentialAv1 && (
                     <>
-                      <option value="12">12 - Fastest</option>
-                      <option value="11">11</option>
-                      <option value="10">10</option>
-                      <option value="9">9</option>
-                      <option value="8">8 - Balanced (Recommended)</option>
-                      <option value="7">7</option>
-                      <option value="6">6</option>
-                      <option value="5">5</option>
-                      <option value="4">4</option>
-                      <option value="3">3</option>
-                      <option value="2">2</option>
-                      <option value="1">1</option>
-                      <option value="0">0 - Slowest (Best Quality)</option>
+                      <option value="faster">Faster</option>
+                      <option value="fast">Fast</option>
+                      <option value="medium">Medium (Recommended)</option>
+                      <option value="slow">Slow</option>
+                      <option value="slower">Slower (Best Quality)</option>
                     </>
                   )}
                 </select>
+                {essentialAv1 && (
+                  <p className="text-[10.5px] text-ink-500 mt-1">
+                    Encoded with SVT-AV1-Essential, always in 10-bit. Slower speeds give smaller files at the same quality.
+                  </p>
+                )}
               </div>
             )}
 
@@ -430,8 +430,9 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
                   type="range"
                   min={crfRange.min}
                   max={crfRange.max}
+                  step={qualityStep}
                   value={config.quality}
-                  onChange={(e) => handleCrfChange(parseInt(e.target.value, 10))}
+                  onChange={(e) => handleCrfChange(parseFloat(e.target.value))}
                   disabled={isProcessing}
                   className="w-full h-2 bg-ink-900 rounded-lg appearance-none cursor-pointer accent-accent-500 disabled:opacity-50"
                 />
@@ -440,6 +441,11 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
                   <span>Default ({crfRange.default})</span>
                   <span>Smaller file ({crfRange.max})</span>
                 </div>
+                {essentialAv1 && (
+                  <p className="text-[10.5px] text-ink-500 mt-1">
+                    Quarter steps. For reference, the encoder's own quality levels are CRF 20, 25, 30, 35 and 40 (highest to lowest) up to 1080p, and 5 higher each above 1080p.
+                  </p>
+                )}
               </div>
             )}
             <GuidedEncodingControls value={config} onChange={handleSimpleChange} onProcessingFormatChange={onProcessingFormatChange} outputFormat={outputFormat} disabled={isProcessing} />

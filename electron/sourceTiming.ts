@@ -101,7 +101,7 @@ export function videoTimescaleFor(fpsString: string | null, variableFrameRate: b
 }
 
 /** The encoder the video arguments choose: the last -c:v (or a spelling of it). */
-function videoEncoderOf(videoArgs: readonly string[]): string | null {
+export function videoEncoderOf(videoArgs: readonly string[]): string | null {
   let encoder: string | null = null;
   videoArgs.forEach((arg, index) => {
     if (/^-(?:c|codec):v(?::0)?$|^-vcodec$/.test(arg) && index + 1 < videoArgs.length) encoder = videoArgs[index + 1];
