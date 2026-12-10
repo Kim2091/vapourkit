@@ -416,7 +416,7 @@ export const SettingsModal = memo<SettingsModalProps>(({
                     Concurrent Streams <code className="text-[11px] font-mono text-ink-500 ml-1">num_streams</code>
                   </p>
                   <p className="text-[11px] text-ink-500 mt-0.5">
-                    Higher values improve throughput on powerful GPUs but increase VRAM usage. Default is 2.
+                    Default is 1. A second stream can speed up small models, but it needs a second copy of the model's memory: when VRAM runs out, renders get much slower.
                   </p>
                 </div>
                 <div className="inline-flex rounded-md border border-ink-750 bg-ink-950 overflow-hidden divide-x divide-ink-800 flex-shrink-0">
