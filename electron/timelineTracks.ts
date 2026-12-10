@@ -29,12 +29,26 @@ export interface CutSubtitle {
 const codecName = (codec: TrackAudioCodec) => (codec === 'opus' ? 'libopus' : codec);
 
 /**
+ * A value as one filter option in a filter graph: escaped once for the
+ * option parser and once more for the graph parser, both of which read a
+ * backslash before any character as that character. A path keeps its drive
+ * colon, backslashes, quotes, commas, brackets and spaces.
+ */
+export function filterArg(value: string): string {
+  const escape = (text: string) => text.replace(/[\\':=,;[\]\s]/g, '\\$&');
+  return escape(escape(value));
+}
+
+/**
  * ffmpeg's inputs, graph, maps and codecs for every enabled track of a
  * timeline. `audio` and `subtitles` are the enabled lanes, in output order.
- * Input 0 is the video pipe; these start at 1.
+ * Input 0 is the video pipe; the subtitle files start at 1. The audio is read
+ * inside the graph (amovie), so the inputs do not grow with the edit; the
+ * graph does, and goes to ffmpeg as a file (filterGraphFileArgs).
  */
 export function timelineTracksFor(params: {
   edl: TimelineEdl;
+  /** A clip's file, or an added audio file (only its formatStart is read). */
   sourceOf: (path: string) => TimelineAudioSource | undefined;
   audio: ResolvedAudioLane[];
   subtitles: CutSubtitle[];
@@ -49,21 +63,6 @@ export function timelineTracksFor(params: {
   const maps: string[] = [];
   const codecArgs: string[] = [];
   let nextInput = 1;
-  // One input per stretch, path and delay, shared by every lane that reads it.
-  const inputs = new Map<string, number>();
-  const inputFor = (file: string, start: number, duration: number, formatStart: number): { index: number; lead: number } => {
-    const seek = start - formatStart;
-    const lead = seek < 0 ? -seek : 0;
-    const key = `${file}|${seek.toFixed(6)}|${duration.toFixed(6)}`;
-    let index = inputs.get(key);
-    if (index === undefined) {
-      index = nextInput++;
-      inputs.set(key, index);
-      if (seek >= MIN_SEEK) inputArgs.push('-ss', seek.toFixed(6));
-      inputArgs.push('-t', (duration - lead).toFixed(6), '-vn', '-sn', '-dn', '-i', file);
-    }
-    return { index, lead };
-  };
 
   const audio = fallback ? params.audio : [];
   audio.forEach((lane, out) => {
@@ -93,11 +92,26 @@ export function timelineTracksFor(params: {
         pieces.push(label);
         return;
       }
-      const { index } = inputFor(file, start, cut.duration, source.formatStart ?? 0);
+      // Each stretch reads its file through amovie inside the graph, which
+      // goes to ffmpeg as a file: the command line stays the same length
+      // however many stretches there are (one -i each passed Windows'
+      // 32,767-character limit at about 90 clips). The seek and trims are the
+      // ones an input's -ss/-t made: `seek` counts from the file's own start
+      // (amovie adds it, as -ss does), and the stretch's first moment, in the
+      // file's timestamps (`zero`), becomes zero. A stretch that starts
+      // before the file has its first sound at `lead`, and aresample fills
+      // the silence before it. An added file is read as timed from its
+      // start, so its real start comes from its own probe.
+      const fileStart = (external ? sourceOf(external)?.formatStart : source.formatStart) ?? 0;
+      const zero = fileStart + seek;
+      const options = [`filename=${filterArg(file)}`, `streams=${filterArg(`a:${ordinal}`)}`];
+      if (seek >= MIN_SEEK) options.push(`seek_point=${seek.toFixed(6)}`);
+      const trimStart = seek > 0 ? `start=${zero.toFixed(6)}:` : '';
       chains.push(
-        `[${index}:a:${ordinal}]aresample=${rate}:async=1:first_pts=0,`
+        `amovie=${options.join(':')},atrim=${trimStart}end=${(zero + cut.duration).toFixed(6)},`
+        + `asetpts=PTS${zero < 0 ? '+' : '-'}${Math.abs(zero).toFixed(6)}/TB,`
+        + `aresample=${rate}:async=1:first_pts=0,`
         + `aformat=sample_fmts=fltp:channel_layouts=${layout},`
-        + (lead > 0 ? `adelay=${Math.round(lead * 1000)}:all=1,` : '')
         + `apad=whole_dur=${length},atrim=end=${length},asetpts=PTS-STARTPTS${label}`,
       );
       pieces.push(label);

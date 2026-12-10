@@ -110,10 +110,11 @@ export class VapourSynthScriptGenerator {
       await fs.remove(scriptPath);
       await fs.remove(timecodesPathFor(scriptPath));
       await fs.remove(timelineEdlPathFor(scriptPath));
-      // A timeline run's cut subtitle tracks (timelineTracks.ts) and a
-      // burned-in track (subtitleBurnIn.ts), beside the script.
+      // A timeline run's cut subtitle tracks (timelineTracks.ts), its filter
+      // graph (filterScript.ts) and a burned-in track (subtitleBurnIn.ts),
+      // beside the script.
       const dir = path.dirname(scriptPath);
-      const prefixes = ['.sub', '.burn.'].map(suffix => `${path.basename(scriptPath)}${suffix}`);
+      const prefixes = ['.sub', '.graph', '.burn.'].map(suffix => `${path.basename(scriptPath)}${suffix}`);
       for (const name of await fs.readdir(dir).catch(() => [] as string[])) {
         if (prefixes.some(prefix => name.startsWith(prefix))) await fs.remove(path.join(dir, name));
       }

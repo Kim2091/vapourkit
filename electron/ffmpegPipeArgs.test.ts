@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { buildPipeFFmpegArgs, movflagsFor, vspipeArgs, type PipeArgsInput } from './ffmpegPipeArgs';
+import { buildPipeFFmpegArgs, movflagsFor, timelineFilterGraph, vspipeArgs, type PipeArgsInput } from './ffmpegPipeArgs';
+import { timelineTracksFor } from './timelineTracks';
+import type { ResolvedAudioLane } from './mediaTracks';
 
 const metadata = { hasAudio: true, hasSubtitles: true, dar: '16:9', duration: 4, startTime: 0, audioStreams: 1, subtitleStreams: 1 };
 const cfr = { frames: 96, resolution: '1920x1080', fps: 23.976, fpsString: '24000/1001', pixelFormat: 'YUV420P10', variableFrameRate: false };
 const vfr = { ...cfr, frames: 108, fps: 26.975, fpsString: '107000000/3966667', variableFrameRate: true };
 const noTrim = { start: null, duration: null, exact: true };
 
-const build = (over: Partial<PipeArgsInput> = {}) => buildPipeFFmpegArgs({
+const baseInput: PipeArgsInput = {
   inputPath: 'C:/in.mp4', outputPath: 'C:/out.mp4', metadata, outputInfo: cfr,
   ffmpegConfig: { videoArgs: ['-c:v', 'libx265'], copyMetadata: true, preserveAspectRatio: true, movflags: ['+faststart'] },
-  audioTrim: noTrim, ...over,
-});
+  audioTrim: noTrim,
+};
+const build = (over: Partial<PipeArgsInput> = {}) => buildPipeFFmpegArgs({ ...baseInput, ...over });
 
 /** The value after `flag`, or undefined. */
 const valueOf = (args: string[], flag: string) => {
@@ -254,6 +257,36 @@ describe('a timeline run', () => {
     expect(args).toContain('-an');
     expect(args).not.toContain('-filter_complex');
     expect(args.slice(0, args.indexOf('C:/out.mp4')).filter(arg => arg === '-i')).toHaveLength(1);
+  });
+
+  it('names the file the graph was written to instead of carrying it', () => {
+    const args = build({ timelineAudio, filterScript: { option: '-/filter_complex', file: 'VSR_1.vpy.graph.txt' } });
+    expect(args).not.toContain('-filter_complex');
+    expect(args).not.toContain(timelineAudio.filterComplex);
+    expect(valueOf(args, '-/filter_complex')).toBe('VSR_1.vpy.graph.txt');
+    expect(timelineFilterGraph({ ...baseInput, timelineAudio })).toBe(timelineAudio.filterComplex);
+    const old = build({ timelineAudio, filterScript: { option: '-filter_complex_script', file: 'VSR_1.vpy.graph.txt' } });
+    expect(valueOf(old, '-filter_complex_script')).toBe('VSR_1.vpy.graph.txt');
+  });
+
+  it('stays under Windows\' command-line limit for 500 clips with audio from a long path', () => {
+    const source = 'C:\\Users\\Someone\\Videos\\Some Long Folder Name\\Season 01\\Show Name - S01E05 - A Fairly Long Episode Title (1080p BluRay).mkv';
+    const lanes = [0, 1].map(ordinal => ({
+      token: `src:${ordinal}`, origin: 'source', ordinal, enabled: true, inheritMutedByGlobal: false, configuredAction: 'inherit',
+      effectiveAction: 'copy', autoEncodedForDsp: false, gainDb: 0, loudnessNorm: false, delayMs: 0, isDefault: ordinal === 0,
+    })) as ResolvedAudioLane[];
+    const commandLength = (clips: number) => {
+      const tracks = timelineTracksFor({
+        edl: { fps: [24000, 1001], frames: 0, items: Array.from({ length: clips }, (_, i) => ({ path: source, start: 1234.5678 + i * 7.25, duration: 3.208542 })) },
+        sourceOf: () => ({ hasAudio: true, audioStreams: 2, formatStart: 0 }),
+        audio: lanes, subtitles: [], fallback: { codec: 'aac', bitrateKbps: 192, channels: 2, sampleRate: 48000 }, outputPath: 'C:/out.mkv',
+      });
+      const args = build({ inputPath: source, timelineAudio: tracks, filterScript: { option: '-/filter_complex', file: 'VSR_1.vpy.graph.txt' } });
+      return args.map(arg => (/\s/.test(arg) ? `"${arg}"` : arg)).join(' ').length;
+    };
+    // Before, each clip added about 340 characters per audio track: 100 clips passed 32,767.
+    expect(commandLength(500)).toBe(commandLength(10));
+    expect(commandLength(500)).toBeLessThan(2000);
   });
 
   it('still sends the preview frames', () => {

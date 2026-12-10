@@ -24,7 +24,8 @@ import { createEngineBuildTracker, type EngineBuildStatus } from './engineBuildP
 import { createApi3UseWatcher } from './api3UseWarning';
 import { createWorkloadSpawnOptions, terminateProcessTree } from './processLifecycle';
 import type { BurnIn } from './subtitleBurnIn';
-import { buildPipeFFmpegArgs, movflagsFor, vspipeArgs } from './ffmpegPipeArgs';
+import { buildPipeFFmpegArgs, movflagsFor, timelineFilterGraph, vspipeArgs, type PipeArgsInput } from './ffmpegPipeArgs';
+import { filterScriptOption, filterScriptPathFor } from './filterScript';
 import { audioTrimFor, parseTimecodesV2, timecodesPathFor, type AudioTrim } from './sourceTiming';
 import type { TimelineAudio } from './timelinePlan';
 
@@ -361,11 +362,24 @@ export class UpscaleExecutor {
     const ffmpegConfig = await FFmpegSettingsManager.loadFFmpegConfig(configManager);
     if (timelineAudio !== undefined) {
       logger.upscale(timelineAudio ? 'Timeline run: audio is cut and joined from the clips' : 'Timeline run: no audio');
-      return buildPipeFFmpegArgs({
+      const input: PipeArgsInput = {
         inputPath, outputPath, metadata, sourceTracks, outputInfo, ffmpegConfig, timelineAudio, burnIn,
         audioTrim: { start: null, duration: null, exact: false },
         previewEnabled: isPreviewEnabled(), previewHeight: configManager.getPipelineSettings?.().previewHeight, previewFps: configManager.getPipelineSettings?.().previewFps,
-      });
+      };
+      // The graph grows with the edit, so it goes to ffmpeg as a file beside
+      // the script (named bare: ffmpeg runs in the script's folder).
+      const graph = timelineFilterGraph(input);
+      const ffmpegPath = FFmpegManager.getFFmpegPath();
+      if (graph && ffmpegPath) {
+        const file = filterScriptPathFor(scriptPath);
+        await fs.writeFile(file, graph, 'utf-8');
+        const option = await filterScriptOption(ffmpegPath, scriptPath);
+        // Logged in full, as it was when it was part of the command: the file goes with the script.
+        logger.upscale(`Timeline filter graph (${graph.length} characters, read with ${option} from ${file}): ${graph}`);
+        input.filterScript = { option, file: path.basename(file) };
+      }
+      return buildPipeFFmpegArgs(input);
     }
     const audioTrim = await this.resolveAudioTrim(scriptPath, metadata, segment, fps);
     if (metadata.hasAudio) logger.upscale(`Mapping ${metadata.audioStreams} audio stream(s)`);

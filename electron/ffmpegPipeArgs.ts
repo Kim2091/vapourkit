@@ -111,6 +111,13 @@ export interface PipeArgsInput {
   timelineAudio?: TimelineAudio | null;
   /** A subtitle track drawn into the picture (subtitleBurnIn.ts). */
   burnIn?: BurnIn | null;
+  /**
+   * Where a timeline's graph was written (timelineFilterGraph), and the
+   * option that reads a graph from a file on this ffmpeg
+   * (filterScriptOption). Unset, the graph goes on the command line, which
+   * a long timeline overflows on Windows.
+   */
+  filterScript?: { option: FilterScriptOption; file: string };
   benchmarkMode?: boolean;
   previewEnabled?: boolean;
   previewHeight?: number;
@@ -178,17 +185,46 @@ function pushTrimArgs(args: string[], audioTrim: AudioTrim): void {
  * keeps the timestamps vspipe wrote (passthrough), on a time base every one
  * of them lands on. Benchmark mode decodes the pipe into the null muxer.
  */
-export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
-  const { inputPath, outputPath, metadata, sourceTracks, outputInfo, audioTrim } = input;
-  // With a burn-in, the encode's own video filter moves into the graph that
-  // draws the subtitles: a stream fed by a graph cannot also take -vf.
-  // A timeline draws text only (its picture subtitles are not cut), and a
-  // run with no track settings has nothing that could ask for one.
+/**
+ * The subtitle track a run draws, if any, and the encode's own video filter,
+ * which moves into the graph that draws it: a stream fed by a graph cannot
+ * also take -vf. A timeline draws text only (its picture subtitles are not
+ * cut), and a run with no track settings has nothing that could ask for one.
+ */
+function burnInFor(input: PipeArgsInput) {
   const asked = input.benchmarkMode ? null : input.burnIn ?? null;
   const burn = asked && (input.timelineAudio !== undefined ? asked.kind === 'text' : hasCustomTrackConfig(input.ffmpegConfig))
     ? asked
     : null;
   const taken = burn ? takeVideoFilter(input.ffmpegConfig.videoArgs ?? []) : null;
+  return { burn, taken };
+}
+
+/**
+ * A timeline run's filter graph (its audio, cut and joined, and a drawn text
+ * track), or null when it needs none. buildPipeFFmpegArgs places it on the
+ * command line, or names the file the caller wrote it to (filterScript).
+ */
+export function timelineFilterGraph(input: PipeArgsInput): string | null {
+  if (input.timelineAudio === undefined || input.benchmarkMode) return null;
+  const { burn, taken } = burnInFor(input);
+  const graphs: string[] = [];
+  if (input.timelineAudio?.filterComplex) graphs.push(input.timelineAudio.filterComplex);
+  // A timeline's subtitles were cut to its own clock; pictures are not drawn.
+  if (burn?.kind === 'text') graphs.push(textBurnInGraph(burn, 0, taken!.filter));
+  return graphs.length > 0 ? graphs.join(';') : null;
+}
+
+/**
+ * How this ffmpeg reads a filter graph from a file: `-/filter_complex FILE`
+ * from 7.0 on (8.0 removed the old option), `-filter_complex_script FILE`
+ * before.
+ */
+export type FilterScriptOption = '-/filter_complex' | '-filter_complex_script';
+
+export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
+  const { inputPath, outputPath, metadata, sourceTracks, outputInfo, audioTrim } = input;
+  const { burn, taken } = burnInFor(input);
   const ffmpegConfig: FFmpegConfig = taken ? { ...input.ffmpegConfig, videoArgs: taken.rest } : input.ffmpegConfig;
   const ffmpegArgs: string[] = ['-hide_banner', '-nostats', '-stats_period', '0.5', '-progress', 'pipe:2', ...pipeInputArgs(outputInfo)];
 
@@ -208,14 +244,10 @@ export function buildPipeFFmpegArgs(input: PipeArgsInput): string[] {
   }
 
   if (timeline) {
-    const graphs: string[] = [];
-    if (timelineAudio) {
-      ffmpegArgs.push(...timelineAudio.inputArgs);
-      if (timelineAudio.filterComplex) graphs.push(timelineAudio.filterComplex);
-    }
-    // A timeline's subtitles were cut to its own clock; pictures are not drawn.
-    if (burn?.kind === 'text') graphs.push(textBurnInGraph(burn, 0, taken!.filter));
-    if (graphs.length > 0) ffmpegArgs.push('-filter_complex', graphs.join(';'));
+    if (timelineAudio) ffmpegArgs.push(...timelineAudio.inputArgs);
+    const graph = timelineFilterGraph(input);
+    if (graph && input.filterScript) ffmpegArgs.push(input.filterScript.option, input.filterScript.file);
+    else if (graph) ffmpegArgs.push('-filter_complex', graph);
     ffmpegArgs.push('-map', burn?.kind === 'text' ? '[vkburn]' : '0:v:0');
     for (const map of timelineAudio?.maps ?? []) ffmpegArgs.push('-map', map);
     // The tracks are made here, so arguments that choose them for the

@@ -36,7 +36,7 @@ import { parseTimelineEdl, timelineAudioEncoding, timelineEdlPathFor, type Timel
 import { samePath } from './chainGraph';
 import { cutSubtitlePathFor, isTextSubtitle, retimeSubtitles, subtitleCueShift, subtitleExtractFormat, timelineTracksFor, type CutSubtitle } from './timelineTracks';
 import { externalStreamIndex, isStyledSubtitleCodec, missingExternalTrackMessage, missingExternalTracks, resolveAudioTrackPlan, unusableExternalTrackMessage, unusableExternalTracks, resolveSubtitleTrackPlan, type ResolvedSubtitleLane } from './mediaTracks';
-import { burnInFontsDirFor, burnInPathFor, fontAttachmentsOf, type BurnIn } from './subtitleBurnIn';
+import { burnInFontsDirFor, burnInPathFor, fontAttachmentsOf, fontDumpBatches, type BurnIn } from './subtitleBurnIn';
 import type { FFmpegConfig } from './ffmpegSettingsManager';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
@@ -89,9 +89,14 @@ async function writeBurnInFonts(input: string, scriptPath: string, log: (line: s
     const dir = burnInFontsDirFor(scriptPath);
     await fs.ensureDir(dir);
     // Written under names of our own: an attachment's file name is the file's to choose.
-    const dumps = fonts.flatMap(font => [`-dump_attachment:t:${font.index}`, path.join(dir, `font${font.index}.${font.ext}`)]);
-    // ffmpeg writes the attachments as it opens the file, then stops for want of an output.
-    await execFileAsync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...dumps, '-i', input], { encoding: 'utf8' }).catch(() => undefined);
+    // ffmpeg writes the attachments as it opens the file, then stops for want
+    // of an output. It runs in the fonts folder and is handed bare names, a
+    // batch at a time: a release can carry hundreds of fonts, and one
+    // argument pair each would pass Windows' command-line limit.
+    for (const batch of fontDumpBatches(fonts)) {
+      const dumps = batch.flatMap(font => [`-dump_attachment:t:${font.index}`, `font${font.index}.${font.ext}`]);
+      await execFileAsync(ffmpeg, ['-hide_banner', '-loglevel', 'error', '-y', ...dumps, '-i', input], { encoding: 'utf8', cwd: dir }).catch(() => undefined);
+    }
     const written = (await fs.readdir(dir).catch(() => [] as string[])).length;
     if (written === 0) return undefined;
     log(`Using ${written} font(s) attached to ${path.basename(input)} for the burned-in subtitles`);
@@ -113,13 +118,18 @@ function laneCodec(lane: ResolvedSubtitleLane): string | undefined {
   return external ? (lane.external?.probed?.codec || external.split('.').pop()) : lane.sourceTrack?.codec;
 }
 
+/** Whether this ffmpeg has a filter of this name. */
+async function ffmpegHasFilter(ffmpeg: string, filter: string): Promise<boolean> {
+  const { stdout } = await execFileAsync(ffmpeg, ['-hide_banner', '-filters'], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+  return new RegExp(`\\s${filter}\\s`).test(stdout);
+}
+
 /** Refuses a burn-in this ffmpeg cannot draw, before the run starts. */
 async function checkBurnInFilters(kind: BurnIn['kind']): Promise<void> {
   const ffmpeg = FFmpegManager.getFFmpegPath();
   if (!ffmpeg) throw new Error('FFmpeg is not available to draw the subtitles.');
   const filter = kind === 'text' ? 'subtitles' : 'overlay';
-  const { stdout } = await execFileAsync(ffmpeg, ['-hide_banner', '-filters'], { encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
-  if (!new RegExp(`\\s${filter}\\s`).test(stdout)) {
+  if (!await ffmpegHasFilter(ffmpeg, filter)) {
     throw new Error(kind === 'text'
       ? 'This FFmpeg cannot draw text subtitles: it was built without libass. Install an FFmpeg with libass, or set the subtitle track to Keep instead of Burn in.'
       : `This FFmpeg has no ${filter} filter, so it cannot draw picture subtitles. Set the subtitle track to Keep instead of Burn in.`);
@@ -197,6 +207,11 @@ async function planTimelineTracks(
     audioTrackOrder: ffmpegConfig.audioTrackOrder,
     defaults: { mode: ffmpegConfig.encodingMode ?? 'simple', ...ffmpegConfig.simpleAudioDefaults },
   }).filter(lane => lane.enabled);
+  // An added audio file is read from its own start, which the graph's trims count from.
+  for (const lane of audio) {
+    const file = lane.origin === 'external' && lane.external ? lane.external.path : null;
+    if (file && !findProbe(file)) probes.push({ path: file, streams: (await probeVideo(file)).streams });
+  }
 
   const subtitles: CutSubtitle[] = [];
   let burnIn: BurnIn | null = null;
@@ -240,6 +255,11 @@ async function planTimelineTracks(
     fallback: videoArgs.includes('-an') ? null : timelineAudioEncoding(outputPath, ffmpegConfig.simpleAudioDefaults),
     outputPath,
   });
+  // The stretches are read inside the graph (timelineTracks.ts), by amovie.
+  const ffmpeg = FFmpegManager.getFFmpegPath();
+  if (ffmpeg && tracks.filterComplex.includes('amovie=') && !await ffmpegHasFilter(ffmpeg, 'amovie')) {
+    throw new Error('This FFmpeg has no amovie filter, which a timeline needs to cut its audio. Install a full FFmpeg build, or turn the audio off for this run.');
+  }
   return { tracks, burnIn };
 }
 

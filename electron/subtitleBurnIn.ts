@@ -77,7 +77,18 @@ export function fontAttachmentsOf(json: string): Array<{ index: number; ext: str
   return fonts;
 }
 
-const VIDEO_FILTER_FLAGS = new Set(['-vf', '-filter:v', '-filter:v:0']);
+/**
+ * The fonts to write, a batch per ffmpeg run: about 40 characters of
+ * arguments each (bare names, in the fonts folder), so a batch stays near
+ * 8,000 characters, well inside Windows' 32,767, however many fonts a file has.
+ */
+export function fontDumpBatches<T>(fonts: T[], size = 200): T[][] {
+  const batches: T[][] = [];
+  for (let at = 0; at < fonts.length; at += size) batches.push(fonts.slice(at, at + size));
+  return batches;
+}
+
+const VIDEO_FILTER_FLAGS =new Set(['-vf', '-filter:v', '-filter:v:0']);
 
 /**
  * The encoding arguments with their video filter taken out, and that filter.

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { retimeSubtitles, subtitleCueShift, timelineTracksFor, isTextSubtitle } from './timelineTracks';
+import { filterArg, retimeSubtitles, subtitleCueShift, timelineTracksFor, isTextSubtitle } from './timelineTracks';
 import type { TimelineEdl } from './timelinePlan';
 import type { ResolvedAudioLane, ResolvedSubtitleLane } from './mediaTracks';
 
@@ -34,18 +34,25 @@ describe('the tracks of a timeline', () => {
     outputPath: '/out.mkv',
   });
 
-  it('opens one input per stretch, shared by every track that reads it', () => {
-    // 2.5 s into the video is 2 s after the file's own start, which -ss counts from.
-    expect(tracks.inputArgs).toEqual([
-      '-ss', '2.000000', '-t', '4.000000', '-vn', '-sn', '-dn', '-i', '/a.mkv',
-      '-t', '2.500000', '-vn', '-sn', '-dn', '-i', '/a.mkv',
-    ]);
+  it('reads every stretch inside the graph, so the inputs do not grow with the edit', () => {
+    expect(tracks.inputArgs).toEqual([]);
+    const chains = tracks.filterComplex.split(';');
+    // 2.5 s into the video is 2 s after the file's own start, which the seek
+    // counts from; the trims are in the file's timestamps, and 2.5 s becomes zero.
+    expect(chains[0]).toBe(
+      'amovie=filename=/a.mkv:streams=a\\\\\\:0:seek_point=2.000000,atrim=start=2.500000:end=6.500000,asetpts=PTS-2.500000/TB,'
+      + 'aresample=48000:async=1:first_pts=0,aformat=sample_fmts=fltp:channel_layouts=stereo,'
+      + 'apad=whole_dur=4.000000,atrim=end=4.000000,asetpts=PTS-STARTPTS[vk0p0]',
+    );
+    // A stretch from before the file's start is read from its start, its sound
+    // at 0.5 s; aresample fills the silence before it.
+    expect(chains[2]).toMatch(/^amovie=filename=\/a\.mkv:streams=a\\\\\\:0,atrim=end=3\.000000,asetpts=PTS-0\.000000\/TB,aresample=48000:async=1:first_pts=0,/);
   });
 
   it('cuts each track from its own stream, silence for a gap, joined in order', () => {
     const chains = tracks.filterComplex.split(';');
-    expect(chains.filter(chain => chain.startsWith('[1:a:0]'))).toHaveLength(1);
-    expect(chains.filter(chain => chain.startsWith('[1:a:2]'))).toHaveLength(1);
+    expect(chains.filter(chain => chain.includes('streams=a\\\\\\:0'))).toHaveLength(2);
+    expect(chains.filter(chain => chain.includes('streams=a\\\\\\:2'))).toHaveLength(2);
     expect(chains.filter(chain => chain.startsWith('anullsrc'))).toHaveLength(2);
     expect(chains).toContain('[vk0p0][vk0p1][vk0p2]concat=n=3:v=0:a=1[vkaudio0]');
     // The second track's gain is applied once, after the join.
@@ -72,6 +79,50 @@ describe('the tracks of a timeline', () => {
     expect(withSubs.inputArgs).toEqual(['-i', '/s.srt']);
     expect(withSubs.maps).toEqual(['1:s:0']);
     expect(withSubs.codecArgs.join(' ')).toContain('-c:s:0 mov_text -metadata:s:s:0 language=eng -disposition:s:0 default');
+  });
+});
+
+describe('a long timeline', () => {
+  const windowsPath = "C:\\Users\\Some One\\Videos\\It's [a], b; c=d\\Folder ü 日本\\episode.mkv";
+
+  it('names any path in the graph so both of ffmpeg\'s parsers give it back unchanged', () => {
+    // av_get_token, as the graph parser and then the option parser run it: a
+    // backslash takes the next character as it is.
+    const unescape = (text: string) => text.replace(/\\([\s\S])/g, '$1');
+    const escaped = filterArg(windowsPath);
+    expect(unescape(unescape(escaped))).toBe(windowsPath);
+    // Nothing the graph parser splits on is left bare.
+    expect(escaped.replace(/\\[\s\S]/g, '')).not.toMatch(/[\s:=,;[\]'\\]/);
+  });
+
+  it('keeps the inputs the same however many stretches there are', () => {
+    const tracksFor = (clips: number) => timelineTracksFor({
+      edl: { fps: [24, 1], frames: 0, items: Array.from({ length: clips }, (_, i) => ({ path: windowsPath, start: 10 + i * 5, duration: 2 })) },
+      sourceOf: () => ({ hasAudio: true, audioStreams: 2, formatStart: 0 }),
+      audio: [lane({ ordinal: 0, isDefault: true }), lane({ token: 'src:1', ordinal: 1 })],
+      subtitles: [],
+      fallback: aac,
+      outputPath: '/out.mkv',
+    });
+    expect(tracksFor(500).inputArgs).toEqual([]);
+    expect(tracksFor(500).filterComplex.match(/(^|;)amovie=/g)).toHaveLength(1000);
+  });
+
+  it('reads an added file from its own start', () => {
+    const external = lane({
+      token: 'ext:1', origin: 'external', delayMs: -120,
+      external: { id: '1', type: 'audio', path: '/dub.mka', enabled: true, streamIndex: 1 },
+    } as Partial<ResolvedAudioLane>);
+    const out = timelineTracksFor({
+      edl: { fps: [24, 1], frames: 0, items: [{ path: '/a.mkv', start: 2.5, duration: 4 }] },
+      sourceOf: p => (p === '/dub.mka' ? { hasAudio: true, formatStart: 1.3 } : sources[p]),
+      audio: [external],
+      subtitles: [],
+      fallback: aac,
+      outputPath: '/out.mkv',
+    });
+    // Timed from its start: 2.62 s into it is 3.92 s in its timestamps.
+    expect(out.filterComplex).toMatch(/^amovie=filename=\/dub\.mka:streams=a\\\\\\:1:seek_point=2\.620000,atrim=start=3\.920000:end=7\.920000,asetpts=PTS-3\.920000\/TB,/);
   });
 });
 

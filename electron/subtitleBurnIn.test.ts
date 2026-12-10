@@ -1,6 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import * as path from 'path';
-import { burnInFontsDirFor, fontAttachmentsOf, textBurnInGraph } from './subtitleBurnIn';
+import { burnInFontsDirFor, fontAttachmentsOf, fontDumpBatches, textBurnInGraph } from './subtitleBurnIn';
+
+describe('writing out many fonts', () => {
+  it('splits them into runs that stay well inside the Windows command-line limit', () => {
+    const fonts = Array.from({ length: 450 }, (_, index) => ({ index, ext: 'ttf' }));
+    const batches = fontDumpBatches(fonts);
+    expect(batches.map(batch => batch.length)).toEqual([200, 200, 50]);
+    expect(batches.flat()).toEqual(fonts);
+    const longest = Math.max(...batches.map(batch => batch.map(font => `-dump_attachment:t:${font.index} font${font.index}.${font.ext}`).join(' ').length));
+    expect(longest).toBeLessThan(10000);
+    expect(fontDumpBatches([])).toEqual([]);
+  });
+});
 
 describe('fonts for a burned-in styled track', () => {
   it('finds the font attachments and their place among the attachments', () => {

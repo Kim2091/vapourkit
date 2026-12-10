@@ -958,8 +958,12 @@ describe('a timeline', () => {
     const scriptPath = await generator.generateScript({ inputVideo: 'C:/input.mkv', filters: [], timeline });
     const edl = scriptPath.replace(/\.vpy$/, '.timeline.json');
     await fs.writeFile(edl, '{}');
+    // The filter graph the encode read its cut audio from (filterScript.ts).
+    const graph = `${scriptPath}.graph.txt`;
+    await fs.writeFile(graph, 'anull');
     await generator.cleanupScript(scriptPath);
     expect(await fs.pathExists(edl)).toBe(false);
+    expect(await fs.pathExists(graph)).toBe(false);
     expect(await fs.pathExists(scriptPath)).toBe(false);
   });
 });
