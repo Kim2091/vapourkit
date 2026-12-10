@@ -6,9 +6,9 @@
 //   [h264_nvenc] Driver does not support the required nvenc API version. Required: 13.1 Found: 13.0
 //   [h264_nvenc] The minimum required Nvidia driver for nvenc is 610.00 or newer
 // The encode then dies before its first frame, and what reaches the user is
-// "Output file is empty", or a broken pipe on the VapourSynth side. gyan.dev
-// builds every FFmpeg - releases and git snapshots alike - with the newest SDK,
-// so pinning an older FFmpeg does not help; the driver is what has to move.
+// "Output file is empty", or a broken pipe on the VapourSynth side. The
+// BtbN-style builds Vapourkit installs (ffmpegBuild.ts) take the newest SDK
+// their FFmpeg branch supports, so the driver is what has to move.
 //
 // So launch asks ffmpeg directly, with a one-frame test encode, instead of
 // comparing driver numbers against a table that would drift with each FFmpeg

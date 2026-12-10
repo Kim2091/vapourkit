@@ -1,7 +1,7 @@
 // electron/platform/capabilities.ts
 //
 // What this build can do, for the renderer. The renderer asks "are paths
-// case-sensitive?" or "does FFmpeg come from the host?" rather than "is this
+// case-sensitive?" or "is the runtime a venv?" rather than "is this
 // Linux?", so each answer is decided once, here, beside the platform module.
 //
 // The preload bundles this file (scripts/bundlePreload.mjs), so it may only
@@ -18,8 +18,6 @@ export interface Capabilities {
   defaultBackend: BackendId;
   /** The runtime is a virtual environment (built on the Python uv installs) rather than an unpacked embedded Python. */
   pythonVenv: boolean;
-  /** FFmpeg is a host prerequisite (the distribution's package) rather than downloaded. */
-  hostFfmpeg: boolean;
   /** Setup installs the video-compare tool; elsewhere it is found on PATH. */
   bundledVideoCompare: boolean;
 }
@@ -31,7 +29,6 @@ export function capabilitiesFor(platform: Platform): Capabilities {
     backends: getBackendsForPlatform(platform).map(backend => backend.id),
     defaultBackend: getDefaultBackendForPlatform(platform),
     pythonVenv: !windows,
-    hostFfmpeg: !windows,
     bundledVideoCompare: windows,
   };
 }

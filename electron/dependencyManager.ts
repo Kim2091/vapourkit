@@ -17,6 +17,7 @@ import { CORE_SETUP_REQUIRED_BYTES, CORE_SETUP_REQUIRED_TEMP_BYTES, runInstallPr
 import { describeInstallFailure, InstallBlockedError, judgePreflight, SingleFlight } from './installFlow';
 import { getBundledBasePath } from './utils';
 import { FFmpegManager } from './ffmpegManager';
+import { ffmpegAssetFor } from './ffmpegBuild';
 import { configManager } from './configManager';
 import { LINUX_PLUGIN_FILTER_CATALOG_REVISION, needsLinuxPluginFilterCatalogSync } from './pluginFilterCatalog';
 import { emptyReportDraft, isEmptyDraft, mergeUpdateReport, readLedger } from './installLedger';
@@ -100,6 +101,9 @@ export class DependencyManager {
     // video-compare has an official bundled Windows binary only. On Linux it
     // remains optional and is launched from PATH when the user installs it.
     const videoCompareExists = HOST_CAPABILITIES.bundledVideoCompare ? await fs.pathExists(PATHS.VIDEO_COMPARE_EXE) : true;
+    // A new FFmpeg that found the old one in use last time goes in now,
+    // before anything starts FFmpeg.
+    await FFmpegManager.applyStagedUpdate();
     const ffmpegExists = await FFmpegManager.isInstalled();
     // NOTE: vs-mlrt (ort/trt) is installed by the plugin phase and intentionally
     // not part of the core health check, so "continue without plugins" installs
@@ -147,6 +151,18 @@ export class DependencyManager {
       VsMlrtModelsManager.ensureModels()
         .then(() => logger.dependency('vs-mlrt model zoo download complete'))
         .catch((error) => logger.error('vs-mlrt model zoo download failed (will retry next launch):', error));
+    }
+
+    // An FFmpeg that is not the pinned build: the gyan.dev build earlier
+    // versions installed on Windows, the distribution's on Linux, or an
+    // earlier pin. Replaced in the background (about 90 MB); renders use the
+    // old one until the new one is in place, and a failed download is
+    // retried at the next launch.
+    if (coreDepsPresent && !(await FFmpegManager.isCurrent())) {
+      logger.dependency('FFmpeg is not the pinned build — updating in the background');
+      FFmpegManager.ensureCurrent()
+        .then(result => logger.dependency(`FFmpeg update: ${result}`))
+        .catch(error => logger.error('FFmpeg update failed (will retry next launch):', error));
     }
 
     // Same for the Windows MIGraphX runtime (68 MB, AMD installs only): existing
@@ -332,10 +348,10 @@ export class DependencyManager {
     logger.dependency('Starting dependency setup process');
     
     try {
-      // Linux intentionally uses the distribution-provided FFmpeg. Check this
-      // before creating or mutating the app-managed venv so users receive an
-      // actionable prerequisite error instead of an impossible install step.
-      if (HOST_CAPABILITIES.hostFfmpeg && !(await FFmpegManager.isInstalled())) {
+      // A machine with no FFmpeg build pinned for it (Linux on ARM) needs the
+      // distribution's. Checked before the venv is created or changed, so the
+      // user gets an actionable prerequisite error instead of an impossible install step.
+      if (!ffmpegAssetFor(HOST) && !(await FFmpegManager.isInstalled())) {
         throw new Error(FFmpegManager.getHostPrerequisiteMessage());
       }
 
@@ -380,18 +396,31 @@ export class DependencyManager {
         logger.dependency('ONNX models already extracted');
       }
 
-      // Windows downloads FFmpeg; Linux was preflighted above and must retain
-      // its host-managed copy.
-      if (!(await FFmpegManager.isInstalled())) {
-        logger.dependency('Installing standalone FFmpeg');
-        await FFmpegManager.install((message, progress) => {
-          this.sendProgress({
-            type: 'download',
-            component: 'FFmpeg',
-            progress,
-            message
-          });
+      // The pinned FFmpeg build (ffmpegBuild.ts), on Windows and Linux. An
+      // install that already runs on another FFmpeg (an earlier version's
+      // download, or Linux's distribution package) keeps it when the download
+      // fails, and the launch check tries again; one with none cannot render.
+      if (!(await FFmpegManager.isCurrent())) {
+        logger.dependency('Installing FFmpeg');
+        const report = (message: string, progress: number) => this.sendProgress({
+          type: 'download',
+          component: 'FFmpeg',
+          progress,
+          message
         });
+        try {
+          await FFmpegManager.install(report);
+        } catch (ffmpegError) {
+          if (!(await FFmpegManager.isInstalled())) throw ffmpegError;
+          const reason = ffmpegError instanceof Error ? ffmpegError.message : String(ffmpegError);
+          logger.warn(`Keeping the FFmpeg already installed: ${reason}`);
+          this.sendProgress({
+            type: 'warning',
+            component: 'FFmpeg',
+            progress: 100,
+            message: `Could not download the new FFmpeg build; the one already installed is used until it can be. ${reason}`,
+          });
+        }
       } else {
         logger.dependency('FFmpeg already installed');
       }

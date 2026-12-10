@@ -1,5 +1,5 @@
 import { memo, useMemo } from 'react';
-import { Loader2, Download, XCircle, CheckCircle2, Terminal } from 'lucide-react';
+import { Loader2, Download, XCircle, CheckCircle2 } from 'lucide-react';
 import type { InstallFailureInfo, SetupProgress } from '../electron.d';
 import { Logo } from './Logo';
 import { InstallFailureDetails, InstallWarnings } from './InstallFailureDetails';
@@ -32,7 +32,7 @@ export const SetupScreen = memo<SetupScreenProps>(({
   onRetryPlugins,
   onContinueWithoutPlugins,
 }: SetupScreenProps) => {
-  const { bundledVideoCompare, pythonVenv, hostFfmpeg } = window.electronAPI.capabilities;
+  const { bundledVideoCompare, pythonVenv } = window.electronAPI.capabilities;
 
   // Define the setup steps with their expected component names, in the order the
   // backend emits them. Component names use startsWith matching because the
@@ -51,10 +51,8 @@ export const SetupScreen = memo<SetupScreenProps>(({
       { id: 'models', name: 'ONNX Models', description: 'Bundled AI upscaling models', component: 'ONNX Models' },
       {
         id: 'ffmpeg',
-        name: hostFfmpeg ? 'FFmpeg & FFprobe' : 'FFmpeg',
-        description: hostFfmpeg
-          ? 'Host prerequisite — install with your distribution package manager'
-          : 'Video encoding/decoding',
+        name: 'FFmpeg',
+        description: 'Video encoding and decoding, with SVT-AV1-Essential for AV1',
         component: 'FFmpeg'
       },
       {
@@ -68,7 +66,7 @@ export const SetupScreen = memo<SetupScreenProps>(({
     ];
 
     return steps;
-  }, [hasCudaSupport, bundledVideoCompare, pythonVenv, hostFfmpeg]);
+  }, [hasCudaSupport, bundledVideoCompare, pythonVenv]);
 
   // Track which steps are completed, in progress, or pending
   const stepStatuses = useMemo(() => {
@@ -185,8 +183,6 @@ export const SetupScreen = memo<SetupScreenProps>(({
                       <CheckCircle2 className="w-5 h-5 text-ok-400 flex-shrink-0" />
                     ) : status === 'in-progress' ? (
                       <Loader2 className="w-5 h-5 text-accent-500 animate-spin flex-shrink-0" />
-                    ) : hostFfmpeg && step.id === 'ffmpeg' ? (
-                      <Terminal className="w-5 h-5 text-accent-400 flex-shrink-0" />
                     ) : (
                       <Download className={`w-5 h-5 flex-shrink-0 ${
                         step.id === 'video-compare' ? 'text-warn-400' :

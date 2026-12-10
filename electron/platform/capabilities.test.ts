@@ -9,14 +9,13 @@ describe('capabilitiesFor', () => {
       backends: getBackendsForPlatform('win32').map(backend => backend.id),
       defaultBackend: 'tensorrt',
       pythonVenv: false,
-      hostFfmpeg: false,
       bundledVideoCompare: true,
     });
   });
 
   it('describes the Linux build', () => {
     const linux = capabilitiesFor('linux');
-    expect(linux).toMatchObject({ pathsCaseSensitive: true, pythonVenv: true, hostFfmpeg: true, bundledVideoCompare: false });
+    expect(linux).toMatchObject({ pathsCaseSensitive: true, pythonVenv: true, bundledVideoCompare: false });
     expect(linux.backends).toEqual(getBackendsForPlatform('linux').map(backend => backend.id));
     expect(linux.backends).toContain(linux.defaultBackend);
     expect(linux.backends).not.toContain('directml');

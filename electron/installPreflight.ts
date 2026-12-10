@@ -65,7 +65,8 @@ const GB = 1024 ** 3;
 //   vsmlrt-models               0.95 GB, of which 0.36 GB is engines built
 //                                       there on first use; the shipped RIFE
 //                                       and DPIR packs are ~0.6 GB
-//   ffmpeg                      0.65 GB
+//   ffmpeg                      0.65 GB (gyan.dev; the SVT-AV1-Essential
+//                                       build since 2.2 unpacks to 0.23 GB)
 //   video-compare               0.2 GB
 //
 // Engines are what the user builds by using the app, not what the install
@@ -117,9 +118,10 @@ export const PLUGIN_INSTALL_REQUIRED_TEMP_BYTES: Record<'nvidia' | 'amd' | 'inte
 
 /**
  * Data-drive bytes core setup writes: embedded Python and the VapourSynth
- * core (~0.25 GB), ffmpeg (0.65 GB measured, plus its .7z downloaded beside
- * it), video-compare (0.2 GB measured, plus its zip). About 1.4 GB, rounded
- * up to 2 GB because the archive sizes were not measured.
+ * core (~0.25 GB), ffmpeg (0.23 GB unpacked plus its 0.09 GB archive, for
+ * the pinned build in ffmpegBuild.ts), video-compare (0.2 GB measured, plus
+ * its zip). About 1 GB, kept at 2 GB because the other archive sizes were
+ * not measured.
  */
 export const CORE_SETUP_REQUIRED_BYTES = 2 * GB;
 

@@ -5,14 +5,12 @@
 import type { Platform } from './types';
 
 /**
- * FFmpeg and ffprobe: Windows downloads a standalone build into the data
- * folder (gyan.dev); Linux uses the distribution's, found on PATH.
+ * FFmpeg and ffprobe come from the pinned build setup downloads into the
+ * data folder (ffmpegBuild.ts), on both platforms. Until it is there - an
+ * update that could not download it yet, or a Linux machine with no build
+ * pinned - Linux uses the distribution's, found on PATH. Windows never
+ * borrows an ffmpeg from PATH: it could be any build.
  */
-export function ffmpegIsBundled(platform: Platform): boolean {
-  return platform === 'win32';
-}
-
-/** The command to run: the bundled file, or the bare name for PATH lookup. */
-export function ffmpegCommand(platform: Platform, tool: 'ffmpeg' | 'ffprobe', bundledPath: string): string {
-  return ffmpegIsBundled(platform) ? bundledPath : tool;
+export function ffmpegFallsBackToPath(platform: Platform): boolean {
+  return platform === 'linux';
 }
