@@ -218,7 +218,15 @@ export class DependencyManager {
             // Every update gets a report, even one that changed nothing: that
             // data was kept is itself the thing to tell someone who used to
             // lose it on every update.
-            await mergeUpdateReport(report, storedVersion ?? null, currentVersion);
+            // Settings that could not be read lose the stored version, which
+            // says nothing about an update: only what this launch actually
+            // changed is reported then.
+            const versionLostToReset = storedVersion === undefined && configManager.getSessionLoadProblem() !== null;
+            if (!versionLostToReset || !isEmptyDraft(report)) {
+              await mergeUpdateReport(report, storedVersion ?? null, currentVersion);
+            } else {
+              logger.dependency('No stored app version because the settings were reset; nothing changed, so no update notice');
+            }
             await configManager.setAppVersion(currentVersion);
           }
           if (needsCatalogSync) {

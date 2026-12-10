@@ -86,6 +86,15 @@ describe('config file', () => {
     await manager.load();
     expect(manager.getLoadProblem()).toBeNull();
     expect(manager.didStartFromDefaults()).toBe(true);
+    // The update notice still needs to know the settings were reset.
+    expect(manager.getSessionLoadProblem()).toEqual(problem);
+  });
+
+  it('has no session load problem when the settings loaded', async () => {
+    await fs.writeJson(configFile, { showQueue: true });
+    const manager = new ConfigManager();
+    await manager.load();
+    expect(manager.getSessionLoadProblem()).toBeNull();
   });
 
   it('says changes are not saved when the old config could not be moved aside', () => {

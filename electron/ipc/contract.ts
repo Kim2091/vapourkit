@@ -42,6 +42,7 @@ import type {
   UninitializedModel,
   UpdateInfo,
   UpdateMode,
+  SettingsResetInfo,
   UpdateReport,
   UpdateResult,
   ValidateOnnxModelResult,
@@ -92,6 +93,12 @@ const none = z.tuple([]);
 export interface UpdateReportSnapshot {
   report: UpdateReport | null;
   decisions: TemplateDecision[];
+  /**
+   * This session's settings file could not be read, so settings started
+   * from the defaults (the "Settings reset" notice): the update notice must
+   * not say the settings were kept. Null when they loaded.
+   */
+  settingsReset?: SettingsResetInfo | null;
 }
 
 /**

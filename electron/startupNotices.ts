@@ -18,6 +18,26 @@ const queued: StartupNotice[] = [];
 let target: BrowserWindow | null = null;
 let ready = false;
 let showing = false;
+let waiting: (() => void)[] = [];
+
+/**
+ * Resolves once every startup notice queued so far has been shown and
+ * closed (at once when there are none), so what opens after them (the
+ * update notice) is read after them, not under them.
+ */
+export function startupNoticesSettled(): Promise<void> {
+  if (isSettled()) return Promise.resolve();
+  return new Promise(resolve => waiting.push(resolve));
+}
+
+const isSettled = () => !showing && (queued.length === 0 || !target || target.isDestroyed());
+
+function wakeIfSettled(): void {
+  if (!isSettled()) return;
+  const wake = waiting;
+  waiting = [];
+  for (const resolve of wake) resolve();
+}
 
 /** Shows the notice once the main window has loaded (at once if it has). */
 export function addStartupNotice(notice: StartupNotice): void {
@@ -33,6 +53,8 @@ export function showStartupNoticesIn(window: BrowserWindow): void {
     ready = true;
     void flush();
   });
+  // Nothing more can be shown once it is gone: nobody waits for that.
+  window.once('closed', () => wakeIfSettled());
 }
 
 async function flush(): Promise<void> {
@@ -41,11 +63,15 @@ async function flush(): Promise<void> {
   try {
     while (queued.length > 0 && target && !target.isDestroyed()) {
       const notice = queued.shift()!;
-      await dialog.showMessageBox(target, { type: 'warning', title: notice.title, message: notice.message, detail: notice.detail });
+      try {
+        await dialog.showMessageBox(target, { type: 'warning', title: notice.title, message: notice.message, detail: notice.detail });
+      } catch (error) {
+        // Logged when it was queued; the next one is still shown.
+        logger.warn('Could not show a startup notice:', error);
+      }
     }
-  } catch (error) {
-    logger.warn('Could not show a startup notice:', error);
   } finally {
     showing = false;
+    wakeIfSettled();
   }
 }

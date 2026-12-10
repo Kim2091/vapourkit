@@ -136,9 +136,16 @@ export interface TemplateDecision {
 
 export type TemplateDecisionChoice = 'replace' | 'keep' | 'remove';
 
+/** Settings that could not be read this session, so they started from the defaults */
+export interface SettingsResetInfo {
+  setAsideTo: string | null;
+  configFile: string;
+}
+
 export interface UpdateReportSnapshot {
   report: UpdateReport | null;
   decisions: TemplateDecision[];
+  settingsReset?: SettingsResetInfo | null;
 }
 
 /** An install failure as the UI shows it: the sentence up front, the evidence behind "Details". */

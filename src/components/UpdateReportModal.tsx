@@ -10,7 +10,7 @@
 import { memo, useCallback, useEffect, useState } from 'react';
 import { ArchiveRestore, CheckCircle, ChevronDown, ChevronRight, FolderOpen, PackageCheck, Wrench } from 'lucide-react';
 import { ModalSectionHeader as SectionHeader } from './ModalSectionHeader';
-import type { FilesBesideApp, TemplateDecision, TemplateDecisionChoice, UpdateReport, UpdateReportSnapshot } from '../electron';
+import type { FilesBesideApp, SettingsResetInfo, TemplateDecision, TemplateDecisionChoice, UpdateReport, UpdateReportSnapshot } from '../electron';
 import { ModalShell } from './ModalShell';
 
 interface UpdateReportModalProps {
@@ -141,11 +141,16 @@ export const FilesBesideAppSection = memo<{ files: FilesBesideApp }>(({ files })
 
 /**
  * The notice's first lines: what was kept. Says nothing was set up again
- * only when a set-up data folder was brought up to date for this update.
+ * only when a set-up data folder was brought up to date for this update, and
+ * never that the settings were kept when they could not be read this session
+ * (the "Settings reset" message, which opens before this notice).
  */
-export const UpdateSummary = memo<{ report: UpdateReport }>(({ report }) => {
+export const UpdateSummary = memo<{ report: UpdateReport; settingsReset?: SettingsResetInfo | null }>(({ report, settingsReset }) => {
   const dataKept = report.dataFolderKept !== false;
   const from = report.fromVersion ? `Updated from ${report.fromVersion}.` : '';
+  const kept = settingsReset
+    ? 'The rest of the data folder was kept as it was: your workflows, custom filters, models, TensorRT engines and Python environment.'
+    : 'The data folder was kept as it was: your settings, workflows, custom filters, models, TensorRT engines and Python environment.';
   return (
     <div className="px-4 py-3 border-b border-ink-900 flex items-start gap-3">
       <CheckCircle className="w-4 h-4 mt-0.5 flex-shrink-0 text-ok-400" />
@@ -153,11 +158,15 @@ export const UpdateSummary = memo<{ report: UpdateReport }>(({ report }) => {
         <p className="text-[12.5px] font-medium text-ok-400">
           {dataKept ? `${from ? `${from} ` : ''}Nothing was set up again.` : from || `Updated to ${report.toVersion}.`}
         </p>
-        {dataKept && (
-          <p className="text-[11px] leading-relaxed text-ink-500 mt-0.5">
-            The data folder was kept as it was: your settings, workflows, custom filters, models, TensorRT engines and Python environment.
+        {settingsReset && (
+          <p className="text-[11px] leading-relaxed text-warn-300 mt-0.5">
+            Your settings file could not be read, so settings started from the defaults (the Settings reset message said so).{' '}
+            {settingsReset.setAsideTo
+              ? <>Your old settings were kept in <span className="font-mono break-all select-text">{settingsReset.setAsideTo}</span>.</>
+              : <>The settings file <span className="font-mono break-all select-text">{settingsReset.configFile}</span> was left as it is.</>}
           </p>
         )}
+        {dataKept && <p className="text-[11px] leading-relaxed text-ink-500 mt-0.5">{kept}</p>}
       </div>
     </div>
   );
@@ -182,7 +191,7 @@ export const UpdateReportModal = memo<UpdateReportModalProps>(({ show, onClose }
     setError(null);
     try {
       const result = await window.electronAPI.resolveTemplateDecision(file, choice);
-      setSnapshot({ report: result.report, decisions: result.decisions });
+      setSnapshot({ report: result.report, decisions: result.decisions, settingsReset: result.settingsReset });
       if (result.backupPath) setBackedUp(true);
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err));
@@ -222,7 +231,7 @@ export const UpdateReportModal = memo<UpdateReportModalProps>(({ show, onClose }
       className="max-w-2xl w-full max-h-[90vh] overflow-hidden flex flex-col"
     >
       <div className="flex-1 overflow-y-auto">
-        {report && <UpdateSummary report={report} />}
+        {report && <UpdateSummary report={report} settingsReset={snapshot?.settingsReset} />}
 
         {report?.besideApp && <FilesBesideAppSection files={report.besideApp} />}
 

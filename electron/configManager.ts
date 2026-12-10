@@ -148,6 +148,8 @@ export function configLoadNotice(problem: ConfigLoadProblem, configFile: string)
 export class ConfigManager {
   private config: AppConfig = defaultConfig();
   private loadProblem: ConfigLoadProblem | null = null;
+  /** The first load problem this session; later reloads (after setup) do not clear it. */
+  private sessionLoadProblem: ConfigLoadProblem | null = null;
   /**
    * Some load this session started from defaults (no settings file, or one
    * that could not be read). Kept for the whole session: the first save
@@ -206,6 +208,7 @@ export class ConfigManager {
       this.loadProblem = { kind: 'unreadable', setAsideTo: null, notSaving: true };
       this.startedFromDefaults = true;
     }
+    this.sessionLoadProblem ??= this.loadProblem;
     this.config.encoding = encodingFrom(this.config.encoding, this.config.ffmpegArgs ?? DEFAULT_FFMPEG_ARGS) ?? undefined;
     setRocmSetting(this.config.rocm);
     setGpuChoice(this.config.gpu);
@@ -214,6 +217,15 @@ export class ConfigManager {
   /** Why the last load started from defaults, or null when it did not. */
   getLoadProblem(): ConfigLoadProblem | null {
     return this.loadProblem;
+  }
+
+  /**
+   * Why settings started from defaults this session (the "Settings reset"
+   * notice), or null when they loaded. Unlike getLoadProblem, a later
+   * reload that reads the newly saved file fine does not clear it.
+   */
+  getSessionLoadProblem(): ConfigLoadProblem | null {
+    return this.sessionLoadProblem;
   }
 
   /**

@@ -58,6 +58,14 @@ export interface UpdateReport {
   dataFolderKept?: boolean;
 }
 
+/** Settings that could not be read this session (configManager.ts ConfigLoadProblem), for the update notice. */
+export interface SettingsResetInfo {
+  /** Where the old settings file was kept; null when it stayed where it was */
+  setAsideTo: string | null;
+  /** The settings file */
+  configFile: string;
+}
+
 /** Where an old portable swap's moves left the user's own files beside the exe. */
 export interface FilesBesideApp {
   /** The install folder (beside Vapourkit.exe) */

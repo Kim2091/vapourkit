@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { FilesBesideAppSection, UpdateSummary } from './UpdateReportModal';
-import type { FilesBesideApp, UpdateReport } from '../electron';
+import type { FilesBesideApp, SettingsResetInfo, UpdateReport } from '../electron';
 
 const base: FilesBesideApp = {
   folder: 'C:\\Apps\\Vapourkit',
@@ -46,7 +46,8 @@ describe('the update notice\'s summary', () => {
     templatesAdded: [], templatesUpdated: [], templatesRemoved: [], packagesInstalled: [], pluginsUpdated: [],
     scriptsUpdated: [], scriptsKept: [],
   };
-  const summary = (r: UpdateReport) => renderToStaticMarkup(createElement(UpdateSummary, { report: r }));
+  const summary = (r: UpdateReport, settingsReset: SettingsResetInfo | null = null) =>
+    renderToStaticMarkup(createElement(UpdateSummary, { report: r, settingsReset }));
 
   it('says nothing was set up again when a set-up data folder was kept', () => {
     const html = summary({ ...report, dataFolderKept: true });
@@ -61,6 +62,19 @@ describe('the update notice\'s summary', () => {
     expect(html).toContain('Updated from 2.2.0-RC2.');
     expect(html).not.toContain('Nothing was set up again');
     expect(html).not.toContain('data folder');
+  });
+
+  it('agrees with the Settings reset message: never says the settings were kept when they were reset', () => {
+    const setAsideTo = 'C:\\Apps\\Vapourkit\\data\\config\\app-config.unreadable-1796915039155.json';
+    const configFile = 'C:\\Apps\\Vapourkit\\data\\config\\app-config.json';
+    const html = summary({ ...report, dataFolderKept: true }, { setAsideTo, configFile });
+    expect(html).toContain('Your settings file could not be read, so settings started from the defaults');
+    expect(html).toContain(setAsideTo);
+    expect(html).not.toContain('your settings, workflows');
+    expect(html).toContain('The rest of the data folder was kept as it was: your workflows');
+
+    const leftInPlace = summary({ ...report, dataFolderKept: true }, { setAsideTo: null, configFile });
+    expect(leftInPlace).toContain(`The settings file <span class="font-mono break-all select-text">${configFile}</span> was left as it is.`);
   });
 });
 
