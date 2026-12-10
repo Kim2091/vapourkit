@@ -5,7 +5,8 @@
 // with defaults looks to the user like their settings vanished, so each is
 // shown as a warning dialog once the window has loaded, one after another.
 
-import { dialog, type BrowserWindow } from 'electron';
+import type { BrowserWindow } from 'electron';
+import { showMessageBoxClosingWithWindow } from './windowDialog';
 import { logger } from './logger';
 
 export interface StartupNotice {
@@ -64,7 +65,7 @@ async function flush(): Promise<void> {
     while (queued.length > 0 && target && !target.isDestroyed()) {
       const notice = queued.shift()!;
       try {
-        await dialog.showMessageBox(target, { type: 'warning', title: notice.title, message: notice.message, detail: notice.detail });
+        await showMessageBoxClosingWithWindow(target, { type: 'warning', title: notice.title, message: notice.message, detail: notice.detail });
       } catch (error) {
         // Logged when it was queued; the next one is still shown.
         logger.warn('Could not show a startup notice:', error);

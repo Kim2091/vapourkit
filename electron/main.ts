@@ -14,6 +14,9 @@ import { handleVideoRequest, VIDEO_SCHEME } from './videoProtocol';
 import { HOST } from './platform/host';
 import { settlePortableSwap } from './appUpdater';
 import { verifyChosenGpu } from './configHandlers';
+import { LOCK_DIR_NAME, SWAP_LOCK_WAIT_MS, acquireInstanceLock, startedBySwap, withUserDataAt } from './instanceLock';
+import { resolveDataDir } from './constants';
+import { SWAP_DIR_NAME } from './portableSwap';
 
 // ============================================================================
 // INITIALIZATION
@@ -36,21 +39,80 @@ protocol.registerSchemesAsPrivileged([
   { scheme: VIDEO_SCHEME, privileges: { stream: true } },
 ]);
 
-// Load config
-configManager.load().then(() => {
-  logger.setMainWindow(windowManager.getWindow());
-  logger.info('Config loaded');
-  // Settings that could not be read are never reset silently.
-  const problem = configManager.getLoadProblem();
-  if (problem) addStartupNotice(configLoadNotice(problem, CONFIG_FILE));
-  void verifyChosenGpu();
+// ============================================================================
+// ONE INSTANCE PER DATA FOLDER (instanceLock.ts)
+// ============================================================================
+
+let started = false;
+/** before-quit has run: the window is gone or going. */
+let quitting = false;
+
+/** Takes the data folder's lock; a start by the portable update's swap waits for it. */
+function claimDataFolder(): Promise<boolean> {
+  const lockDir = path.join(resolveDataDir(), LOCK_DIR_NAME);
+  const bySwap = app.isPackaged && HOST === 'win32'
+    && startedBySwap(path.join(path.dirname(app.getPath('exe')), SWAP_DIR_NAME));
+  return acquireInstanceLock({
+    request: () => withUserDataAt(app, lockDir, () => app.requestSingleInstanceLock()),
+    sleep: ms => new Promise(resolve => setTimeout(resolve, ms)),
+    now: () => Date.now(),
+    log: message => logger.info(message),
+  }, bySwap ? SWAP_LOCK_WAIT_MS : 0);
+}
+
+// A second start on this data folder: bring this one to the front.
+app.on('second-instance', () => {
+  const window = windowManager.getWindow();
+  if (!window || window.isDestroyed()) {
+    if (quitting) {
+      // Still on the way out, holding the data folder: let it go now, so
+      // the next start can run.
+      logger.warn('Another start while this one is quitting; exiting now');
+      app.exit(0);
+    }
+    return;
+  }
+  logger.info('Another start on this data folder; showing this window instead');
+  if (window.isMinimized()) window.restore();
+  window.show();
+  window.focus();
 });
+
+claimDataFolder().then(locked => {
+  if (!locked) {
+    logger.info('Vapourkit is already running on this data folder; showing that window and exiting');
+    app.exit(0);
+    return;
+  }
+  start();
+}, error => {
+  // Never block the app over the lock itself.
+  logger.error('Could not take the data folder lock; starting anyway:', error);
+  start();
+});
+
+function start(): void {
+  if (started) return;
+  started = true;
+
+  // Load config
+  configManager.load().then(() => {
+    logger.setMainWindow(windowManager.getWindow());
+    logger.info('Config loaded');
+    // Settings that could not be read are never reset silently.
+    const problem = configManager.getLoadProblem();
+    if (problem) addStartupNotice(configLoadNotice(problem, CONFIG_FILE));
+    void verifyChosenGpu();
+  });
+
+  void app.whenReady().then(() => startWindow());
+}
 
 // ============================================================================
 // APP LIFECYCLE
 // ============================================================================
 
-app.whenReady().then(() => {
+function startWindow(): void {
   logger.info('App ready, registering protocols');
   
   protocol.handle(VIDEO_SCHEME, handleVideoRequest);
@@ -72,7 +134,7 @@ app.whenReady().then(() => {
     );
     logger.info('All IPC handlers registered');
   }
-});
+}
 
 // ============================================================================
 // ERROR HANDLING
@@ -100,9 +162,17 @@ app.on('window-all-closed', () => {
   // Quit with the last window (macOS, where apps stay open, is not a target).
   logger.info('Quitting application');
   app.quit();
+  // Something still open (a message box on its own thread, a child process
+  // that ignores the stop) must not keep a windowless Vapourkit running and
+  // holding the data folder.
+  setTimeout(() => {
+    logger.warn('Still running 10 s after the last window closed; exiting');
+    app.exit(0);
+  }, 10_000);
 });
 
 app.on('before-quit', () => {
+  quitting = true;
   logger.info('App quitting, cleaning up child processes');
   shutdownDiscordRichPresence();
   // Cancel any active model operations (trtexec processes)

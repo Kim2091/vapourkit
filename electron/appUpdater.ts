@@ -9,7 +9,7 @@
 // Python environment is running; the user is told what to wait for instead.
 
 import { sendEvent } from './ipc/send';
-import { app, dialog, shell, type BrowserWindow, type WebContents } from 'electron';
+import { app, shell, type BrowserWindow, type WebContents } from 'electron';
 import { createHash } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -40,6 +40,7 @@ import {
 import { stripBom } from './textFile';
 import { recordFilesBesideApp } from './installLedger';
 import { addStartupNotice } from './startupNotices';
+import { showMessageBoxClosingWithWindow } from './windowDialog';
 import type { FilesBesideApp } from './ipc/types';
 
 export type { UpdateProgress, UpdateResult } from './ipc/types';
@@ -300,7 +301,7 @@ export function settlePortableSwap(window: BrowserWindow): void {
   }
   logger.warn(`The update to ${result.version ?? 'the new version'} was ${result.outcome}: ${result.detail}`);
   window.webContents.once('did-finish-load', () => {
-    void dialog.showMessageBox(window, {
+    void showMessageBoxClosingWithWindow(window, {
       type: 'warning',
       title: 'Update not installed',
       message: `Vapourkit could not update to ${result.version ?? 'the new version'}, so this version was kept.`,
