@@ -169,6 +169,7 @@ The track editor replaces Segment. Click **Tracks** in the timeline bar to cut t
 - Compare against a pinned CPU ONNX Runtime in a separate process with a 60-second timeout, bounded input/output data, and limited CPU threads. Reference failures are explicit; generic vs-mlrt RIFE/DPIR builds retain their existing path.
 - BF16 TensorRT builds keep optical-flow warp coordinates and the final image path in FP32, reducing line wobble on temporal models. Rebuild existing BF16 engines to get the fix.
 - Engine validation uses a moving-edge test pattern.
+- **Fixed since RC2:** importing a model whose file name says one precision (`..._fp32.onnx`) and building it at another kept that name: an FP16 engine was called `..._fp32.engine`, and the FP16 and FP32 builds of the same file shared one name. A build at another precision than the name says now adds it (`..._fp32_fp16.engine`); a name that already says the build precision is kept as it is (`foo_bf16.onnx` built as BF16 is still `foo_bf16.engine`). Engines built before keep working under their names. BF16 engines named `<model>_bf16.engine` are now matched to `<model>.onnx` too, so that ONNX no longer looks unbuilt.
 
 ### Choose which GPU runs inference
 Settings → Inference Backend → GPU picks the GPU, and every backend uses it. Until now each backend took its API's first GPU, and those differ: DirectML and NCNN often landed on a laptop's integrated GPU while TensorRT used the NVIDIA one.

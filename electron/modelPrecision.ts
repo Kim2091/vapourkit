@@ -34,14 +34,18 @@ export function hasPrecisionSuffix(modelName: string): boolean {
 }
 
 /**
- * Names a build output. Models that already declare their precision keep the
- * name they have, so `foo_bf16.onnx` builds `foo_bf16.engine` rather than
- * `foo_bf16_bf16.engine` - a doubled suffix leaves the ONNX looking
- * uninitialized forever, since that scan pairs `<name>.onnx` with
- * `<name>.engine`.
+ * Names a build output: the model name, ending in the precision it is built
+ * at. A name whose last precision token already is that precision keeps the
+ * name it has, so `foo_bf16.onnx` built as BF16 builds `foo_bf16.engine`
+ * rather than `foo_bf16_bf16.engine` - a doubled suffix leaves the ONNX
+ * looking uninitialized forever, since that scan pairs `<name>.onnx` with
+ * `<name>.engine`. A name that declares another precision gets this one
+ * added: `foo_fp32` built at FP16 is `foo_fp32_fp16`, so an FP16 engine never
+ * carries "fp32" as its precision, and the FP16 and FP32 builds of one ONNX
+ * never share a name.
  */
 export function withPrecisionSuffix(modelName: string, precision: ModelPrecision): string {
-  return hasPrecisionSuffix(modelName) ? modelName : `${modelName}_${precision}`;
+  return precisionFromName(modelName) === precision ? modelName : `${modelName}_${precision}`;
 }
 
 export function precisionOf(useFp32?: boolean, useBf16?: boolean): ModelPrecision {

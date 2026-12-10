@@ -95,14 +95,15 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
       const onnxFiles = files.filter(f => f.endsWith('.onnx'));
       
       // Build a set of ONNX basenames that have corresponding engines
-      // Engine naming: modelname_fp16.onnx -> modelname_fp16_fp16.engine
+      // Engine naming (withPrecisionSuffix): modelname.onnx -> modelname_fp16.engine,
+      // modelname_fp32.onnx at FP16 -> modelname_fp32_fp16.engine
       const onnxBasenamesWithEngines = new Set<string>();
       for (const engineFile of engineFiles) {
         const engineBaseName = path.basename(engineFile, '.engine');
         onnxBasenamesWithEngines.add(modelMetadataKey(engineFile, PATHS.MODELS));
         // Engine files have doubled precision suffix, e.g., model_fp16_fp16.engine
         // Try to find the corresponding ONNX basename
-        const match = engineBaseName.match(/^(.+)_(fp16|fp32)$/i);
+        const match = engineBaseName.match(/^(.+)_(fp16|fp32|bf16)$/i);
         if (match) {
           onnxBasenamesWithEngines.add(modelMetadataKey(path.join(path.dirname(engineFile), match[1] + '.onnx'), PATHS.MODELS));
         }
@@ -350,7 +351,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
           precisionOf(params.useFp32, params.useBf16)
         );
         if (modelNameWithPrecision === params.modelName) {
-          logger.model('Model name already contains precision suffix, using as-is');
+          logger.model('Model name already ends in the precision it is built at, using as-is');
         } else {
           logger.model(`Added precision suffix: ${modelNameWithPrecision.slice(params.modelName.length)}`);
         }

@@ -41,6 +41,18 @@ describe('withPrecisionSuffix', () => {
   it('leaves a declared name alone so the engine pairs with its ONNX', () => {
     expect(withPrecisionSuffix('2x_Model_bf16_op20', 'bf16')).toBe('2x_Model_bf16_op20');
     expect(withPrecisionSuffix(withPrecisionSuffix('2x_Model', 'bf16'), 'bf16')).toBe('2x_Model_bf16');
+    expect(withPrecisionSuffix('celformer_v3_60k_x2_fp32', 'fp32')).toBe('celformer_v3_60k_x2_fp32');
+  });
+
+  it('adds the build precision when the name declares another, so the name never says the wrong one', () => {
+    // An FP32 export built at FP16 is not called fp32.
+    const fp16 = withPrecisionSuffix('celformer_v3_60k_x2_fp32', 'fp16');
+    expect(fp16).toBe('celformer_v3_60k_x2_fp32_fp16');
+    expect(precisionFromName(fp16)).toBe('fp16');
+    // Its FP16 and FP32 builds get different names.
+    expect(fp16).not.toBe(withPrecisionSuffix('celformer_v3_60k_x2_fp32', 'fp32'));
+    expect(withPrecisionSuffix('2x_Model_bf16_op20', 'fp16')).toBe('2x_Model_bf16_op20_fp16');
+    expect(withPrecisionSuffix('2x_Model_fp16', 'bf16')).toBe('2x_Model_fp16_bf16');
   });
 });
 

@@ -31,7 +31,7 @@ export function resolveOnnxPath(modelPath: string): string {
   } catch { /* Legacy engines use filename pairing. */ }
   const candidates = [
     modelPath.replace(/\.engine$/i, '.onnx'),
-    modelPath.replace(/_fp(16|32)\.engine$/i, '.onnx'),
+    modelPath.replace(/_(fp16|fp32|bf16)\.engine$/i, '.onnx'),
   ];
 
   for (const candidate of candidates) {
