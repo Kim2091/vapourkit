@@ -499,6 +499,25 @@ def model_descriptor(source):
     return value if isinstance(value, dict) else {}
 
 
+def edge_pad(core, clip, right, bottom):
+    """Pad on the right and bottom with the picture mirrored at its edge.
+
+    Black padding gets pulled into the last real rows and columns by the
+    model (a dark line along the bottom of FDAT at 1080p); mirrored edge
+    pixels continue the picture, so the cropped output is clean."""
+    def rows(c, n):
+        if n < c.height: return core.std.FlipVertical(core.std.Crop(c, top=c.height - 1 - n, bottom=1))
+        return core.std.StackVertical([core.std.Crop(c, top=c.height - 1)] * n)
+
+    def cols(c, n):
+        if n < c.width: return core.std.FlipHorizontal(core.std.Crop(c, left=c.width - 1 - n, right=1))
+        return core.std.StackHorizontal([core.std.Crop(c, left=c.width - 1)] * n)
+
+    if bottom: clip = core.std.StackVertical([clip, rows(clip, bottom)])
+    if right: clip = core.std.StackHorizontal([clip, cols(clip, right)])
+    return clip
+
+
 def pad_to_multiple(clips, multiple):
     """Pad a clip, or a temporal window of clips, on the right and bottom up to
     a multiple of `multiple`, for a backend that runs the ONNX directly
@@ -511,7 +530,7 @@ def pad_to_multiple(clips, multiple):
     if multiple <= 1 or (right == 0 and bottom == 0):
         return clips, (lambda output: output)
     import vapoursynth as vs
-    padded = [vs.core.std.AddBorders(c, right=right, bottom=bottom) for c in items]
+    padded = [edge_pad(vs.core, c, right, bottom) for c in items]
     width, height = padded[0].width, padded[0].height
 
     def unpad(output):
@@ -567,7 +586,7 @@ def load_model(clips, engine_path, streams, **_unused):
     if first.width % multiple or first.height % multiple:
         import vapoursynth as vs
         right, bottom = (-first.width) % multiple, (-first.height) % multiple
-        clips = [vs.core.std.AddBorders(c, right=right, bottom=bottom) for c in clips]
+        clips = [edge_pad(vs.core, c, right, bottom) for c in clips]
     shape = [1, len(clips) * 3, clips[0].height, clips[0].width]
     if binding is not None and not covers(binding, shape):
         if channels != shape[1]: raise RuntimeError('Configured temporal window disagrees with the engine. Reimport the model with automatic detection.')

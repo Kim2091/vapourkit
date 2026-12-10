@@ -28,6 +28,32 @@ def model(file, channels=3, rank=4, external=False):
     onnx.save_model(helper.make_model(graph, opset_imports=[helper.make_opsetid("", 13)], ir_version=10), file, save_as_external_data=external, all_tensors_to_one_file=True, location='weights.bin', size_threshold=0)
 
 
+
+class PixelClip:
+    """A one-plane clip backed by a numpy array, for the padding tests."""
+    def __init__(self, a): self.a = a
+    @property
+    def width(self): return self.a.shape[1]
+    @property
+    def height(self): return self.a.shape[0]
+
+
+def pixel_clip(width, height):
+    return PixelClip(np.arange(width * height, dtype=np.float32).reshape(height, width))
+
+
+def pixel_vapoursynth():
+    def crop(c, left=0, right=0, top=0, bottom=0):
+        return PixelClip(c.a[top:c.height - bottom, left:c.width - right])
+    std = types.SimpleNamespace(
+        Crop=crop, CropRel=crop,
+        FlipVertical=lambda c: PixelClip(c.a[::-1, :]),
+        FlipHorizontal=lambda c: PixelClip(c.a[:, ::-1]),
+        StackVertical=lambda cs: PixelClip(np.concatenate([c.a for c in cs], axis=0)),
+        StackHorizontal=lambda cs: PixelClip(np.concatenate([c.a for c in cs], axis=1)),
+        AddBorders=lambda *a, **k: (_ for _ in ()).throw(AssertionError('padding must not be black')))
+    return types.SimpleNamespace(core=types.SimpleNamespace(std=std))
+
 class ModelRuntimeTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -272,38 +298,47 @@ class ModelRuntimeTests(unittest.TestCase):
         source = package / 'cat-1.onnx'; model(source)
         Path(str(source) + '.contract.json').write_text(json.dumps({'spatialMultiple': 2, 'scale': 2}))
         engine = self.engine('packages/cat-1-abc/cat-1_fp16.engine', source='cat-1.onnx')
-        Clip = types.SimpleNamespace
-        fake = types.SimpleNamespace(core=types.SimpleNamespace(std=types.SimpleNamespace(
-            AddBorders=lambda c, right, bottom: Clip(width=c.width + right, height=c.height + bottom),
-            CropRel=lambda c, right, bottom: Clip(width=c.width - right, height=c.height - bottom))))
         def run(clips, engine_path, streams, details):
             self.assertEqual((clips[0].width, clips[0].height), (722, 480))
-            return Clip(width=clips[0].width * 2, height=clips[0].height * 2)
-        with patch.dict(sys.modules, {'vapoursynth': fake}), patch.object(runtime, 'raw_model', side_effect=run):
-            output = runtime.load_model(Clip(width=721, height=480), engine, 2)
+            # The added column mirrors the picture, it isn't black.
+            np.testing.assert_array_equal(clips[0].a[:, 721], clips[0].a[:, 719])
+            return PixelClip(np.zeros((clips[0].height * 2, clips[0].width * 2), np.float32))
+        with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}), patch.object(runtime, 'raw_model', side_effect=run):
+            output = runtime.load_model(pixel_clip(721, 480), engine, 2)
         self.assertEqual((output.width, output.height), (1442, 960))
 
     def test_onnx_backends_pad_to_the_multiple_and_crop_the_output(self):
-        Clip = types.SimpleNamespace
-        fake = types.SimpleNamespace(core=types.SimpleNamespace(std=types.SimpleNamespace(
-            AddBorders=lambda c, right, bottom: Clip(width=c.width + right, height=c.height + bottom),
-            CropRel=lambda c, right, bottom: Clip(width=c.width - right, height=c.height - bottom))))
-        with patch.dict(sys.modules, {'vapoursynth': fake}):
+        with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}):
             # FDAT at 1080p: 1920x1080 runs as 1920x1088 and comes back 3840x2160.
-            padded, unpad = runtime.pad_to_multiple(Clip(width=1920, height=1080), 16)
+            padded, unpad = runtime.pad_to_multiple(pixel_clip(1920, 1080), 16)
             self.assertEqual((padded.width, padded.height), (1920, 1088))
-            output = unpad(Clip(width=padded.width * 2, height=padded.height * 2))
+            output = unpad(PixelClip(np.zeros((padded.height * 2, padded.width * 2), np.float32)))
             self.assertEqual((output.width, output.height), (3840, 2160))
             # A temporal window is padded clip by clip.
-            window, unpad = runtime.pad_to_multiple([Clip(width=721, height=480)] * 3, 16)
+            window, unpad = runtime.pad_to_multiple([pixel_clip(721, 480)] * 3, 16)
             self.assertEqual([(c.width, c.height) for c in window], [(736, 480)] * 3)
-            self.assertEqual((unpad(Clip(width=736, height=480)).width), 721)
+            self.assertEqual(unpad(PixelClip(np.zeros((480, 736), np.float32))).width, 721)
         # A size that already fits, or no multiple, is left alone without VapourSynth.
-        clip = Clip(width=1920, height=1088)
+        clip = types.SimpleNamespace(width=1920, height=1088)
         same, unpad = runtime.pad_to_multiple(clip, 16)
         self.assertIs(same, clip)
         self.assertIs(unpad(clip), clip)
         self.assertIs(runtime.pad_to_multiple(clip, 1)[0], clip)
+
+    def test_padding_mirrors_the_edge_instead_of_black(self):
+        std = pixel_vapoursynth().core
+        source = pixel_clip(5, 4)
+        padded = runtime.edge_pad(std, source, right=2, bottom=3)
+        self.assertEqual((padded.width, padded.height), (7, 7))
+        np.testing.assert_array_equal(padded.a[:4, :5], source.a)
+        # Rows 4..6 mirror rows 2, 1, 0 (the edge row itself isn't repeated).
+        np.testing.assert_array_equal(padded.a[4:, :5], source.a[[2, 1, 0], :])
+        # Columns 5..6 mirror columns 3, 2, including the padded rows.
+        np.testing.assert_array_equal(padded.a[:, 5:], padded.a[:, [3, 2]])
+        # Padding taller than the picture repeats the edge row.
+        tall = runtime.edge_pad(std, pixel_clip(3, 2), right=0, bottom=5)
+        self.assertEqual(tall.height, 7)
+        np.testing.assert_array_equal(tall.a[2:], np.repeat(pixel_clip(3, 2).a[1:2], 5, axis=0))
 
     def test_temporal_window_follows_the_engine_channel_count(self):
         engine = self.engine('vsr_fp16.engine', channels=15)
