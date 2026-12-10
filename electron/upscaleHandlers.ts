@@ -35,7 +35,7 @@ import { buildScriptConfig, drainingUpscales, infoJob, upscaleJob, type ScriptEv
 import { parseTimelineEdl, timelineAudioEncoding, timelineEdlPathFor, type TimelineAudio } from './timelinePlan';
 import { samePath } from './chainGraph';
 import { cutSubtitlePathFor, isTextSubtitle, retimeSubtitles, subtitleExtractFormat, timelineTracksFor, type CutSubtitle } from './timelineTracks';
-import { externalStreamIndex, isStyledSubtitleCodec, missingExternalTrackMessage, missingExternalTracks, resolveAudioTrackPlan, resolveSubtitleTrackPlan, type ResolvedSubtitleLane } from './mediaTracks';
+import { externalStreamIndex, isStyledSubtitleCodec, missingExternalTrackMessage, missingExternalTracks, resolveAudioTrackPlan, unusableExternalTrackMessage, unusableExternalTracks, resolveSubtitleTrackPlan, type ResolvedSubtitleLane } from './mediaTracks';
 import { burnInFontsDirFor, burnInPathFor, fontAttachmentsOf, type BurnIn } from './subtitleBurnIn';
 import type { FFmpegConfig } from './ffmpegSettingsManager';
 import { execFile } from 'child_process';
@@ -397,10 +397,12 @@ export function registerUpscaleHandlers(
           // An added track file that was moved or deleted: say which, before indexing.
           const trackConfig = await FFmpegSettingsManager.loadFFmpegConfig(configManager);
           const videoArgs = trackConfig.videoArgs ?? [];
-          const missing = missingExternalTracks(trackConfig.externalTracks, file => fs.existsSync(file), {
-            audio: videoArgs.includes('-an'),
-            subtitle: videoArgs.includes('-sn'),
-          });
+          // Only plain local files go to FFmpeg: no URL, protocol or device.
+          const dropped = { audio: videoArgs.includes('-an'), subtitle: videoArgs.includes('-sn') };
+          const isRegularFile = (file: string) => { try { return fs.statSync(file).isFile(); } catch { return false; } };
+          const unusable = unusableExternalTracks(trackConfig.externalTracks, file => fs.existsSync(file), isRegularFile, dropped);
+          if (unusable.length > 0) throw new Error(unusableExternalTrackMessage(unusable));
+          const missing = missingExternalTracks(trackConfig.externalTracks, file => fs.existsSync(file), dropped);
           if (missing.length > 0) throw new Error(missingExternalTrackMessage(missing));
         }
 

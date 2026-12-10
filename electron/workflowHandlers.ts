@@ -4,6 +4,28 @@ import { encodingFrom, resolveEncodingArgs, type EncodingSettings } from './enco
 import { handleContract } from './ipc/handle';
 import { isAuthorizedPath } from './pathSecurity';
 
+/**
+ * Drops added tracks a workflow names that FFmpeg must not open: normalizing
+ * already left out URLs, protocols and relative paths, and this drops paths
+ * that exist but are not regular files (folders, devices, pipes). A missing
+ * file is kept, so the render can name it. Logs what was dropped.
+ */
+async function dropUnusableTrackFiles(encoding: EncodingSettings, rawTracks: unknown): Promise<void> {
+  const tracks = encoding.externalTracks ?? [];
+  const kept = [];
+  for (const track of tracks) {
+    const stat = await fs.stat(track.path).catch(() => null);
+    if (stat && !stat.isFile()) logger.warn(`Workflow: dropped added ${track.type} track ${track.path}: not a regular file`);
+    else kept.push(track);
+  }
+  const rawCount = Array.isArray(rawTracks) ? rawTracks.length : 0;
+  if (rawCount > tracks.length) logger.warn(`Workflow: dropped ${rawCount - tracks.length} added track(s) that are not local files (a URL, protocol or relative path) or repeat an id`);
+  if (kept.length !== tracks.length) {
+    if (kept.length) encoding.externalTracks = kept;
+    else delete encoding.externalTracks;
+  }
+}
+
 const MAX_WORKFLOW_BYTES = 4 * 1024 * 1024; // 4 MiB cap on imported .vkworkflow TOML
 
 /**
@@ -188,6 +210,7 @@ export function registerWorkflowHandlers() {
             : undefined,
           stored.ffmpeg_args,
         );
+        if (encoding) await dropUnusableTrackFiles(encoding, stored.external_tracks);
         workflow.encodingSettings = {
           encoding: encoding ?? undefined,
           ffmpegArgs: encoding ? resolveEncodingArgs(encoding) : data.encoding_settings.ffmpeg_args,

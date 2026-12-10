@@ -12,6 +12,9 @@ import {
   resolveSubtitleTrackPlan,
   missingExternalTrackMessage,
   missingExternalTracks,
+  isLocalTrackPath,
+  unusableExternalTrackMessage,
+  unusableExternalTracks,
   externalFilePick,
   externalStreamIndex,
   type ContainerTrack,
@@ -132,7 +135,7 @@ describe('container tracks', () => {
       { ordinal: 1, enabled: true, action: 'encode', codec: 'opus', bitrateKbps: 1536, channels: 2, gainDb: 24, loudnessNorm: true, delayMs: -60000, language: 'en', title: 'Commentary' },
     ]);
     expect(normalizeSubtitleTrackRules([{ ordinal: -1, enabled: true }])).toBeNull();
-    expect(normalizeExternalTracks([{ id: 'e1', type: 'subtitle', path: 'subs.srt', enabled: true, forced: true }])).toHaveLength(1);
+    expect(normalizeExternalTracks([{ id: 'e1', type: 'subtitle', path: '/media/subs.srt', enabled: true, forced: true }])).toHaveLength(1);
     expect(normalizeTrackOrder(['ext:e1', 'src:0', 'ext:e1'])).toEqual(['ext:e1', 'src:0']);
     expect(normalizeTrackOrder(['bad-token'])).toBeNull();
   });
@@ -228,6 +231,42 @@ describe('added track files that are gone', () => {
     expect(message).toContain('audio file /gone/dub.flac');
     expect(message).toContain('subtitle file /gone/en.srt');
     expect(message).toContain('Audio & Subtitles');
+  });
+});
+
+describe('added track paths that are not local files', () => {
+  it('accepts only absolute local paths', () => {
+    for (const ok of ['/home/me/dub.mka', 'C:\\Videos\\dub.mka', 'D:/subs/en.ass', '\\\\nas\\media\\en.srt'])
+      expect(isLocalTrackPath(ok), ok).toBe(true);
+    for (const bad of [
+      'http://example.com/a.mka', 'https://x/y.srt', 'file:/etc/passwd', 'concat:/a.mka|/b.mka', 'subfile,,start,0,end,9,,:/a.mka',
+      'pipe:0', '-', 'dub.mka', '../dub.mka', '//host/share/a.mka', '\\\\.\\pipe\\x', '\\\\?\\C:\\a.mka', 'tcp://1.2.3.4:5',
+      'data:audio/wav;base64,AA', '/tmp/a\nb.mka',
+    ]) expect(isLocalTrackPath(bad), bad).toBe(false);
+  });
+
+  it('drops them from loaded settings and keeps the other tracks, with their stream index', () => {
+    expect(normalizeExternalTracks([
+      { id: 'url', type: 'audio', path: 'https://example.com/a.mka', enabled: true },
+      { id: 'proto', type: 'subtitle', path: 'concat:/a.srt|/b.srt', enabled: true },
+      { id: 'ok', type: 'audio', path: '/media/dub.mka', streamIndex: 2, enabled: true },
+    ])?.map(track => [track.id, track.streamIndex])).toEqual([['ok', 2]]);
+  });
+
+  it('stops a render on a device, folder or protocol, not on a missing file', () => {
+    const tracks: ExternalTrack[] = [
+      { id: 'dev', type: 'audio', path: '/dev/zero', enabled: true },
+      { id: 'url', type: 'subtitle', path: 'http://x/en.srt', enabled: true },
+      { id: 'gone', type: 'audio', path: '/gone/dub.flac', enabled: true },
+      { id: 'ok', type: 'audio', path: '/media/dub.flac', enabled: true },
+      { id: 'off', type: 'audio', path: '/dev/random', enabled: false },
+    ];
+    const exists = (file: string) => !file.startsWith('/gone/');
+    const isFile = (file: string) => file.startsWith('/media/');
+    const unusable = unusableExternalTracks(tracks, exists, isFile);
+    expect(unusable.map(track => track.id)).toEqual(['dev', 'url']);
+    expect(unusableExternalTracks(tracks, exists, isFile, { subtitle: true }).map(track => track.id)).toEqual(['dev']);
+    expect(unusableExternalTrackMessage(unusable)).toContain('/dev/zero, http://x/en.srt are not a local file');
   });
 });
 

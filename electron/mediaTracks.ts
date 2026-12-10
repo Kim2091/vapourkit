@@ -468,6 +468,23 @@ function normalizeExternalProbed(value: unknown): ExternalTrackProbed | undefine
 }
 
 /**
+ * True for a path FFmpeg opens as a plain local file: an absolute POSIX path,
+ * a Windows drive path (C: then a slash) or a Windows network share (two
+ * backslashes, server, share). Rejects relative paths, URLs and FFmpeg
+ * protocols (http:, file:, concat:, "subfile,,...:", pipe:, "-") and the
+ * Windows device namespaces (two backslashes then "." or "?"). Added track
+ * paths come from workflow files, so a shared workflow must not make FFmpeg
+ * fetch a URL or read a device. Whether the path is an existing regular file
+ * is checked in the main process before a render.
+ */
+export function isLocalTrackPath(file: string): boolean {
+  if (/[\0\r\n]/.test(file)) return false;
+  if (file.startsWith('/')) return !file.startsWith('//');
+  if (/^[A-Za-z]:[\\/]/.test(file)) return true;
+  return /^\\\\[^\\/?.][^\\/]*[\\/][^\\/]+/.test(file);
+}
+
+/**
  * The added track files a render would read that are not there: enabled ones
  * of a type the encode keeps. FFmpeg would stop on them with only "No such
  * file or directory"; the run checks first so the message can name the track.
@@ -496,6 +513,28 @@ export function missingExternalTrackMessage(missing: ExternalTrack[]): string {
   return `Cannot find ${names.join(', and ')}. Put the file back, or remove the track in Audio & Subtitles.`;
 }
 
+/**
+ * The added track files a render would read that are not plain local files:
+ * a URL or protocol, or a path that exists but is not a regular file (a
+ * folder, a device, a pipe). isRegularFile answers false for a missing path,
+ * which missingExternalTracks reports instead.
+ */
+export function unusableExternalTracks(
+  tracks: ExternalTrack[] | undefined,
+  exists: (file: string) => boolean,
+  isRegularFile: (file: string) => boolean,
+  dropped: { audio?: boolean; subtitle?: boolean } = {},
+): ExternalTrack[] {
+  return (tracks ?? []).filter(track => track.enabled && !dropped[track.type]
+    && (!isLocalTrackPath(track.path) || (exists(track.path) && !isRegularFile(track.path))));
+}
+
+/** What a run that stopped on an added track that is not a local file says. */
+export function unusableExternalTrackMessage(unusable: ExternalTrack[]): string {
+  const files = [...new Set(unusable.map(track => track.path))];
+  return `The added track file${files.length > 1 ? 's' : ''} ${files.join(', ')} ${files.length > 1 ? 'are' : 'is'} not a local file. Remove the track in Audio & Subtitles and add the file again.`;
+}
+
 export function normalizeExternalTracks(value: unknown): ExternalTrack[] | undefined | null {
   if (value === undefined) return undefined;
   if (!Array.isArray(value) || value.length > 64) return null;
@@ -510,6 +549,9 @@ export function normalizeExternalTracks(value: unknown): ExternalTrack[] | undef
     const id = raw.id.trim().slice(0, 80);
     const trackPath = raw.path.replace(/\0/g, '').trim();
     if (!trackPath) return null;
+    // Not a local file (a URL, an FFmpeg protocol, a relative path): drop the
+    // track, keep the rest of the settings.
+    if (!isLocalTrackPath(trackPath)) continue;
     const probed = normalizeExternalProbed(raw.probed);
     const streamIndex = typeof raw.streamIndex === 'number' && Number.isInteger(raw.streamIndex)
       && raw.streamIndex >= 0 && raw.streamIndex < 1024

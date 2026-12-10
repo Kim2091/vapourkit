@@ -117,4 +117,32 @@ describe('workflow encoding settings', () => {
     const imported = await invoke('import-workflow', file);
     expect(imported.workflow.encodingSettings.encoding).toEqual(encoding);
   });
+
+  it('drops added tracks that are not local files when a workflow loads', async () => {
+    const real = path.join(os.tmpdir(), `vk-workflow-track-${process.pid}.mka`);
+    await fs.writeFile(real, 'x');
+    try {
+      const track = (id: string, trackPath: string, extra = {}) => ({ id, type: 'audio', path: trackPath, enabled: true, ...extra });
+      const encoding = {
+        mode: 'simple',
+        simple: { codec: 'h264', encoder: 'cpu', preset: 'medium', quality: 18 },
+        customArgs: '',
+        externalTracks: [
+          track('ok', real, { streamIndex: 1 }), track('gone', '/gone/dub.mka'), track('url', 'https://example.com/a.mka'),
+          track('proto', 'concat:/a.mka|/b.mka'), track('dir', os.tmpdir()),
+        ],
+      };
+      await invoke('export-workflow', { name: 'w', version: '1.0', filters: [], encodingSettings: { ...encodingSettings, encoding } }, file);
+      // Saving already normalizes; write the hostile tracks into the file as a crafted workflow would.
+      const TOML = require('@iarna/toml');
+      const data = TOML.parse(await fs.readFile(file, 'utf8'));
+      data.encoding_settings.external_tracks = encoding.externalTracks;
+      await fs.writeFile(file, TOML.stringify(data));
+      const imported = await invoke('import-workflow', file);
+      expect(imported.workflow.encodingSettings.encoding.externalTracks.map((t: { id: string; streamIndex?: number }) => [t.id, t.streamIndex]))
+        .toEqual([['ok', 1], ['gone', undefined]]);
+    } finally {
+      await fs.remove(real);
+    }
+  });
 });
