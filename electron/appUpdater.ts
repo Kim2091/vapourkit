@@ -23,7 +23,10 @@ import { pipLockHolder } from './pip';
 import { extract7z } from './archive';
 import {
   SWAP_SCRIPT,
+  cleanSwapLeftovers,
+  isOldScriptSwap,
   pendingSwapFor,
+  rescueFromOldSwap,
   stagedRoot,
   startSwap,
   swapPaths,
@@ -32,6 +35,9 @@ import {
   writeSwapPlan,
   type PendingSwap,
 } from './portableSwap';
+import { recordFilesBesideApp } from './installLedger';
+import { addStartupNotice } from './startupNotices';
+import type { FilesBesideApp } from './ipc/types';
 
 export type { UpdateProgress, UpdateResult } from './ipc/types';
 import type { UpdateProgress, UpdateResult } from './ipc/types';
@@ -198,15 +204,61 @@ async function swapPortable(staged: { root: string; version: string }): Promise<
 }
 
 /**
+ * The warning for files an old swap's rescue could not put back beside the
+ * exe, or null when every one went back (the update notice lists those).
+ */
+export function filesNotPutBackNotice(files: FilesBesideApp): { title: string; message: string; detail: string } | null {
+  if (files.backupKeptIn) {
+    return {
+      title: 'Some of your files were moved',
+      message: 'Updating moved your own files beside Vapourkit.exe out of the way, and not all of them could be put back.',
+      detail: `Nothing was deleted. Everything that was in the Vapourkit folder before the update, your files included, is in:\n${files.backupKeptIn}`
+        + `${files.kept.length ? `\n\nThese are in ${files.keptIn}:\n${files.kept.join('\n')}` : ''}`,
+    };
+  }
+  if (files.kept.length > 0) {
+    return {
+      title: 'Some of your files were moved',
+      message: 'Updating moved your own files beside Vapourkit.exe out of the way, and not all of them could be put back.',
+      detail: `Nothing was deleted. These are in ${files.keptIn}:\n${files.kept.join('\n')}`,
+    };
+  }
+  return null;
+}
+
+/**
  * At startup, for the portable build: confirms a swap that started this
  * version once its window has loaded, or tells the user about one that was
- * rolled back.
+ * rolled back. A swap run by 2.2.0-RC1 or RC2's script would delete the
+ * user's files beside the exe once confirmed, so those are moved back out of
+ * its backup first (rescueFromOldSwap).
  */
 export function settlePortableSwap(window: BrowserWindow): void {
   if (!app.isPackaged || getUpdateMode() !== 'portable') return;
-  const paths = swapPaths(installDir());
+  const dir = installDir();
+  const paths = swapPaths(dir);
   const pending = pendingSwapFor(paths, app.getVersion());
   if (pending) {
+    if (isOldScriptSwap(dir)) {
+      logger.info(`The update from ${pending.from} was swapped in by its older script, which removes everything it moved aside; putting your files back first`);
+      const rescue = rescueFromOldSwap(dir, exeName(), message => logger.info(`[UPDATE] ${message}`));
+      if (!rescue.safeToConfirm) {
+        // Unconfirmed, the old script puts the previous version back, with
+        // every file it moved, and starts it; that version says the update
+        // was not installed.
+        logger.error('Not confirming the update: some of your files could not be kept safe from the old update script');
+        return;
+      }
+      if (rescue.report) {
+        try {
+          recordFilesBesideApp(rescue.report, pending.version);
+        } catch (error) {
+          logger.warn('Could not record the moved files for the update notice:', error);
+        }
+        const notice = filesNotPutBackNotice(rescue.report);
+        if (notice) addStartupNotice(notice);
+      }
+    }
     window.webContents.once('did-finish-load', () => {
       fs.promises.writeFile(paths.confirmed, 'ok', 'utf8')
         .then(() => logger.info(`Updated from ${pending.from} to ${pending.version}; confirmed the swap`))
@@ -214,6 +266,7 @@ export function settlePortableSwap(window: BrowserWindow): void {
     });
     return;
   }
+  cleanSwapLeftovers(dir, message => logger.info(message));
   const result = takeSwapResult(paths);
   if (!result) return;
   if (result.outcome === 'updated') {

@@ -12,7 +12,7 @@ import type { ContainerTrack, ExternalFilePick, ExternalTrackProbed } from '../e
 import type { SettingsProfile as StoredSettingsProfile, ProfileSettings as StoredProfileSettings } from '../electron/settingsProfiles';
 import type { Capabilities } from '../electron/platform/capabilities';
 import type { ContractApi, EventApi, ImportModelParams, InitializeModelParams, ModelBuildResult, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
-import type { AlignProgress, Api3PluginUse, ColorimetrySettings, EngineBuildStatus, GpuInfo, ModelBuildProgress, PluginDependencyProgress, SetupProgress, UpdateProgress, UpscaleProgress, VideoIndexProgress, VsMlrtProgress, GpuListResult, InstallResult, ModelFile, RocmMode, RocmSetting, RocmSettingResult, RocmStatus, VsMlrtVersionInfo, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread, TimelinePlan } from '../electron/ipc/types';
+import type { AlignProgress, Api3PluginUse, FilesBesideApp, ColorimetrySettings, EngineBuildStatus, GpuInfo, ModelBuildProgress, PluginDependencyProgress, SetupProgress, UpdateProgress, UpscaleProgress, VideoIndexProgress, VsMlrtProgress, GpuListResult, InstallResult, ModelFile, RocmMode, RocmSetting, RocmSettingResult, RocmStatus, VsMlrtVersionInfo, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread, TimelinePlan } from '../electron/ipc/types';
 
 export type ImportModelResult = ModelBuildResult;
 export type ModelInitProgress = ModelBuildProgress;
@@ -22,6 +22,7 @@ export type InitializeModelResult = ModelBuildResult;
 
 export type {
   AlignProgress,
+  FilesBesideApp,
   AudioTrackRule,
   EngineBuildStatus,
   PluginDependencyProgress,
@@ -119,6 +120,8 @@ export interface UpdateReport {
   scriptsUpdated: string[];
   /** Scripts the user edited, left as they were */
   scriptsKept: string[];
+  /** The user's files beside the exe that an old portable swap moved, and where they are now */
+  besideApp?: FilesBesideApp;
 }
 
 /** An edited filter template the update left for the user; see electron/templateReconcile.ts. */

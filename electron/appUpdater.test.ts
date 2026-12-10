@@ -9,7 +9,7 @@ vi.mock('./modelHandlers', () => ({ isModelOperationActive: () => state.building
 vi.mock('./pip', () => ({ pipLockHolder: () => state.pip }));
 vi.mock('./updateChecker', () => ({ getLastFoundRelease: () => null }));
 
-import { checksumFor, installBlocker } from './appUpdater';
+import { checksumFor, filesNotPutBackNotice, installBlocker } from './appUpdater';
 
 describe('checksumFor', () => {
   const hashA = 'a'.repeat(64);
@@ -43,5 +43,26 @@ describe('installBlocker', () => {
     state.building = false;
     state.pip = 'Plugin install';
     expect(installBlocker()).toBe('Plugin install is changing the Python environment');
+  });
+});
+
+describe('filesNotPutBackNotice', () => {
+  const base = { folder: 'C:\\Apps\\Vapourkit', restored: ['models'], renamed: [], kept: [] as string[], keptIn: null as string | null, backupKeptIn: null as string | null };
+
+  it('says nothing when every file went back (the update notice lists them)', () => {
+    expect(filesNotPutBackNotice(base)).toBeNull();
+  });
+
+  it('names the folder holding the files that could not go back', () => {
+    const keptIn = 'C:\\Apps\\Vapourkit\\.vapourkit-update\\kept-2026-12-10-07-30-00';
+    const notice = filesNotPutBackNotice({ ...base, kept: ['output'], keptIn });
+    expect(notice?.detail).toContain(keptIn);
+    expect(notice?.detail).toContain('output');
+    expect(notice?.detail).toMatch(/Nothing was deleted/);
+  });
+
+  it('names the kept backup folder when files could not be moved at all', () => {
+    const backupKeptIn = 'C:\\Apps\\Vapourkit\\.vapourkit-update\\kept-2026-12-10-07-30-00-backup';
+    expect(filesNotPutBackNotice({ ...base, backupKeptIn })?.detail).toContain(backupKeptIn);
   });
 });

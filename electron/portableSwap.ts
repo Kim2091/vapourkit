@@ -30,6 +30,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { spawn } from 'child_process';
 import { stripBom } from './textFile';
+import type { FilesBesideApp } from './ipc/types';
 
 export const SWAP_DIR_NAME = '.vapourkit-update';
 
@@ -164,7 +165,7 @@ export function planSwap(
 }
 
 /** The entries the last confirmed swap installed; empty when none is recorded. */
-export function readInstalledList(paths: SwapPaths): string[] {
+export function readInstalledList(paths: Pick<SwapPaths, 'installed'>): string[] {
   try {
     return stripBom(fs.readFileSync(paths.installed, 'utf8'))
       .split(/\r?\n/).map(line => line.trim()).filter(Boolean);
@@ -178,6 +179,192 @@ export function writeSwapPlan(paths: SwapPaths, stagedRootDir: string, exe: stri
   const plan = planSwap(fs.readdirSync(paths.installDir), fs.readdirSync(stagedRootDir), readInstalledList(paths), exe);
   fs.writeFileSync(paths.plan, JSON.stringify(plan), 'utf8');
   return plan;
+}
+
+// ---------------------------------------------------------------------------
+// Updates started by 2.2.0-RC1 or RC2
+//
+// Those builds shipped the first swap script. It moves *everything* beside
+// the exe except data\ into backup\, and deletes backup\ as soon as the new
+// version writes `confirmed`, so the user's own folders and files beside the
+// exe (models\, output\, finished videos) went with it. The version updated
+// *from* runs the swap, so updating an RC to this build still runs that
+// script. This build is the one that starts and confirms, so before it
+// confirms it moves the user's entries back out of backup\: the old script
+// then deletes only the app's own old files. (2.1.0 and older had no in-app
+// update for the portable build; they were replaced by hand.)
+
+/** The work folder with this platform's separators, for the moves below. */
+const workDirOf = (installDir: string) => path.join(installDir, SWAP_DIR_NAME);
+
+/**
+ * Whether the swap that started this launch is the old script's: there is a
+ * backup\ to deal with, and the script that is running reads no plan (the
+ * script on disk is the one the version updated from wrote and started).
+ */
+export function isOldScriptSwap(installDir: string): boolean {
+  const workDir = workDirOf(installDir);
+  if (!fs.existsSync(path.join(workDir, 'backup'))) return false;
+  try {
+    return !fs.readFileSync(path.join(workDir, 'swap.ps1'), 'utf8').includes('plan.json');
+  } catch {
+    // No script to read: only the new script writes a plan before it runs.
+    return !fs.existsSync(path.join(workDir, 'plan.json'));
+  }
+}
+
+export interface OldSwapRescue {
+  /** Null when nothing of the user's was in backup\. */
+  report: FilesBesideApp | null;
+  /**
+   * False when something of the user's could not be moved out of backup\ by
+   * any means. Confirming would let the old script delete it, so the update
+   * is left unconfirmed: the old script then puts everything back as it was.
+   */
+  safeToConfirm: boolean;
+}
+
+/** `name`, or "stem (before update)ext" and so on, whichever is free in `dir`. */
+function freeName(dir: string, name: string, exists: (file: string) => boolean): string {
+  if (!exists(path.join(dir, name))) return name;
+  const plain = name.replace(/ \(before update(?: \d+)?\)(?=\.[^.]*$|$)/, '');
+  const dot = plain.lastIndexOf('.');
+  const [stem, ext] = dot > 0 ? [plain.slice(0, dot), plain.slice(dot)] : [plain, ''];
+  for (let i = 1; ; i++) {
+    const candidate = `${stem} (before update${i === 1 ? '' : ` ${i}`})${ext}`;
+    if (!exists(path.join(dir, candidate))) return candidate;
+  }
+}
+
+const stamp = (now: Date) => now.toISOString().slice(0, 19).replace(/[:T]/g, '-');
+
+/**
+ * Moves the user's own entries out of an old swap's backup\ before this
+ * version confirms (see the note above). The app's own old entries (planSwap:
+ * APP_ENTRIES, the exe and what a swap installed) stay for the old script to
+ * delete. Each of the user's goes back into the install folder under its own
+ * name, or as "name (before update)" when the new build has an entry of that
+ * name. Nothing is overwritten or deleted. One that cannot be put back goes
+ * to .vapourkit-update\kept-<time>\, which the old script does not touch;
+ * if even that fails, backup\ itself is renamed to kept-<time>-backup.
+ */
+export function rescueFromOldSwap(
+  installDir: string,
+  exe: string,
+  log: (message: string) => void,
+  now: Date = new Date(),
+  fsOps: { rename: (from: string, to: string) => void; exists: (file: string) => boolean } = {
+    rename: fs.renameSync,
+    exists: fs.existsSync,
+  },
+): OldSwapRescue {
+  const workDir = workDirOf(installDir);
+  const backup = path.join(workDir, 'backup');
+  const swapLog = path.join(workDir, 'swap.log');
+  const note = (message: string) => {
+    log(message);
+    try {
+      fs.appendFileSync(swapLog, `[${now.toISOString().slice(0, 19).replace('T', ' ')}] ${message}\r\n`, 'utf8');
+    } catch { /* the app log has it */ }
+  };
+
+  let backupEntries: string[];
+  let installEntries: string[];
+  try {
+    backupEntries = fs.readdirSync(backup);
+    installEntries = fs.readdirSync(installDir);
+  } catch (error) {
+    note(`could not look for your files in ${backup}: ${error instanceof Error ? error.message : String(error)}`);
+    return { report: null, safeToConfirm: true };
+  }
+  const installed = readInstalledList({ installed: path.join(workDir, 'installed.txt') });
+  // As planSwap sees an install: what the old build had (backup\) against
+  // what the new build put in (the install folder now).
+  const plan = planSwap(backupEntries, installEntries.filter(name => !NEVER_MOVED.includes(name)), installed, exe);
+  const appOwn = new Set(plan.moveOut.filter(name => !plan.keepAside.some(entry => entry.name === name)));
+  const renameTo = new Map(plan.keepAside.map(entry => [entry.name, entry.as]));
+  const users = backupEntries.filter(name => !appOwn.has(name));
+
+  const report: FilesBesideApp = { folder: installDir, restored: [], renamed: [], kept: [], keptIn: null, backupKeptIn: null };
+  if (users.length === 0) {
+    note(`old swap: nothing of yours in ${backup}; ${backupEntries.length} entries of the old version left for it to remove`);
+    return { report: null, safeToConfirm: true };
+  }
+  note(`old swap: moving your entries back out of ${backup}: ${users.join(', ')}`);
+
+  const left: string[] = [];
+  for (const name of users) {
+    const as = freeName(installDir, renameTo.get(name) ?? name, fsOps.exists);
+    try {
+      fsOps.rename(path.join(backup, name), path.join(installDir, as));
+      if (as === name) report.restored.push(name);
+      else report.renamed.push({ name, as });
+      note(as === name ? `put back ${name}` : `put back ${name} as ${as}`);
+    } catch (error) {
+      note(`could not put back ${name}: ${error instanceof Error ? error.message : String(error)}`);
+      left.push(name);
+    }
+  }
+
+  const stuck: string[] = [];
+  if (left.length > 0) {
+    const keptIn = path.join(workDir, `kept-${stamp(now)}`);
+    try {
+      fs.mkdirSync(keptIn, { recursive: true });
+      report.keptIn = keptIn;
+    } catch (error) {
+      note(`could not make ${keptIn}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+    for (const name of left) {
+      try {
+        if (!report.keptIn) throw new Error('no folder to keep it in');
+        fsOps.rename(path.join(backup, name), path.join(keptIn, name));
+        report.kept.push(name);
+        note(`kept ${name} in ${keptIn}`);
+      } catch (error) {
+        note(`could not keep ${name} in ${keptIn}: ${error instanceof Error ? error.message : String(error)}`);
+        stuck.push(name);
+      }
+    }
+  }
+
+  if (stuck.length === 0) return { report, safeToConfirm: true };
+  // The old script deletes backup\ by that name only: renamed, it survives.
+  const backupKeptIn = path.join(workDir, `kept-${stamp(now)}-backup`);
+  try {
+    fsOps.rename(backup, backupKeptIn);
+    report.backupKeptIn = backupKeptIn;
+    note(`kept the whole backup folder as ${backupKeptIn}, since ${stuck.join(', ')} could not be moved`);
+    return { report, safeToConfirm: true };
+  } catch (error) {
+    note(`could not keep ${stuck.join(', ')} safe (${error instanceof Error ? error.message : String(error)}); not confirming, so the update is undone and they go back where they were`);
+    return { report, safeToConfirm: false };
+  }
+}
+
+/**
+ * At a start with no swap under way: removes what a rolled-back swap left
+ * in the swap's own folder. A rollback moves the new version's files back
+ * into staging\ (hundreds of MB) and leaves backup\ empty. staging\ is only
+ * ever the swap's, and is extracted afresh for the next update; backup\ is
+ * removed only when empty, so nothing of the user's can go with it.
+ */
+export function cleanSwapLeftovers(installDir: string, log: (message: string) => void): void {
+  const workDir = workDirOf(installDir);
+  if (fs.existsSync(path.join(workDir, 'pending.json'))) return;
+  const staging = path.join(workDir, 'staging');
+  if (fs.existsSync(staging)) {
+    try {
+      fs.rmSync(staging, { recursive: true, force: true });
+      log(`Removed the update files a rolled-back update left in ${staging}`);
+    } catch (error) {
+      log(`Could not remove ${staging}: ${error instanceof Error ? error.message : String(error)}`);
+    }
+  }
+  const backup = path.join(workDir, 'backup');
+  try {
+    if (fs.readdirSync(backup).length === 0) fs.rmdirSync(backup);
+  } catch { /* none, or not empty: left alone */ }
 }
 
 /** Arguments for powershell.exe to run the swap script. */

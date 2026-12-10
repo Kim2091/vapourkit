@@ -51,7 +51,7 @@ export interface InstallLedger {
 }
 
 export type { UpdateReport } from './ipc/types';
-import type { UpdateReport } from './ipc/types';
+import type { FilesBesideApp, UpdateReport } from './ipc/types';
 
 /** What one launch did, before it is merged into the report on disk. */
 export type UpdateReportDraft = Pick<UpdateReport,
@@ -71,6 +71,12 @@ export function isEmptyDraft(draft: UpdateReportDraft): boolean {
 
 const ledgerPath = () => path.join(PATHS.CONFIG, 'installed-components.json');
 const reportPath = () => path.join(PATHS.CONFIG, 'update-report.json');
+/**
+ * Where an old portable swap left the user's files (rescueFromOldSwap), kept
+ * apart from the report: it is written at startup, before the launch that
+ * writes the report has got that far, and is joined to it when read.
+ */
+const besideAppPath = () => path.join(PATHS.CONFIG, 'update-files-beside-app.json');
 
 export async function readLedger(): Promise<InstallLedger> {
   try {
@@ -112,11 +118,28 @@ export async function markTemplateDeletedByUser(file: string): Promise<void> {
 }
 
 export async function readUpdateReport(): Promise<UpdateReport | null> {
+  let report: UpdateReport;
   try {
-    return await fs.readJson(reportPath()) as UpdateReport;
+    report = await fs.readJson(reportPath()) as UpdateReport;
   } catch {
     return null;
   }
+  try {
+    const beside = await fs.readJson(besideAppPath()) as { toVersion?: string; files?: FilesBesideApp };
+    if (beside.files && beside.toVersion === report.toVersion) return { ...report, besideApp: beside.files };
+  } catch {
+    // None recorded: the update moved nothing of the user's.
+  }
+  return report;
+}
+
+/**
+ * Records where an old portable swap left the user's files beside the exe,
+ * for the update to `toVersion`. Written at once: the confirm that follows
+ * lets the old swap finish, and the notice must not miss it.
+ */
+export function recordFilesBesideApp(files: FilesBesideApp, toVersion: string): void {
+  fs.outputJsonSync(besideAppPath(), { toVersion, files }, { spaces: 2 });
 }
 
 /**
@@ -154,4 +177,5 @@ export async function markUpdateReportSeen(): Promise<void> {
 
 export async function clearUpdateReport(): Promise<void> {
   await fs.remove(reportPath());
+  await fs.remove(besideAppPath());
 }

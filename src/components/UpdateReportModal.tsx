@@ -10,7 +10,7 @@
 import { memo, useCallback, useEffect, useState } from 'react';
 import { ArchiveRestore, CheckCircle, ChevronDown, ChevronRight, FolderOpen, PackageCheck, Wrench } from 'lucide-react';
 import { ModalSectionHeader as SectionHeader } from './ModalSectionHeader';
-import type { TemplateDecision, TemplateDecisionChoice, UpdateReport, UpdateReportSnapshot } from '../electron';
+import type { FilesBesideApp, TemplateDecision, TemplateDecisionChoice, UpdateReport, UpdateReportSnapshot } from '../electron';
 import { ModalShell } from './ModalShell';
 
 interface UpdateReportModalProps {
@@ -96,6 +96,45 @@ const DoneRow = memo<{ label: string; items: string[]; format?: (item: string) =
   );
 });
 
+/**
+ * What happened to the user's own files beside the exe when the version
+ * updated from (2.2.0-RC1 or RC2) moved them aside: put back, renamed, or
+ * kept in a folder it names. Says only what was actually done.
+ */
+export const FilesBesideAppSection = memo<{ files: FilesBesideApp }>(({ files }) => {
+  const notBack = files.kept.length > 0 || files.backupKeptIn !== null;
+  return (
+    <section>
+      <SectionHeader icon={FolderOpen} title="Your files beside Vapourkit.exe" />
+      <p className="px-4 py-2.5 border-b border-ink-900 text-[11px] leading-relaxed text-ink-400">
+        The version you updated from moves everything beside Vapourkit.exe out of the way while it updates, and would
+        have removed your own files with its old files. {notBack ? 'Most of them were moved back; nothing was deleted.' : 'They were all moved back.'}
+      </p>
+      <DoneRow label="Put back where they were" items={files.restored} />
+      <DoneRow
+        label="Put back under a new name (the new version has a file with the same name)"
+        items={files.renamed.map(entry => `${entry.name} is now ${entry.as}`)}
+      />
+      {files.kept.length > 0 && (
+        <div className="px-4 py-2.5 border-b border-ink-900 bg-warn-500/5">
+          <p className="text-[11.5px] leading-relaxed text-warn-300">
+            These could not be put back, so they were moved to <span className="font-mono break-all select-text">{files.keptIn}</span>:
+          </p>
+          <p className="text-[11px] leading-relaxed text-ink-400 mt-1 select-text">{files.kept.join(', ')}</p>
+        </div>
+      )}
+      {files.backupKeptIn && (
+        <div className="px-4 py-2.5 border-b border-ink-900 bg-warn-500/5">
+          <p className="text-[11.5px] leading-relaxed text-warn-300">
+            Some files could not be moved at all, so everything that was in the Vapourkit folder before the update, those
+            included, was kept in <span className="font-mono break-all select-text">{files.backupKeptIn}</span>.
+          </p>
+        </div>
+      )}
+    </section>
+  );
+});
+
 export const UpdateReportModal = memo<UpdateReportModalProps>(({ show, onClose }) => {
   const [snapshot, setSnapshot] = useState<UpdateReportSnapshot | null>(null);
   const [busy, setBusy] = useState(false);
@@ -163,11 +202,13 @@ export const UpdateReportModal = memo<UpdateReportModalProps>(({ show, onClose }
               {report?.fromVersion ? `Updated from ${report.fromVersion}. Nothing was set up again.` : 'Nothing was set up again.'}
             </p>
             <p className="text-[11px] leading-relaxed text-ink-500 mt-0.5">
-              Your settings, workflows, custom filters, models, TensorRT engines and Python environment were all kept.
+              The data folder was kept as it was: your settings, workflows, custom filters, models, TensorRT engines and Python environment.
             </p>
           </div>
         </div>
         )}
+
+        {report?.besideApp && <FilesBesideAppSection files={report.besideApp} />}
 
         {decisions.length > 0 && (
           <section>

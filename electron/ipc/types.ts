@@ -43,6 +43,27 @@ export interface UpdateReport {
   scriptsUpdated: string[];
   /** Scripts the user edited, left as they were; the new versions were not installed */
   scriptsKept: string[];
+  /**
+   * The user's own files beside the exe that the version updated from moved
+   * out of the way (2.2.0-RC1 and RC2's swap), and where they are now; see
+   * rescueFromOldSwap in portableSwap.ts. Absent when the update moved none.
+   */
+  besideApp?: FilesBesideApp;
+}
+
+/** Where an old portable swap's moves left the user's own files beside the exe. */
+export interface FilesBesideApp {
+  /** The install folder (beside Vapourkit.exe) */
+  folder: string;
+  /** Put back under their own names */
+  restored: string[];
+  /** Put back under another name, because the new build has an entry of that name */
+  renamed: { name: string; as: string }[];
+  /** Could not be put back, so they were moved into keptIn instead */
+  kept: string[];
+  keptIn: string | null;
+  /** Some could not be moved at all: the old swap's whole backup folder was kept here instead */
+  backupKeptIn: string | null;
 }
 
 /** How this copy of Vapourkit is updated; see updateMode.ts. */
