@@ -8,6 +8,7 @@ import { ask } from './utils/dialogs';
 import { notify } from './utils/notifications';
 import { cutAudioFor, outputProblemsFor } from './utils/trackStudio';
 import { createSourceFrameLoader, draftFrameWidth } from './utils/sourceFrameLoader';
+import { shouldShowFrameUnderPlayhead } from './utils/stageFrame';
 import { fromTemplate, prepareForEditor } from './utils/stepFromTemplate';
 import { isMainChainStep } from '../electron/chainGraph';
 import { QueuePanel } from './components/QueuePanel';
@@ -1158,13 +1159,15 @@ function App() {
   }, [timelineActive]);
 
   // A timeline restored from the last session, the video under it loading,
-  // or a video loaded on its own, leaves nothing on screen until something
-  // asks for a frame (the stage read "Drop a video file to start" with the
-  // video loaded). Ask for the one under the playhead.
+  // a video loaded on its own, or a render that ended without a video to
+  // show (it failed, was stopped, or was a benchmark: starting one clears
+  // the picture), leaves nothing on screen until something asks for a frame
+  // (the stage read "Drop a video file to start" with the video loaded). Ask
+  // for the one under the playhead. A finished render's video is shown
+  // instead, so not then.
   const stagePath = stageVideo?.path ?? null;
   useEffect(() => {
-    if (isProcessing) return;
-    if (timelineActive ? !stagePath : !videoInfo) return;
+    if (!shouldShowFrameUnderPlayhead({ isProcessing, completedVideoPath, timelineActive, stagePath, hasVideo: !!videoInfo })) return;
     const last = timelineActive ? timelineFrames - 1 : (videoInfo?.frameCount ?? 1) - 1;
     const at = Math.max(0, Math.min(playheadRef.current ?? 0, last));
     // Loading clears the stage, but the frame loader still remembers the
@@ -1177,7 +1180,7 @@ function App() {
   // Loading the video clears the preview even when it is the one the edit
   // already cuts, so a load asks again.
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timelineActive, stagePath, videoInfo]);
+  }, [timelineActive, stagePath, videoInfo, isProcessing, completedVideoPath]);
 
   // After an edit the picture under the playhead may be another one. An open
   // preview session was built on the edit as it was, so it is closed rather
