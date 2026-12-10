@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { retimeSubtitles, timelineTracksFor, isTextSubtitle } from './timelineTracks';
+import { retimeSubtitles, subtitleCueShift, timelineTracksFor, isTextSubtitle } from './timelineTracks';
 import type { TimelineEdl } from './timelinePlan';
 import type { ResolvedAudioLane, ResolvedSubtitleLane } from './mediaTracks';
 
@@ -97,6 +97,29 @@ describe('retimeSubtitles', () => {
     const out = retimeSubtitles(ass, 'ass', edl, '/a.mkv');
     expect(out).toContain('[Script Info]');
     expect(out).toContain('Dialogue: 0,0:00:00.50,0:00:01.50,Default,,0,0,0,,Hello, world');
+  });
+
+  it('counts cues from the file start time, as ffmpeg extracts them', () => {
+    // A source whose streams start at 1.25 s: BestSource puts frame 0 at 1.25 s
+    // (the edl's start), while ffmpeg writes a cue at 2.25 s as 00:00:01,000.
+    const late: TimelineEdl = { fps: [25, 1], frames: 200, items: [{ path: '/late.mkv', start: 1.25, duration: 8 }] };
+    const extracted = '1\n00:00:01,000 --> 00:00:02,000\none\n';
+    expect(retimeSubtitles(extracted, 'srt', late, '/late.mkv', subtitleCueShift(1.25, 0)))
+      .toContain('00:00:01,000 --> 00:00:02,000\none');
+    // Without the start time the cue would land 1.25 s early, clipped to the start.
+    expect(retimeSubtitles(extracted, 'srt', late, '/late.mkv')).toContain('00:00:00,000 --> 00:00:00,750');
+  });
+
+  it('applies the track delay before cutting, so cues follow their delayed moment', () => {
+    // +1 s: the cue at 3–4 s of the source shows at 4–5 s, which is 1.5–2.5 s of stretch 1.
+    const later = retimeSubtitles(srt, 'srt', edl, '/a.mkv', subtitleCueShift(null, 1000));
+    expect(later).toContain('00:00:01,500 --> 00:00:02,500\nInside the first stretch');
+    // -2.5 s: the cue at 6–7 s of the source now falls at 3.5–4.5 s, inside stretch 1.
+    const earlier = retimeSubtitles(srt, 'srt', edl, '/a.mkv', subtitleCueShift(0, -2500));
+    expect(earlier).toContain('00:00:01,000 --> 00:00:02,000\nCrosses its end');
+    expect(subtitleCueShift(0.5, 250)).toBeCloseTo(0.75);
+    const ass = 'Dialogue: 0,0:00:03.00,0:00:04.00,Default,,0,0,0,,Hi';
+    expect(retimeSubtitles(ass, 'ass', edl, '/a.mkv', 1)).toContain('Dialogue: 0,0:00:01.50,0:00:02.50,Default,,0,0,0,,Hi');
   });
 
   it('matches Windows paths regardless of slash direction', () => {

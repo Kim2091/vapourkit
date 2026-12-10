@@ -34,7 +34,7 @@ import {
 import { buildScriptConfig, drainingUpscales, infoJob, upscaleJob, type ScriptEvaluator } from './videoJobs';
 import { parseTimelineEdl, timelineAudioEncoding, timelineEdlPathFor, type TimelineAudio } from './timelinePlan';
 import { samePath } from './chainGraph';
-import { cutSubtitlePathFor, isTextSubtitle, retimeSubtitles, subtitleExtractFormat, timelineTracksFor, type CutSubtitle } from './timelineTracks';
+import { cutSubtitlePathFor, isTextSubtitle, retimeSubtitles, subtitleCueShift, subtitleExtractFormat, timelineTracksFor, type CutSubtitle } from './timelineTracks';
 import { externalStreamIndex, isStyledSubtitleCodec, missingExternalTrackMessage, missingExternalTracks, resolveAudioTrackPlan, unusableExternalTrackMessage, unusableExternalTracks, resolveSubtitleTrackPlan, type ResolvedSubtitleLane } from './mediaTracks';
 import { burnInFontsDirFor, burnInPathFor, fontAttachmentsOf, type BurnIn } from './subtitleBurnIn';
 import type { FFmpegConfig } from './ffmpegSettingsManager';
@@ -210,15 +210,18 @@ async function planTimelineTracks(
     }
     const format = subtitleExtractFormat(codec);
     const text = await extractSubtitle(external ?? sourcePath, laneStream(lane), format);
-    // An added file is timed against the loaded video, so it is cut as that video is.
-    const cut = retimeSubtitles(text, format, edl, sourcePath);
+    // An added file is timed against the loaded video, so it is cut as that
+    // video is. The delay is applied here, before the cut, so a cue lands in
+    // the stretch its delayed moment falls in (as the audio's delay does).
+    const cut = retimeSubtitles(text, format, edl, sourcePath, subtitleCueShift(streams?.startTime, lane.delayMs));
     if (lane.burnIn) {
       await checkBurnInFilters('text');
       const file = burnInPathFor(scriptPath, format);
       await fs.writeFile(file, cut, 'utf-8');
       log(`Timeline: burning in subtitles "${name}", cut with the edit`);
       const fontsDir = isStyledSubtitleCodec(codec) ? await writeBurnInFonts(external ?? sourcePath, scriptPath, log) : undefined;
-      burnIn = { kind: 'text', file, delayMs: lane.delayMs, ...(fontsDir ? { fontsDir } : {}) };
+      // The cut file already carries the delay.
+      burnIn = { kind: 'text', file, delayMs: 0, ...(fontsDir ? { fontsDir } : {}) };
       continue;
     }
     const file = cutSubtitlePathFor(scriptPath, subtitles.length, format);

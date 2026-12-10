@@ -198,11 +198,23 @@ function placeCue(a: number, b: number, edl: TimelineEdl, sourcePath: string): [
 }
 
 /**
+ * How a subtitle track's cue times become the source's own timestamps, which
+ * the edl counts in. ffmpeg writes an extracted track counted from the file's
+ * start time (its "start:"), and an added file is timed the same way against
+ * the loaded video, so that start is added back; the track's delay (the
+ * Audio & Subtitles panel's sync offset) moves every cue later on top.
+ */
+export function subtitleCueShift(formatStart: number | null | undefined, delayMs: number): number {
+  return (formatStart ?? 0) + delayMs / 1000;
+}
+
+/**
  * A text subtitle track cut to the edit: every cue moved to where its moment
  * is on the timeline, split where the edit splits it, dropped where the edit
- * dropped its picture. `text` is the track as ffmpeg extracted it.
+ * dropped its picture. `text` is the track as ffmpeg extracted it; `shift`
+ * (subtitleCueShift) is added to every cue to put it in the source's timestamps.
  */
-export function retimeSubtitles(text: string, format: 'srt' | 'ass', edl: TimelineEdl, sourcePath: string): string {
+export function retimeSubtitles(text: string, format: 'srt' | 'ass', edl: TimelineEdl, sourcePath: string, shift = 0): string {
   const lines = text.replace(/\r\n?/g, '\n').split('\n');
   if (format === 'ass') {
     const out: string[] = [];
@@ -215,7 +227,7 @@ export function retimeSubtitles(text: string, format: 'srt' | 'ass', edl: Timeli
       const a = parseClock(match[2]);
       const b = parseClock(match[3]);
       if (a === null || b === null) continue;
-      for (const [start, end] of placeCue(a, b, edl, sourcePath)) {
+      for (const [start, end] of placeCue(a + shift, b + shift, edl, sourcePath)) {
         out.push(`${match[1]}${assTime(start)},${assTime(end)},${match[4]}`);
       }
     }
@@ -233,7 +245,7 @@ export function retimeSubtitles(text: string, format: 'srt' | 'ass', edl: Timeli
     while (j < lines.length && lines[j].trim() !== '') body.push(lines[j++]);
     i = j;
     if (a === null || b === null) continue;
-    for (const [start, end] of placeCue(a, b, edl, sourcePath)) cues.push({ start, end, body });
+    for (const [start, end] of placeCue(a + shift, b + shift, edl, sourcePath)) cues.push({ start, end, body });
   }
   cues.sort((x, y) => x.start - y.start);
   return cues.map((cue, n) => `${n + 1}\n${srtTime(cue.start)} --> ${srtTime(cue.end)}\n${cue.body.join('\n')}\n`).join('\n');
