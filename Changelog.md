@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2.2.0
 
 ### Profiles: switch between quality setups in one click
 Save the current setup as a named profile, such as "Fast" or "Max quality", and switch between them from the Profile menu in the title bar ([#1](https://github.com/Kim2091/vapourkit/issues/1)).
