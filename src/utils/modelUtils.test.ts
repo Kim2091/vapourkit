@@ -11,6 +11,8 @@ import {
   groupModels,
   engineSummary,
   findMissingEngineStep,
+  engineStartProblem,
+  engineTakesSize,
   stepModelText,
 } from './modelUtils';
 import type { ModelFile } from '../electron.d';
@@ -277,5 +279,41 @@ describe('hasUnbuiltEngineModel', () => {
     expect(hasUnbuiltEngineModel([ai('C:/models/m_fp16.engine')], 'tensorrt')).toBe(false);
     expect(hasUnbuiltEngineModel([ai('C:/models/m_fp16.onnx', 'directml')], 'tensorrt')).toBe(false);
     expect(hasUnbuiltEngineModel([{ ...ai('C:/models/m_fp16.onnx'), enabled: false }], 'tensorrt')).toBe(false);
+  });
+});
+
+describe('engineStartProblem', () => {
+  const onnx = makeModel({ path: '/models/cel.onnx', name: 'cel', backend: 'onnx' });
+  const record = (size: import('../../electron/engineCatalog').EngineSize) => ({ precision: 'fp16' as const, size, fileSize: 1, builtAt: 1, sourceOnnxPath: onnx.path, hasBuildRecord: true });
+  const static720 = makeModel({ path: '/models/cel_fp16_720p-static.engine', name: 'cel_fp16_720p-static', backend: 'tensorrt', engine: record({ kind: 'static', width: 1280, height: 720 }) });
+  const upTo1080 = makeModel({ path: '/models/cel_fp16_1080p.engine', name: 'cel_fp16_1080p', backend: 'tensorrt',
+    engine: record({ kind: 'dynamic', min: { width: 240, height: 240 }, opt: { width: 1280, height: 720 }, max: { width: 1920, height: 1088 } }) });
+  const step = (modelPath: string, extra: Record<string, unknown> = {}) => ({ id: 's1', enabled: true, filterType: 'aiModel', modelPath, ...extra });
+  const hd = { width: 1920, height: 1080 };
+
+  it('blocks a missing engine, in the words of the bar and without its path', () => {
+    expect(engineStartProblem([step('/models/cel_fp16_4k.engine')], [onnx], 'tensorrt', hd))
+      .toBe('The engine for cel is missing. Use Rebuild engine at the top of the window.');
+  });
+
+  it('blocks a first-step engine whose recorded sizes leave the video out', () => {
+    expect(engineStartProblem([step(static720.path)], [onnx, static720], 'tensorrt', hd))
+      .toBe('The FP16 · 720p only engine of cel can\'t take this 1920x1080 video. Pick an engine that covers it in the model picker, or build one.');
+    expect(engineStartProblem([step(upTo1080.path)], [onnx, upTo1080], 'tensorrt', { width: 3840, height: 2160 })).toMatch(/can't take this 3840x2160 video/);
+  });
+
+  it('lets a video through that the engine takes, and does not judge sizes it can\'t know', () => {
+    expect(engineStartProblem([step(upTo1080.path)], [onnx, upTo1080], 'tensorrt', hd)).toBeNull();
+    expect(engineStartProblem([step(static720.path)], [onnx, static720], 'tensorrt', { width: 1280, height: 720 })).toBeNull();
+    // An earlier step may resize; no video; no build record.
+    expect(engineStartProblem([{ id: 'c', enabled: true, filterType: 'custom' }, step(static720.path)], [onnx, static720], 'tensorrt', hd)).toBeNull();
+    expect(engineStartProblem([step(static720.path)], [onnx, static720], 'tensorrt', null)).toBeNull();
+    const old = makeModel({ path: '/models/cel_fp16.engine', name: 'cel_fp16', backend: 'tensorrt', engine: { precision: 'fp16', size: null, fileSize: 1, builtAt: 1, hasBuildRecord: false } });
+    expect(engineStartProblem([step(old.path)], [onnx, old], 'tensorrt', hd)).toBeNull();
+  });
+
+  it('allows a static engine the padding made a little larger', () => {
+    expect(engineTakesSize({ kind: 'static', width: 1920, height: 1088 }, hd)).toBe(true);
+    expect(engineTakesSize({ kind: 'static', width: 1920, height: 1088 }, { width: 1280, height: 720 })).toBe(false);
   });
 });

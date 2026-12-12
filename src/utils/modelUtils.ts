@@ -1,6 +1,6 @@
 import type { BackendId, FilterBackend, ModelFile } from '../electron.d';
 import { getBackendDescriptor, resolveFilterBackend } from './backends';
-import { onnxStemCandidates, parseEngineName, sizeFromTag, sizeLabel, stripEngineSuffix, type EngineSize } from '../../electron/engineCatalog';
+import { onnxStemCandidates, parseEngineName, sizeFromTag, sizeLabel, stripEngineSuffix, type Dims, type EngineSize } from '../../electron/engineCatalog';
 import { pathKey } from './pathKey';
 
 // NOTE: ModelFile.backend describes the model FILE kind ('tensorrt' = built
@@ -334,4 +334,48 @@ export function stepModelText(modelPath: string, models: readonly ModelFile[]): 
   if (model.backend !== 'tensorrt') return { name: named(model), missing: false };
   const source = engineSourceOf(model, models);
   return { name: named(source ?? model), engine: engineSummary(model), missing: false };
+}
+
+/**
+ * Whether an engine takes frames of this size. A static engine is built for
+ * the size padded to the model's multiple, so it may be a little larger.
+ */
+export function engineTakesSize(size: EngineSize, frame: Dims): boolean {
+  if (size.kind === 'static') {
+    return frame.width <= size.width && frame.height <= size.height
+      && size.width - frame.width < 64 && size.height - frame.height < 64;
+  }
+  return frame.width >= size.min.width && frame.height >= size.min.height
+    && frame.width <= size.max.width && frame.height <= size.max.height;
+}
+
+/**
+ * Why Start can't run these steps on an engine, or null: a step's engine is
+ * missing, or the first step's engine (which gets the video as it is) was
+ * built for sizes that leave this video out. Sizes come from the engine's
+ * build record only; an engine without one is not judged.
+ */
+export function engineStartProblem(
+  filters: ReadonlyArray<{ id: string; enabled: boolean; filterType: string; modelPath?: string; backend?: FilterBackend; chain?: string }>,
+  models: readonly ModelFile[],
+  defaultBackend: BackendId,
+  videoSize: Dims | null,
+): string | null {
+  const missing = findMissingEngineStep(filters, models, defaultBackend);
+  if (missing) {
+    const source = missing.onnx;
+    const name = source ? (source.displayTag ? `${source.name} [${source.displayTag}]` : source.name) : getPortableModelName(missing.enginePath);
+    return source
+      ? `The engine for ${name} is missing. Use Rebuild engine at the top of the window.`
+      : `The engine for ${name} is missing, and so is the model it was built from. Pick another model for this step.`;
+  }
+  if (!videoSize) return null;
+  const first = filters.find(filter => filter.enabled && !filter.chain && filter.filterType !== 'videoSource');
+  if (!first || first.filterType !== 'aiModel' || !first.modelPath) return null;
+  const model = models.find(candidate => samePath(candidate.path, first.modelPath!));
+  const size = model?.engine?.hasBuildRecord ? model.engine.size : null;
+  if (!model || !size || engineTakesSize(size, videoSize)) return null;
+  const source = engineSourceOf(model, models);
+  const name = source ? (source.displayTag ? `${source.name} [${source.displayTag}]` : source.name) : getPortableModelName(model.path);
+  return `The ${engineSummary(model)} engine of ${name} can't take this ${videoSize.width}x${videoSize.height} video. Pick an engine that covers it in the model picker, or build one.`;
 }

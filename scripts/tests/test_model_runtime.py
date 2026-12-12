@@ -300,8 +300,13 @@ class ModelRuntimeTests(unittest.TestCase):
 
     def test_missing_engine_or_onnx_path_asks_for_a_build(self):
         source = self.root / 'model.onnx'; model(source)
-        for target in (source, self.root / 'missing_fp16.engine'):
-            with self.subTest(target=target.name), self.assertRaisesRegex(RuntimeError, 'Build the model'):
+        with self.assertRaisesRegex(RuntimeError, r'^model has no TensorRT engine yet\. Use Build engine in the main window\.$'):
+            runtime.load_model(types.SimpleNamespace(width=64, height=64), source, 2)
+        # Named for its model, as the missing-engine bar does, without the path.
+        for target in (self.root / 'model_fp16_1080p.engine', self.root / 'gone_fp16_4k.engine'):
+            name = 'model' if target.name.startswith('model') else 'gone'
+            with self.subTest(target=target.name), self.assertRaisesRegex(
+                    RuntimeError, rf'^The engine for {name} is missing\. Use Rebuild engine in the main window\.$'):
                 runtime.load_model(types.SimpleNamespace(width=64, height=64), target, 2)
 
     def test_spatial_multiple_pads_inside_the_profile_and_crops_the_output(self):

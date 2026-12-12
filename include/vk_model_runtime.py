@@ -497,6 +497,15 @@ def source_model(engine_path, manifest):
     return next((c for c in candidates if c.is_file() and c.suffix.lower() == '.onnx'), None)
 
 
+def engine_model_name(engine_path):
+    """The model an engine belongs to, for messages: its ONNX's name, else the engine's without precision and size."""
+    import re
+    source = source_model(engine_path, None)
+    if source is not None: return source.stem
+    size = r'(?:\d+p|4k|\d+x\d+(?:-\d+x\d+)?)(?:-static)?'
+    return re.sub(r'_(fp16|fp32|bf16)(?:_' + size + r')?$', '', engine_path.stem, flags=re.IGNORECASE)
+
+
 def model_descriptor(source):
     """Spatial multiple and scale recorded for a model package, if any."""
     if source is None: return {}
@@ -577,8 +586,10 @@ def load_model(clips, engine_path, streams, **_unused):
     if any((c.width, c.height) != (first.width, first.height) for c in clips): raise RuntimeError('Temporal input dimensions differ.')
     if first.width <= 0 or first.height <= 0: raise RuntimeError('Resize variable-resolution input before this model; fixed stage dimensions are required.')
     engine_path = Path(engine_path)
-    if engine_path.suffix.lower() != '.engine' or not engine_path.is_file():
-        raise RuntimeError('TensorRT engine not found: ' + str(engine_path) + '. Build the model in Vapourkit before processing.')
+    if engine_path.suffix.lower() != '.engine':
+        raise RuntimeError(f'{engine_path.stem} has no TensorRT engine yet. Use Build engine in the main window.')
+    if not engine_path.is_file():
+        raise RuntimeError(f'The engine for {engine_model_name(engine_path)} is missing. Use Rebuild engine in the main window.')
     manifest = engine_metadata(engine_path)
     binding = manifest['bindings']['inputs'][0] if manifest else None
     channels = binding['shape'][1] if binding and len(binding['shape']) == 4 else None
@@ -597,7 +608,7 @@ def load_model(clips, engine_path, streams, **_unused):
     if binding is not None and not covers(binding, shape):
         if channels != shape[1]: raise RuntimeError('Configured temporal window disagrees with the engine. Reimport the model with automatic detection.')
         raise RuntimeError(f'This TensorRT engine accepts {profile_range(binding)} (width x height), but this stage sends {shape[3]}x{shape[2]}. '
-                           'Rebuild the engine with a shape range that covers this resolution, or resize before the model.')
+                           'Pick an engine that covers this size in the model picker, build one, or resize before the model.')
     output = raw_model(clips, engine_path, streams, manifest['bindings']) if manifest else probed_model(clips, engine_path, streams)
     expected_scale = descriptor.get('scale')
     if expected_scale and (output.width != clips[0].width * expected_scale or output.height != clips[0].height * expected_scale):

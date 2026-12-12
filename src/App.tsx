@@ -28,7 +28,7 @@ import type { TimelinePlan } from '../electron/ipc/types';
 import { addClip, EMPTY_TIMELINE, itemLength, placedAt, placedById, setClipWorkflow, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, videoToRestore, type Timeline } from './utils/timeline';
 import { timelineTrackRows } from './utils/timelineTracks';
 import { getBackendDescriptor, normalizeBackendForCurrentPlatform } from './utils/backends';
-import { hasUnbuiltEngineModel } from './utils/modelUtils';
+import { engineStartProblem, hasUnbuiltEngineModel } from './utils/modelUtils';
 import { AppRail } from './components/AppRail';
 import { TitleStrip } from './components/TitleStrip';
 import { ModelBuildNotification } from './components/ModelBuildNotification';
@@ -1578,11 +1578,27 @@ function App() {
     [benchmarkMode, encoding, outputFormat, videoInfo?.tracks, timelineActive],
   );
 
+  // A step's engine that is missing, or that can't take this video's size:
+  // the render would fail, so Start says why instead.
+  const engineProblem = useMemo(() => {
+    if (isProcessing) return null;
+    const allCustom = timelineActive && timelineClips.length > 0 && customClipCount === timelineClips.length;
+    const chains: Filter[][] = timelineActive
+      ? [...(allCustom ? [] : [filters]), ...timelineClips.flatMap(item => (item.workflow ? [item.workflow] : []))]
+      : [filters];
+    for (const chain of chains) {
+      const problem = engineStartProblem(chain, availableModels, defaultBackend, timelineActive ? null : loadedVideoSize);
+      if (problem) return problem;
+    }
+    return null;
+  }, [isProcessing, timelineActive, timelineClips, customClipCount, filters, availableModels, defaultBackend, loadedVideoSize]);
+
   const isStartDisabled = (() => {
     // Disable if stopping
     if (isStopping) return true;
     if (startBlockedByEditor) return true;
     if (outputProblems.length > 0) return true;
+    if (engineProblem) return true;
 
     // Basic validation - benchmark mode doesn't need outputPath
     if (!videoInfo) return true;
@@ -2139,7 +2155,7 @@ function App() {
           isStartDisabled={isStartDisabled}
           startDisabledReason={startBlockedByEditor
             ? 'Close the editor above the preview before processing'
-            : outputProblems[0]}
+            : outputProblems[0] ?? engineProblem ?? undefined}
           upscaleProgress={upscaleProgress}
           isValidating={isValidating}
           validationStatus={validationStatus}
