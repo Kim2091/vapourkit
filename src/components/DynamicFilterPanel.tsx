@@ -19,6 +19,7 @@ import type { LutJob } from '../hooks/useLutSteps';
 import { defaultsForVariables, fromTemplate, prepareForEditor } from '../utils/stepFromTemplate';
 import { describeNote, planStepTemplateUpdate } from '../utils/stepTemplateUpdate';
 import { ClipWorkflowSwitch, WorkflowScopePill, type WorkflowScopeInfo } from './ClipWorkflowSwitch';
+import type { EngineBuildRequest } from '../hooks/useBackendOperations';
 
 interface DynamicFilterPanelProps {
   title?: string;
@@ -38,6 +39,8 @@ interface DynamicFilterPanelProps {
   onRestoreTemplates?: () => Promise<string[]>;
   onRefreshTemplates?: () => Promise<void>;
   onImportClick?: () => void;
+  /** Opens the build page for a model's engine, for the step that asked. */
+  onBuildEngine?: (request: EngineBuildRequest, stepId?: string) => void;
   onModelsUpdated?: () => Promise<void>;
   /** Opens a visual editor declared by the selected .vkfilter template. */
   onOpenFilterEditor?: (filter: Filter) => void;
@@ -87,6 +90,7 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
   onRestoreTemplates,
   onRefreshTemplates,
   onImportClick,
+  onBuildEngine,
   onModelsUpdated,
   onOpenFilterEditor,
   openEditorId = null,
@@ -953,6 +957,15 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
             }
           }}
           onImportModel={onImportClick}
+          onBuildEngine={onBuildEngine && (request => {
+            // A step being added (not yet in the chain) is committed with the
+            // model, so the new engine has a step to go to.
+            const stepId = showModelSelector;
+            if (stepId && request.rebuild === undefined && draftStepRef.current?.id === stepId) {
+              commitPickedStep(stepId, { modelPath: request.onnxPath, modelType: request.modelType || 'image' });
+            }
+            onBuildEngine(request, stepId ?? undefined);
+          })}
           onModelsUpdated={onModelsUpdated}
         />
       )}

@@ -9,6 +9,7 @@ import { groupByCategories, matchesQuery, sortByName } from './pickerFilters';
 import { useFavoritesAndRecents } from './useFavoritesAndRecents';
 import { ModelEditDialog } from './ModelEditDialog';
 import { toCategories } from '../utils/categories';
+import type { EngineBuildRequest } from '../hooks/useBackendOperations';
 
 interface ModelSelectorModalProps {
   isOpen: boolean;
@@ -18,6 +19,8 @@ interface ModelSelectorModalProps {
   onSelectModel: (modelPath: string) => void;
   onEditModel?: (model: ModelFile) => void;
   onImportModel?: () => void;
+  /** Opens the build page for a new engine, or a rebuild of one. */
+  onBuildEngine?: (request: EngineBuildRequest) => void;
   onModelsUpdated?: () => Promise<void>;
   currentSelection?: string;
 }

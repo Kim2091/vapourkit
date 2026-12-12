@@ -1,7 +1,9 @@
 import React, { memo } from 'react';
-import { Upload, Info, Loader2, XCircle, FileUp, AlertTriangle } from 'lucide-react';
+import { Upload, Info, Loader2, XCircle, FileUp, AlertTriangle, ChevronRight, Hammer } from 'lucide-react';
 import type { ModelImportProgress } from '../electron.d';
 import type { ImportForm } from '../hooks/useModelImport';
+import { engineBaseName, sizeFromBuildParams, sizeLabel } from '../../electron/engineCatalog';
+import { engineSizeFor, type CustomSize, type SizeChoice } from '../utils/engineBuildForm';
 import { getBackendDescriptor } from '../utils/backends';
 import { BF16_PRECISION_HINT } from '../utils/precisionHints';
 import { ModalSectionHeader } from './ModalSectionHeader';
@@ -13,6 +15,32 @@ export function importErrorSummary(message: string): string {
   return message.replace(/^Import failed:\s*/, '');
 }
 
+const SIZE_OPTIONS: ReadonlyArray<{ id: SizeChoice; label: string }> = [
+  { id: '1080p', label: 'Up to 1080p' },
+  { id: '4k', label: 'Up to 4K' },
+  { id: 'static', label: "Only this video's size" },
+  { id: 'custom', label: 'Custom' },
+];
+
+/** What the chosen size means, as a sentence under the size buttons. */
+export function sizeChoiceText(form: Pick<ImportForm, 'sizeChoice' | 'staticSize' | 'customSize' | 'spatialMultiple' | 'fixedShape' | 'videoSize' | 'targetEnginePath'>): string {
+  if (form.fixedShape && form.fixedShape.length >= 4) {
+    return `This model only takes one size, ${form.fixedShape[form.fixedShape.length - 1]}x${form.fixedShape[form.fixedShape.length - 2]}, so the engine is built for that.`;
+  }
+  const size = engineSizeFor(form);
+  switch (form.sizeChoice) {
+    case '1080p':
+      return 'Works for any frame from 240x240 up to 1920x1080. The usual choice.';
+    case '4k':
+      return 'Works for any frame up to 3840x2160. Takes longer to build and uses more video memory than up to 1080p.';
+    case 'static':
+      if (size?.kind !== 'static') return 'Load a video to build an engine for its size.';
+      return `Works only for ${size.width}x${size.height} frames${form.targetEnginePath ? '' : ' (the loaded video, padded to what the model takes)'}. Builds fastest, but a step that gets any other size cannot use it.`;
+    case 'custom':
+      return 'Works for any frame between the smallest and largest size. Larger ranges take longer to build and use more video memory.';
+  }
+}
+
 // Shared recipes — see ActionBar.tsx / SettingsModal.tsx.
 const LABEL = 'block text-[10px] font-display font-semibold uppercase tracking-[0.09em] text-ink-500 mb-1';
 const INPUT = 'w-full h-7 bg-ink-850 border border-ink-750 rounded px-2 text-[12.5px] placeholder-ink-500 focus:outline-none focus:border-accent-500 transition-colors disabled:opacity-50';
@@ -20,6 +48,7 @@ const INPUT = 'w-full h-7 bg-ink-850 border border-ink-750 rounded px-2 text-[12
 const OPT = 'flex-1 h-7 px-2 rounded border text-[12px] font-medium transition-colors disabled:opacity-50 disabled:cursor-not-allowed';
 const OPT_ON = 'border-transparent bg-accent-500/15 ring-1 ring-inset ring-accent-500/50 text-ink-100';
 const OPT_OFF = 'bg-ink-850 border-ink-750 text-ink-300 hover:border-ink-700 hover:text-ink-200';
+const SUB_LABEL = 'text-[10px] font-display font-semibold uppercase tracking-[0.09em] text-ink-500';
 
 interface ImportModelModalProps {
   show: boolean;
@@ -31,12 +60,47 @@ interface ImportModelModalProps {
   handleImportModel: () => void;
   handleCancelBuild: () => void;
   handleModelTypeChange: (modelType: 'vsr' | 'image') => void;
-  handleShapeModeChange: (useStaticShape: boolean) => void;
-  handleFp32Change: (useFp32: boolean) => void;
   handlePrecisionChange: (precision: 'fp16' | 'bf16' | 'fp32') => void;
   handleTemporalFramesChange: (temporalFrames: number) => void;
+  handleSizeChoiceChange: (choice: SizeChoice) => void;
+  handleCustomSizeChange: (size: CustomSize) => void;
   importProgress: ModelImportProgress | null;
   mode: 'import' | 'build';
+}
+
+/** One width x height pair of number fields. */
+function SizeFields({ label, value, disabled, onChange }: {
+  label: string;
+  value: { width: number; height: number };
+  disabled: boolean;
+  onChange: (value: { width: number; height: number }) => void;
+}) {
+  const field = (key: 'width' | 'height') => (
+    <input
+      type="number"
+      min={16}
+      max={8192}
+      step={16}
+      aria-label={`${label} ${key}`}
+      value={value[key]}
+      disabled={disabled}
+      onChange={(e) => {
+        const next = parseInt(e.target.value, 10);
+        if (Number.isInteger(next) && next > 0) onChange({ ...value, [key]: next });
+      }}
+      className={`${INPUT} w-[84px] tabular-nums`}
+    />
+  );
+  return (
+    <div>
+      <label className={LABEL}>{label}</label>
+      <div className="flex items-center gap-1.5">
+        {field('width')}
+        <span className="text-[11px] text-ink-500">x</span>
+        {field('height')}
+      </div>
+    </div>
+  );
 }
 
 export const ImportModelModal = memo<ImportModelModalProps>(({
@@ -49,26 +113,42 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
   handleImportModel,
   handleCancelBuild,
   handleModelTypeChange,
-  handleShapeModeChange,
-  handleFp32Change,
   handlePrecisionChange,
   handleTemporalFramesChange,
+  handleSizeChoiceChange,
+  handleCustomSizeChange,
   importProgress,
   mode,
 }) => {
   if (!show) return null;
 
   const isBuilding = mode === 'build';
-  const title = isBuilding ? 'Build Model' : 'Import Custom Model';
-  const buttonText = isBuilding ? 'Build Model' : 'Import Model';
+  const isRebuild = isBuilding && !!importForm.targetEnginePath;
+  const title = isRebuild ? 'Rebuild Engine' : isBuilding ? 'Build New Engine' : 'Import Custom Model';
   // Capabilities of the form's target backend drive which options render
   const backend = getBackendDescriptor(importForm.backend);
+  const buildsEngine = backend.requiresEngineBuild;
+  const buttonText = isRebuild ? 'Rebuild engine' : isBuilding ? 'Build engine' : buildsEngine ? 'Import and build engine' : 'Import model';
+  const precision = importForm.useFp32 ? 'fp32' : importForm.useBf16 ? 'bf16' : 'fp16';
+  const precisions = backend.importPrecisions;
+  const fixedShape = !!importForm.fixedShape && importForm.fixedShape.length >= 4;
+  const locked = isImporting || isRebuild;
+  const engineName = importForm.targetEnginePath
+    ? importForm.targetEnginePath.split(/[\\/]/).pop()
+    : importForm.modelName
+      ? `${engineBaseName(importForm.modelName, precision, sizeFromBuildParams({
+        minShapes: importForm.minShapes, optShapes: importForm.optShapes, maxShapes: importForm.maxShapes,
+        useStaticShape: importForm.useStaticShape,
+        customParams: importForm.useCustomTrtexecParams ? importForm.customTrtexecParams : undefined,
+      }))}.engine`
+      : null;
+  const customSize = importForm.customSize;
 
   return (
     <ModalShell
       title={title}
       panelProps={{ role: 'dialog', 'aria-label': title, 'aria-modal': true }}
-      icon={FileUp}
+      icon={isBuilding ? Hammer : FileUp}
       onClose={onClose}
       closeDisabled={isImporting}
       closeOnEscape={false}
@@ -88,17 +168,21 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
                   value={importForm.onnxPath}
                   readOnly
                   placeholder="No file selected"
+                  title={importForm.onnxPath}
                   className="flex-1 min-w-0 h-7 bg-ink-850 border border-ink-750 rounded px-2 text-[12.5px] text-ink-300 placeholder-ink-500 focus:outline-none focus:border-accent-500 transition-colors"
                 />
-                <button
-                  onClick={handleSelectOnnxFile}
-                  disabled={isImporting}
-                  className="h-7 px-2.5 rounded inline-flex items-center gap-1.5 text-[11.5px] font-semibold bg-ink-850 border border-ink-750 text-ink-300 hover:bg-ink-800 hover:border-ink-700 transition-colors flex-shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <Upload className="w-3.5 h-3.5" />
-                  Browse
-                </button>
+                {!isBuilding && (
+                  <button
+                    onClick={handleSelectOnnxFile}
+                    disabled={isImporting}
+                    className="h-7 px-2.5 rounded inline-flex items-center gap-1.5 text-[11.5px] font-semibold bg-ink-850 border border-ink-750 text-ink-300 hover:bg-ink-800 hover:border-ink-700 transition-colors flex-shrink-0 disabled:opacity-40 disabled:cursor-not-allowed"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    Browse
+                  </button>
+                )}
               </div>
+              {isBuilding && <p className="text-[11px] text-ink-500 mt-1">Built from the installed model; nothing is imported again.</p>}
             </div>
 
             {/* Model Name */}
@@ -112,7 +196,7 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
                 placeholder="e.g., my_custom_model"
                 className={INPUT}
               />
-              <p className="text-[11px] text-ink-500 mt-1">This name will appear in the model dropdown</p>
+              <p className="text-[11px] text-ink-500 mt-1">This name will appear in the model list</p>
             </div>
           </div>
 
@@ -131,153 +215,55 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
           </div>
         </div>
 
-        {/* Configuration Switches - Horizontal Layout */}
+        {/* Model type and precision */}
         <section className="mt-2 border-t border-ink-700">
-          <ModalSectionHeader title="Configuration Switches" />
+          <ModalSectionHeader title="Model" />
           <div className="px-4 py-3">
-            <p className="text-[11px] text-ink-500 mb-2.5">
-              These switches automatically update the TensorRT command below with good defaults. You can manually edit the command if needed.
-            </p>
-            <div className="grid grid-cols-3 gap-3">
+            <div className="grid grid-cols-2 gap-3">
               {/* Model Type Toggle */}
               <div>
-                <p className="text-[10px] font-display font-semibold uppercase tracking-[0.09em] text-ink-500">Model Type</p>
-                <p className="text-[11px] text-ink-500 mt-0.5 mb-1.5 min-h-[30px]">
-                  {importForm.modelType === 'vsr' ? 'VSR (temporal/multi-frame)' : 'Image (single frame)'}
+                <p className={SUB_LABEL}>Model Type</p>
+                <p className="text-[11px] text-ink-500 mt-0.5 mb-1.5">
+                  {importForm.modelType === 'vsr' ? 'Video: uses several frames at once' : 'Image: one frame at a time'}
                 </p>
                 <div className="flex items-center gap-1.5">
                   <button
                     onClick={() => handleModelTypeChange('image')}
-                    disabled={isImporting}
-                    className={`${OPT} ${
-                      importForm.modelType === 'image'
-                        ? OPT_ON
-                        : OPT_OFF
-                    }`}
+                    disabled={locked}
+                    className={`${OPT} ${importForm.modelType === 'image' ? OPT_ON : OPT_OFF}`}
                   >
                     Image
                   </button>
                   <button
                     onClick={() => handleModelTypeChange('vsr')}
-                    disabled={isImporting}
-                    className={`${OPT} ${
-                      importForm.modelType === 'vsr'
-                        ? OPT_ON
-                        : OPT_OFF
-                    }`}
+                    disabled={locked}
+                    className={`${OPT} ${importForm.modelType === 'vsr' ? OPT_ON : OPT_OFF}`}
                   >
-                    VSR
-                  </button>
-                </div>
-              </div>
-
-              {/* Shape Mode Toggle */}
-              <div>
-                <p className="text-[10px] font-display font-semibold uppercase tracking-[0.09em] text-ink-500">Shape Mode</p>
-                <p className="text-[11px] text-ink-500 mt-0.5 mb-1.5 min-h-[30px]">
-                  {importForm.useStaticShape ? 'Static (single resolution)' : 'Dynamic (multiple resolutions)'}
-                </p>
-                <div className="flex items-center gap-1.5">
-                  <button
-                    onClick={() => handleShapeModeChange(false)}
-                    disabled={isImporting}
-                    className={`${OPT} ${
-                      !importForm.useStaticShape
-                        ? OPT_ON
-                        : OPT_OFF
-                    }`}
-                  >
-                    Dynamic
-                  </button>
-                  <button
-                    onClick={() => handleShapeModeChange(true)}
-                    disabled={isImporting}
-                    className={`${OPT} ${
-                      importForm.useStaticShape
-                        ? OPT_ON
-                        : OPT_OFF
-                    }`}
-                  >
-                    Static
+                    Video
                   </button>
                 </div>
               </div>
 
               {/* Precision Toggle */}
               <div>
-                <p className="text-[10px] font-display font-semibold uppercase tracking-[0.09em] text-ink-500">Precision</p>
-                <p className="text-[11px] text-ink-500 mt-0.5 mb-1.5 min-h-[30px]">
-                  {!backend.requiresEngineBuild
-                    ? (importForm.useFp32 ? 'FP32 (inference + RGB format)' : 'FP16 (inference + RGB format)')
-                    : (importForm.useFp32 ? 'FP32 (build + inference)' : importForm.useBf16 ? 'BF16 (build + inference)' : 'FP16 (build + inference, recommended)')
-                  }
+                <p className={SUB_LABEL}>Precision</p>
+                <p className="text-[11px] text-ink-500 mt-0.5 mb-1.5">
+                  {precision === 'fp32' ? 'FP32: most accurate, slowest' : precision === 'bf16' ? 'BF16: for models that fail or go black at FP16' : 'FP16: fast and accurate for most models (recommended)'}
                 </p>
-                {backend.importPrecisions.includes('bf16') && !importForm.useFp32 && importForm.useBf16 && (
-                  <p className="text-[11px] text-ink-500 mb-1.5">{BF16_PRECISION_HINT}</p>
-                )}
-                {!backend.importPrecisions.includes('bf16') ? (
-                  // Backends without BF16 builds: only FP16 and FP32
-                  <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5">
+                  {precisions.map(option => (
                     <button
-                      onClick={() => handleFp32Change(false)}
-                      disabled={isImporting}
-                      className={`${OPT} ${
-                        !importForm.useFp32
-                          ? OPT_ON
-                          : OPT_OFF
-                      }`}
+                      key={option}
+                      onClick={() => handlePrecisionChange(option)}
+                      disabled={locked}
+                      className={`${OPT} ${precision === option ? OPT_ON : OPT_OFF}`}
                     >
-                      FP16
+                      {option.toUpperCase()}
                     </button>
-                    <button
-                      onClick={() => handleFp32Change(true)}
-                      disabled={isImporting}
-                      className={`${OPT} ${
-                        importForm.useFp32
-                          ? OPT_ON
-                          : OPT_OFF
-                      }`}
-                    >
-                      FP32
-                    </button>
-                  </div>
-                ) : (
-                  // TensorRT mode: FP16, BF16, and FP32
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={() => handlePrecisionChange('fp16')}
-                      disabled={isImporting}
-                      className={`${OPT} ${
-                        !importForm.useFp32 && !importForm.useBf16
-                          ? OPT_ON
-                          : OPT_OFF
-                      }`}
-                    >
-                      FP16
-                    </button>
-                    <button
-                      onClick={() => handlePrecisionChange('bf16')}
-                      disabled={isImporting}
-                      className={`${OPT} ${
-                        !importForm.useFp32 && importForm.useBf16
-                          ? OPT_ON
-                          : OPT_OFF
-                      }`}
-                    >
-                      BF16
-                    </button>
-                    <button
-                      onClick={() => handlePrecisionChange('fp32')}
-                      disabled={isImporting}
-                      className={`${OPT} ${
-                        importForm.useFp32
-                          ? OPT_ON
-                          : OPT_OFF
-                      }`}
-                    >
-                      FP32
-                    </button>
-                  </div>
+                  ))}
+                </div>
+                {precision === 'bf16' && (
+                  <p className="text-[11px] text-ink-500 mt-1.5">{BF16_PRECISION_HINT}</p>
                 )}
               </div>
             </div>
@@ -286,7 +272,7 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
             {importForm.modelType === 'vsr' && (
               <div className="mt-3">
                 <label className={LABEL}>
-                  Temporal Frames
+                  Frames per step
                 </label>
                 <input
                   type="number"
@@ -300,14 +286,60 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
                       handleTemporalFramesChange(value);
                     }
                   }}
-                  disabled={isImporting}
-                  className={INPUT}
+                  disabled={locked}
+                  className={`${INPUT} max-w-[120px]`}
                 />
-                <p className="text-[11px] text-ink-500 mt-1">Number of frames used by the VSR model (default: 5)</p>
+                <p className="text-[11px] text-ink-500 mt-1">How many frames the video model looks at for each output frame (usually 5)</p>
               </div>
             )}
           </div>
         </section>
+
+        {/* Size range - only for backends that build engines */}
+        {buildsEngine && (
+          <section className="mt-2 border-t border-ink-700">
+            <ModalSectionHeader title="Video Size" />
+            <div className="px-4 py-3">
+              {!fixedShape && (
+                <div className="flex items-center gap-1.5" role="radiogroup" aria-label="Video size">
+                  {SIZE_OPTIONS.map(option => {
+                    const unavailable = option.id === 'static' && !importForm.videoSize && importForm.sizeChoice !== 'static';
+                    return (
+                      <button
+                        key={option.id}
+                        role="radio"
+                        aria-checked={importForm.sizeChoice === option.id}
+                        onClick={() => handleSizeChoiceChange(option.id)}
+                        disabled={locked || unavailable}
+                        title={unavailable ? 'Load a video first' : undefined}
+                        className={`${OPT} ${importForm.sizeChoice === option.id ? OPT_ON : OPT_OFF}`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              <p className="text-[11px] text-ink-500 mt-1.5">{sizeChoiceText(importForm)}</p>
+
+              {!fixedShape && importForm.sizeChoice === 'custom' && (
+                <div className="mt-2.5 flex items-end gap-4">
+                  <SizeFields label="Smallest frame" value={customSize.min} disabled={locked} onChange={min => handleCustomSizeChange({ ...customSize, min })} />
+                  <SizeFields label="Largest frame" value={customSize.max} disabled={locked} onChange={max => handleCustomSizeChange({ ...customSize, max })} />
+                  <p className="text-[11px] text-ink-500 pb-1.5">Built for {sizeLabel(engineSizeFor(importForm))}</p>
+                </div>
+              )}
+
+              {engineName && (
+                <p className="text-[11px] text-ink-500 mt-2.5">
+                  {isRebuild ? 'Replaces ' : 'Saved as '}
+                  <span className="font-mono text-ink-400 break-all">{engineName}</span>
+                  {isRebuild ? ' once the new build passes its check. Precision and size stay as they were.' : ''}
+                </p>
+              )}
+            </div>
+          </section>
+        )}
 
         {/* Detection failed warning */}
         {importForm.detectionFailed && importForm.onnxPath && (
@@ -319,55 +351,55 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
           </div>
         )}
 
-        {/* Build command - only for backends with a custom build step */}
+        {/* Build command - behind Advanced, for backends with a custom build step */}
         {backend.supportsCustomBuildParams && (
-          <section className="mt-2 border-t border-ink-700">
-            <ModalSectionHeader icon={Info} title="TensorRT Build Command" />
-            <div className="px-4 py-3">
-              <p className="text-[11px] text-ink-500 mb-2.5">
-                This command is automatically generated based on the switches above. You can manually edit it if needed.
+          <details className="group mt-2 border-t border-ink-700">
+            <summary className="h-9 px-4 cursor-pointer select-none list-none flex items-center gap-1.5 text-[11px] font-display font-semibold uppercase tracking-[0.09em] text-ink-400 hover:text-ink-200 [&::-webkit-details-marker]:hidden">
+              <ChevronRight className="w-3 h-3 transition-transform group-open:rotate-90" />
+              Advanced
+            </summary>
+            <div className="px-4 pb-3">
+              <label className={LABEL}>Build command (trtexec syntax)</label>
+              <textarea
+                value={importForm.customTrtexecParams}
+                onChange={(e) => setImportForm(prev => ({ ...prev, customTrtexecParams: e.target.value }))}
+                disabled={isImporting}
+                rows={3}
+                className="w-full bg-ink-850 border border-ink-750 rounded px-2 py-1.5 text-[12px] font-mono focus:outline-none focus:border-accent-500 transition-colors disabled:opacity-50 resize-y"
+              />
+              <p className="text-[11px] text-ink-500 mt-1.5">
+                The choices above write this command; changing one of them writes it again. OUTPUT_PATH stands for where the engine is saved. The engine is named for the sizes in this command.
               </p>
-              <div>
-                <label className={LABEL}>Engine Build Parameters (trtexec syntax)</label>
-                <textarea
-                  value={importForm.customTrtexecParams}
-                  onChange={(e) => setImportForm(prev => ({ ...prev, customTrtexecParams: e.target.value }))}
-                  disabled={isImporting}
-                  rows={3}
-                  className="w-full bg-ink-850 border border-ink-750 rounded px-2 py-1.5 text-[12px] font-mono focus:outline-none focus:border-accent-500 transition-colors disabled:opacity-50 resize-y"
-                />
-                <p className="text-[11px] text-ink-500 mt-1.5">
-                  Tip: Use OUTPUT_PATH as the placeholder for --saveEngine. The switches above will automatically update this command.
-                </p>
-              </div>
 
               {/* Skip Validation Checkbox */}
-              <div className="mt-2.5 flex items-center gap-2">
-                <input
-                  type="checkbox"
-                  id="skipValidation"
-                  checked={importForm.skipValidation}
-                  onChange={(e) => setImportForm(prev => ({ ...prev, skipValidation: e.target.checked }))}
-                  disabled={isImporting}
-                  className="w-3.5 h-3.5 flex-shrink-0"
-                />
-                <label htmlFor="skipValidation" className="text-[12.5px] text-ink-300 cursor-pointer">
-                  Skip ONNX validation
-                </label>
-                <span className="text-[11px] text-ink-500">(skips auto-detection and build-time validation)</span>
-              </div>
+              {!isBuilding && (
+                <div className="mt-2.5 flex items-center gap-2">
+                  <input
+                    type="checkbox"
+                    id="skipValidation"
+                    checked={importForm.skipValidation}
+                    onChange={(e) => setImportForm(prev => ({ ...prev, skipValidation: e.target.checked }))}
+                    disabled={isImporting}
+                    className="w-3.5 h-3.5 flex-shrink-0"
+                  />
+                  <label htmlFor="skipValidation" className="text-[12.5px] text-ink-300 cursor-pointer">
+                    Skip the model check
+                  </label>
+                  <span className="text-[11px] text-ink-500">(no automatic detection, and no check before the build)</span>
+                </div>
+              )}
             </div>
-          </section>
+          </details>
         )}
 
         {/* ONNX-direct backend info */}
-        {!backend.requiresEngineBuild && (
+        {!buildsEngine && (
           <div className="flex items-start gap-2.5 px-4 py-2.5">
             <Info className="w-3.5 h-3.5 text-ink-500 flex-shrink-0 mt-0.5" />
             <div className="text-[11px] text-ink-500 min-w-0">
-              <p className="font-medium text-ink-400 mb-1">{backend.label} Mode</p>
+              <p className="font-medium text-ink-400 mb-1">{backend.label}</p>
               <p>
-                Model will be used directly with {backend.label} (no engine conversion needed). The precision toggle controls both the internal precision AND the RGB format (RGBS for FP32, RGBH for FP16).
+                {backend.label} runs the model file directly, with nothing to build. Precision sets how exactly frames are passed to the model: FP32 is more exact, FP16 is faster and uses less memory.
               </p>
             </div>
           </div>
@@ -398,7 +430,7 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
               aria-label="Model import progress"
             />
             <div className="flex items-center justify-between gap-3">
-              <span className="text-[12.5px] font-medium text-ink-200 truncate">{importProgress.type === 'error' ? 'Import failed' : importProgress.message}</span>
+              <span className="text-[12.5px] font-medium text-ink-200 truncate">{importProgress.type === 'error' ? (isBuilding ? 'Build failed' : 'Import failed') : importProgress.message}</span>
               <div className="flex items-center gap-2 flex-shrink-0">
                 <span className="text-[12px] font-mono tabular-nums text-ink-400">{importProgress.progress}%</span>
                 {isImporting && importProgress.type === 'converting' && (
@@ -416,7 +448,7 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
               <>
                 <p className="text-bad-400 text-[11.5px] leading-relaxed mt-1.5 flex items-start gap-1.5">
                   <XCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-                  <span className="min-w-0 whitespace-pre-wrap break-words">{importErrorSummary(importProgress.message)}</span>
+                  <span className="min-w-0 whitespace-pre-wrap break-words">{importErrorSummary(importProgress.message).replace(/^Initialization failed:\s*/, '')}</span>
                 </p>
                 {/* The builder's output stays behind Details: the sentence above is what most people need. */}
                 <InstallFailureDetails failure={{ summary: importProgress.message, evidence: importProgress.details }} />
@@ -425,25 +457,19 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
           </div>
         )}
 
-        {/* Validation Info */}
-        <div className="flex items-start gap-2.5 px-4 py-3">
-          <Info className="w-3.5 h-3.5 text-ink-500 flex-shrink-0 mt-0.5" />
-          <div className="text-[11px] text-ink-500 min-w-0">
-            <p className="font-medium text-ink-400 mb-1">Quick Tips:</p>
-            <ul className="list-disc list-inside space-y-1">
-              <li>Use the switches above to quickly configure the model with good defaults</li>
-              <li>The command textbox is automatically updated but remains editable for custom tweaks</li>
-              {backend.requiresEngineBuild && (
-                <>
-                  <li>FP16 is recommended for optimal performance and smaller model size</li>
-                  <li>Dynamic shapes support multiple resolutions but take longer to build</li>
-                  <li>TensorRT conversion may take 5-15 minutes depending on your GPU</li>
-                  <li>Precision is baked into the TensorRT engine during build</li>
-                </>
-              )}
-            </ul>
+        {/* Tips */}
+        {buildsEngine && (
+          <div className="flex items-start gap-2.5 px-4 py-3">
+            <Info className="w-3.5 h-3.5 text-ink-500 flex-shrink-0 mt-0.5" />
+            <div className="text-[11px] text-ink-500 min-w-0">
+              <ul className="list-disc list-inside space-y-1">
+                <li>Building takes a few minutes, longer for larger sizes and FP32.</li>
+                <li>An engine works only for the sizes and precision it was built for. Build another one for other sizes; each is kept, and the model list lets you switch between them.</li>
+                <li>Engines are made for this GPU and its TensorRT version. After an update, the model list shows which ones need rebuilding.</li>
+              </ul>
+            </div>
           </div>
-        </div>
+        )}
       </div>
 
       {/* Footer */}
@@ -457,7 +483,7 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
         </button>
         <button
           onClick={handleImportModel}
-          disabled={isImporting || !importForm.onnxPath || !importForm.modelName}
+          disabled={isImporting || !importForm.onnxPath || !importForm.modelName || (buildsEngine && !fixedShape && importForm.sizeChoice === 'static' && !importForm.staticSize)}
           className="flex-1 h-8 px-3 rounded-md inline-flex items-center justify-center gap-2 text-[12.5px] font-semibold bg-accent-500 border border-accent-500 text-accent-ink hover:bg-accent-400 transition-colors disabled:bg-ink-800 disabled:border-ink-750 disabled:text-ink-600 disabled:cursor-not-allowed"
         >
           {isImporting ? (
@@ -467,7 +493,7 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
             </>
           ) : (
             <>
-              <FileUp className="w-4 h-4" />
+              {isBuilding ? <Hammer className="w-4 h-4" /> : <FileUp className="w-4 h-4" />}
               {buttonText}
             </>
           )}

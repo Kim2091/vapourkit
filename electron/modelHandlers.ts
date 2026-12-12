@@ -1,7 +1,7 @@
 import { sendEvent } from './ipc/send';
 import { modelMetadataKey } from './modelIdentity';
 import { deleteModelFile, importModelPackage, listModelFiles, pairEnginesWithSources, removeImportedPackage, undoImport, type ImportedModel } from './modelPackage';
-import { describeModel } from './modelContract';
+import { describeModel, parseModelDescriptor } from './modelContract';
 import { inspectResolvedOnnxGraph } from './modelGraphResolver';
 import { BrowserWindow } from 'electron';
 import * as path from 'path';
@@ -647,8 +647,11 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
       const { ModelValidator } = await import('./modelValidator');
       const validator = new ModelValidator();
       const result = await validator.validateOnnxModel(onnxPath);
+      // A model package's size rule, for building an engine of one exact size.
+      const { spatialMultiple } = parseModelDescriptor(await fs.readFile(`${onnxPath}.contract.json`, 'utf8').catch(() => ''));
       
       return {
+        ...(spatialMultiple ? { spatialMultiple } : {}),
         isValid: result.isValid,
         error: result.error,
         inputShape: result.inputShape,

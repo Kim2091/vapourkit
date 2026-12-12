@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { importErrorSummary } from './ImportModelModal';
+import { ImportModelModal, importErrorSummary, sizeChoiceText } from './ImportModelModal';
+import { DEFAULT_IMPORT_FORM, withBuildChoices, type ImportForm } from '../utils/engineBuildForm';
 import { InstallFailureDetails } from './InstallFailureDetails';
 
 describe('a failed import in the Import dialog', () => {
@@ -21,5 +22,44 @@ describe('a failed import in the Import dialog', () => {
     expect(html).toContain('ONNX parse error');
     // Nothing to show without a log.
     expect(renderToStaticMarkup(createElement(InstallFailureDetails, { failure: { summary: message } }))).toBe('');
+  });
+});
+
+describe('the build page', () => {
+  const noop = () => {};
+  const page = (form: Partial<ImportForm>, mode: 'import' | 'build') => renderToStaticMarkup(createElement(ImportModelModal, {
+    show: true, onClose: noop, isImporting: false,
+    importForm: withBuildChoices({ ...DEFAULT_IMPORT_FORM, onnxPath: '/m/cel.onnx', modelName: 'cel', ...form }),
+    setImportForm: noop, handleSelectOnnxFile: noop, handleImportModel: noop, handleCancelBuild: noop,
+    handleModelTypeChange: noop, handlePrecisionChange: noop, handleTemporalFramesChange: noop,
+    handleSizeChoiceChange: noop, handleCustomSizeChange: noop, importProgress: null, mode,
+  }));
+
+  it('offers plain size choices, with the build command behind Advanced', () => {
+    const html = page({}, 'build');
+    for (const label of ['Up to 1080p', 'Up to 4K', 'Only this video&#x27;s size', 'Custom', 'Build engine', 'cel_fp16_1080p.engine']) {
+      expect(html).toContain(label);
+    }
+    expect(html).toMatch(/<details[^>]*>.*Advanced.*--minShapes=input:1x3x240x240/s);
+    expect(html).not.toMatch(/<details[^>]* open/);
+    expect(html).not.toMatch(/RGBH|RGBS|trtexec(?! syntax)/);
+    // No Browse button: a new engine comes from the installed ONNX.
+    expect(html).not.toContain('Browse');
+  });
+
+  it('says what a rebuild replaces, with the choices locked', () => {
+    const html = page({ targetEnginePath: '/m/cel_fp16.engine' }, 'build');
+    expect(html).toContain('Rebuild engine');
+    expect(html).toContain('cel_fp16.engine');
+    expect(html).toMatch(/aria-checked="true"[^>]*disabled=""|disabled=""[^>]*aria-checked="true"/);
+  });
+
+  it('explains each size, and asks for a video before building for its size', () => {
+    expect(sizeChoiceText({ ...DEFAULT_IMPORT_FORM, sizeChoice: '4k' })).toMatch(/longer to build and uses more video memory/);
+    expect(sizeChoiceText({ ...DEFAULT_IMPORT_FORM, sizeChoice: 'static', staticSize: null })).toBe('Load a video to build an engine for its size.');
+    expect(sizeChoiceText({ ...DEFAULT_IMPORT_FORM, sizeChoice: 'static', staticSize: { width: 1920, height: 1088 } })).toMatch(/^Works only for 1920x1088 frames/);
+    expect(sizeChoiceText({ ...DEFAULT_IMPORT_FORM, fixedShape: [1, 3, 540, 720] })).toMatch(/only takes one size, 720x540/);
+    const html = page({}, 'import');
+    expect(html).toMatch(/disabled=""[^>]*title="Load a video first"|title="Load a video first"[^>]*disabled=""/);
   });
 });

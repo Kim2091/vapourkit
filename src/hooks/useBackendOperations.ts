@@ -1,17 +1,32 @@
-import { useCallback } from 'react';
-import type { BackendId, UninitializedModel } from '../electron.d';
+import { useCallback, type Dispatch, type SetStateAction } from 'react';
+import type { BackendId } from '../electron.d';
+import type { EngineSize } from '../../electron/engineCatalog';
 import { getErrorMessage } from '../types/errors';
-import { generateTrtexecCommand } from './useModelImport';
+import { DEFAULT_IMPORT_FORM, choicesForSize, withBuildChoices, type ImportForm } from '../utils/engineBuildForm';
+
+/** An engine to build from an installed ONNX: a new one, or a rebuild of one that exists (or existed). */
+export interface EngineBuildRequest {
+  onnxPath: string;
+  /** The model's name: the ONNX file name without `.onnx`. */
+  name: string;
+  modelType?: 'vsr' | 'image';
+  displayTag?: string;
+  /** Build this engine again, in place, with the precision and size it had. */
+  rebuild?: {
+    enginePath: string;
+    precision?: 'fp16' | 'bf16' | 'fp32';
+    size: EngineSize | null;
+  };
+}
 
 interface UseBackendOperationsProps {
   onLog: (message: string) => void;
   loadModels: () => Promise<void>;
   loadUninitializedModels: () => Promise<void>;
   loadTemplates: () => Promise<void>;
-  setImportForm: (form: any) => void;
+  setImportForm: Dispatch<SetStateAction<ImportForm>>;
   setModalMode: (mode: 'import' | 'build') => void;
   setShowImportModal: (show: boolean) => void;
-  handleAutoBuildModel: (params: any) => Promise<void>;
   defaultBackend: BackendId;
   setIsReloading: (reloading: boolean) => void;
 }
@@ -24,7 +39,6 @@ export function useBackendOperations({
   setImportForm,
   setModalMode,
   setShowImportModal,
-  handleAutoBuildModel,
   defaultBackend,
   setIsReloading,
 }: UseBackendOperationsProps) {
@@ -56,7 +70,12 @@ export function useBackendOperations({
     }
   }, [onLog, loadModels, loadUninitializedModels, loadTemplates, setIsReloading]);
 
-  const handleBuildModel = useCallback(async (model: UninitializedModel): Promise<void> => {
+  /**
+   * Opens the build page for an installed ONNX, filled in from the model: a
+   * new engine beside the ones it has (the ONNX is not imported again), or a
+   * rebuild of one engine with the precision and size it was built with.
+   */
+  const handleBuildModel = useCallback(async (model: EngineBuildRequest): Promise<void> => {
     // Metadata defaults (from the stock config), refined by ONNX detection below
     const displayTag = model.displayTag || '';
     let modelType: 'vsr' | 'image' = model.modelType || 'image';
@@ -65,12 +84,11 @@ export function useBackendOperations({
     // Precision is resolved in the main process from the model name and the
     // ONNX weights (see electron/modelPrecision.ts); FP16 stands in when
     // neither says
-    let useFp32 = false;
-    let useBf16 = false;
+    let precision: 'fp16' | 'bf16' | 'fp32' = 'fp16';
 
     let inputName = 'input'; // Default fallback
-    let useStaticShape = false;
-    let detectedShape: number[] | undefined;
+    let fixedShape: number[] | null = null;
+    let spatialMultiple = 1;
     let detectionFailed = false;
 
     // Same ONNX auto-detection as the custom import path
@@ -94,75 +112,48 @@ export function useBackendOperations({
           onLog('Detected image model (3 channels)');
         }
         if (validation.isStatic) {
-          useStaticShape = true;
-          detectedShape = validation.inputShape;
-          onLog(`Detected static model with shape: ${detectedShape.join('x')}`);
+          fixedShape = validation.inputShape;
+          onLog(`Detected static model with shape: ${fixedShape.join('x')}`);
         }
       }
       if (validation.precision) {
-        useFp32 = validation.precision === 'fp32';
-        useBf16 = validation.precision === 'bf16';
+        precision = validation.precision;
         onLog(`Detected ${validation.precision.toUpperCase()} precision`);
       }
+      if (validation.spatialMultiple) spatialMultiple = validation.spatialMultiple;
     } catch (validationError) {
       console.warn('Could not validate ONNX model:', validationError);
       detectionFailed = true;
     }
 
-    // Shapes based on detected type/frames and extracted input name
-    const channels = modelType === 'vsr' ? String(temporalFrames * 3) : '3';
-    const minShapes = `${inputName}:1x${channels}x240x240`;
-    const optShapes = useStaticShape && detectedShape
-      ? `${inputName}:${detectedShape.join('x')}`
-      : `${inputName}:1x${channels}x720x1280`;
-    const maxShapes = `${inputName}:1x${channels}x1088x1920`;
+    // A rebuild builds what the engine was: its precision and size.
+    if (model.rebuild?.precision) precision = model.rebuild.precision;
 
-    // Generate the trtexec-style build command with proper parameters
-    let customTrtexecParams = generateTrtexecCommand(modelType, useFp32, useStaticShape, inputName, useBf16, temporalFrames);
-    if (useStaticShape && detectedShape) {
-      customTrtexecParams = customTrtexecParams.replace(
-        `--shapes=${inputName}:1x${channels}x720x1280`,
-        `--shapes=${inputName}:${detectedShape.join('x')}`
-      );
-    }
-
-    setImportForm({
+    setImportForm(prev => withBuildChoices({
+      ...DEFAULT_IMPORT_FORM,
       onnxPath: model.onnxPath,
       modelName: model.name,
       inputName,
-      minShapes,
-      optShapes,
-      maxShapes,
-      useFp32: useFp32,
-      useBf16: useBf16,
       modelType,
       temporalFrames,
+      useFp32: precision === 'fp32',
+      useBf16: precision === 'bf16',
       backend: defaultBackend,
       displayTag,
-      useStaticShape,
-      useCustomTrtexecParams: true,
-      customTrtexecParams,
-      detectionFailed
-    });
+      fixedShape,
+      spatialMultiple,
+      videoSize: prev.videoSize,
+      detectionFailed,
+      ...(model.rebuild ? { ...choicesForSize(model.rebuild.size), targetEnginePath: model.rebuild.enginePath } : {}),
+    }));
     setModalMode('build');
     setShowImportModal(true);
 
-    onLog(`Opening build modal for ${model.name} (${modelType}${modelType === 'vsr' ? `, ${temporalFrames} frames` : ''}, ${useFp32 ? 'FP32' : useBf16 ? 'BF16' : 'FP16'})`);
+    onLog(`Opening build page for ${model.name}${model.rebuild ? ` to rebuild ${model.rebuild.enginePath}` : ''} (${modelType}${modelType === 'vsr' ? `, ${temporalFrames} frames` : ''}, ${precision.toUpperCase()})`);
   }, [setImportForm, setModalMode, setShowImportModal, defaultBackend, onLog]);
-
-  const handleAutoBuild = useCallback(async (model: UninitializedModel): Promise<void> => {
-    onLog(`Auto-building model: ${model.name}`);
-    await handleAutoBuildModel({
-      onnxPath: model.onnxPath,
-      name: model.name,
-      modelType: model.modelType,
-      displayTag: model.displayTag
-    });
-  }, [onLog, handleAutoBuildModel]);
 
   return {
     handleReloadBackend,
     handleBuildModel,
-    handleAutoBuild,
   };
 }

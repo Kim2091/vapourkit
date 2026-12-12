@@ -238,6 +238,8 @@ export interface ValidateOnnxModelResult {
    * not enough, since FP16 and BF16 exports keep FP32 inputs.
    */
   precision?: 'fp16' | 'bf16' | 'fp32';
+  /** Width and height must be multiples of this, from the model's `.onnx.contract.json`; left out when it does not say. */
+  spatialMultiple?: number;
 }
 
 /** Which ROCm the MIGraphX backend runs against (Linux; rocmEnvironment.ts). */

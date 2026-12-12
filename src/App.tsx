@@ -45,7 +45,7 @@ import { useVideoProcessing } from './hooks/useVideoProcessing';
 import { useOutputResolution } from './hooks/useOutputResolution';
 import { useFilterConfig } from './hooks/useFilterConfig';
 import { useUIState } from './hooks/useUIState';
-import { useBackendOperations } from './hooks/useBackendOperations';
+import { useBackendOperations, type EngineBuildRequest } from './hooks/useBackendOperations';
 import { useAppEffects } from './hooks/useAppEffects';
 import { useQueueStore } from './hooks/useQueueStore';
 import { useQueueOperations } from './hooks/useQueueOperations';
@@ -641,6 +641,15 @@ function App() {
     await settingsProfiles.saveProfile(profile.name, profileSettingsOf(viewOf(workflow.getState())), profile.id);
   }, [settingsProfiles, workflow]);
 
+  // The step that asked for the engine being built (the model picker's
+  // "Build new engine" or "Rebuild", or the missing-engine bar): it switches
+  // to the new engine when the build is done.
+  const buildForStepRef = useRef<string | null>(null);
+  const loadedVideoSize = useMemo(() => {
+    const match = /(\d+)\s*x\s*(\d+)/.exec(videoInfo?.resolution ?? '');
+    return match ? { width: Number(match[1]), height: Number(match[2]) } : null;
+  }, [videoInfo?.resolution]);
+
   // Model import hook
   const {
     showImportModal,
@@ -655,35 +664,30 @@ function App() {
     handleImportModel,
     handleCancelBuild,
     handleModelTypeChange,
-    handleShapeModeChange,
-    handleFp32Change,
     handlePrecisionChange,
     handleTemporalFramesChange,
-    handleAutoBuildModel,
-    showAutoBuildModal,
-    autoBuildModelName,
-    autoBuildModelType,
-    autoBuildIsStatic,
-    autoBuildStaticShape,
+    handleSizeChoiceChange,
+    handleCustomSizeChange,
   } = useModelImport(defaultBackend, async (enginePath?: string) => {
     await loadModels();
     await loadUninitializedModels();
+    const forStep = buildForStepRef.current;
+    buildForStepRef.current = null;
     // Auto-select the imported/built model
     if (enginePath) {
       setSelectedModel(enginePath);
       addConsoleLog(`Auto-selected model: ${enginePath}`);
       
-      // Also update AI Model filters to use the new engine
+      // Steps still on this model's ONNX, and the step the engine was built
+      // for, use the new engine. Steps on another engine of it keep theirs.
       if (filters.length > 0) {
         const enginePortableName = getPortableModelName(enginePath);
         const updatedFilters = filters.map(filter => {
-          if (filter.filterType === 'aiModel' && filter.modelPath) {
-            const filterPortableName = getPortableModelName(filter.modelPath);
-            // If this filter is using the ONNX version of the same model, switch to the engine
-            if (filterPortableName === enginePortableName) {
-              addConsoleLog(`Updated filter to use built engine: ${enginePath}`);
-              return { ...filter, modelPath: enginePath };
-            }
+          if (filter.filterType !== 'aiModel' || !filter.modelPath || filter.modelPath === enginePath) return filter;
+          const onItsOnnx = /\.onnx$/i.test(filter.modelPath) && getPortableModelName(filter.modelPath) === enginePortableName;
+          if (onItsOnnx || filter.id === forStep) {
+            addConsoleLog(`Updated filter to use built engine: ${enginePath}`);
+            return { ...filter, modelPath: enginePath };
           }
           return filter;
         });
@@ -693,7 +697,7 @@ function App() {
         }
       }
     }
-  }, addConsoleLog);
+  }, addConsoleLog, loadedVideoSize);
   
   // Backend operations hook
   const { handleReloadBackend, handleBuildModel } = useBackendOperations({
@@ -704,10 +708,15 @@ function App() {
     setImportForm,
     setModalMode,
     setShowImportModal,
-    handleAutoBuildModel,
     defaultBackend,
     setIsReloading,
   });
+
+  /** Opens the build page for a model's engine, for the step that asked (if one did). */
+  const handleBuildEngine = useCallback((request: EngineBuildRequest, stepId?: string) => {
+    buildForStepRef.current = stepId ?? null;
+    void handleBuildModel(request);
+  }, [handleBuildModel]);
 
   // Drag and drop hook
   const { isDragging, handleDragOver, handleDragLeave, handleDrop } = useVideoDragDrop(
@@ -2003,9 +2012,12 @@ function App() {
                     filters={workflowFilters}
                     workflowScope={workflowScope}
                     onImportClick={() => {
+                      buildForStepRef.current = null;
+                      setImportForm(prev => ({ ...prev, targetEnginePath: undefined }));
                       setModalMode('import');
                       setShowImportModal(true);
                     }}
+                    onBuildEngine={handleBuildEngine}
                     onModelsUpdated={async () => {
                       await loadModels();
                       await loadUninitializedModels();
@@ -2192,7 +2204,7 @@ function App() {
       <AppModals
         onModelsUpdated={async () => { await loadModels(); await loadUninitializedModels(); }}
         showImportModal={showImportModal}
-        onCloseImportModal={() => closeModalWithFocusRestore(() => setShowImportModal(false))}
+        onCloseImportModal={() => closeModalWithFocusRestore(() => { buildForStepRef.current = null; setShowImportModal(false); })}
         isImporting={isImporting}
         importForm={importForm}
         setImportForm={setImportForm}
@@ -2200,18 +2212,13 @@ function App() {
         handleImportModel={handleImportModel}
         handleCancelBuild={handleCancelBuild}
         handleModelTypeChange={handleModelTypeChange}
-        handleShapeModeChange={handleShapeModeChange}
-        handleFp32Change={handleFp32Change}
         handlePrecisionChange={handlePrecisionChange}
         handleTemporalFramesChange={handleTemporalFramesChange}
+        handleSizeChoiceChange={handleSizeChoiceChange}
+        handleCustomSizeChange={handleCustomSizeChange}
         importProgress={importProgress}
         modalMode={modalMode}
         defaultBackend={defaultBackend}
-        showAutoBuildModal={showAutoBuildModal}
-        autoBuildModelName={autoBuildModelName}
-        autoBuildModelType={autoBuildModelType}
-        autoBuildIsStatic={autoBuildIsStatic}
-        autoBuildStaticShape={autoBuildStaticShape}
         showSettings={showSettings}
         onCloseSettings={() => closeModalWithFocusRestore(() => setShowSettings(false))}
         numStreams={numStreams}
