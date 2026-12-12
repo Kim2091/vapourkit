@@ -11,6 +11,7 @@ import {
   groupModels,
   engineSummary,
   findMissingEngineStep,
+  stepModelText,
 } from './modelUtils';
 import type { ModelFile } from '../electron.d';
 
@@ -226,6 +227,17 @@ describe('engines under their ONNX', () => {
   it('resolves a profile that saved an old engine name to an engine built since', () => {
     expect(resolvePortableModelName(getPortableModelName('/elsewhere/cel_bf16.engine'), [onnx, recorded, old])).toBe(recorded.path);
     expect(resolvePortableModelName('cel', [onnx])).toBe(onnx.path);
+  });
+});
+
+describe('stepModelText', () => {
+  const onnx = makeModel({ path: '/models/cel.onnx', name: 'cel', backend: 'onnx', displayTag: 'Anime' });
+  const engine = makeModel({ path: '/models/cel_bf16_4k.engine', name: 'cel_bf16_4k', backend: 'tensorrt' });
+
+  it("names a step's engine by its model, precision and size", () => {
+    expect(stepModelText(engine.path, [onnx, engine])).toEqual({ name: 'cel [Anime]', engine: 'BF16 · 240p to 4K', missing: false });
+    expect(stepModelText(onnx.path, [onnx, engine])).toEqual({ name: 'cel [Anime]', missing: false });
+    expect(stepModelText('/models/cel_fp16_1080p.engine', [onnx])).toEqual({ name: 'cel', engine: 'FP16 · 240p to 1080p', missing: true });
   });
 });
 

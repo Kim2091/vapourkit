@@ -1,11 +1,21 @@
-import { memo, useState, useMemo } from 'react';
-import { Cpu, Download } from 'lucide-react';
+import { memo, useState, useMemo, useEffect } from 'react';
+import { AlertTriangle, Circle, Cpu, Download, Hammer, RefreshCw, Trash2 } from 'lucide-react';
 import type { BackendId, ModelFile } from '../electron.d';
 import { ask } from '../utils/dialogs';
-import { getModelDisplayName, filterModels, getPortableModelName } from '../utils/modelUtils';
+import {
+  engineSize,
+  engineSummary,
+  enginePrecision,
+  filterModels,
+  groupModel,
+  groupModels,
+  samePath,
+  type ModelGroup,
+} from '../utils/modelUtils';
 import { getBackendDescriptor } from '../utils/backends';
+import { STALE_REASON_TEXT, type EngineStaleReason } from '../../electron/engineCatalog';
 import { PickerChip, PickerModal, PickerRow, PickerSidebarSection } from './PickerModal';
-import { groupByCategories, matchesQuery, sortByName } from './pickerFilters';
+import { groupByCategories, matchesQuery } from './pickerFilters';
 import { useFavoritesAndRecents } from './useFavoritesAndRecents';
 import { ModelEditDialog } from './ModelEditDialog';
 import { toCategories } from '../utils/categories';
@@ -40,13 +50,60 @@ function filterCategoryBadges(category: string | string[] | undefined): string[]
   return toCategories(category).filter(c => !BACKEND_LABELS.has(c.toLowerCase()));
 }
 
-const isEngineFile = (modelPath: string): boolean => /\.engine$/i.test(modelPath);
-
-/** The model type label (VSR or Image). */
+/** The model type, as the sidebar and chips name it. */
 function getModelType(model: ModelFile): string {
-  if (model.modelType === 'vsr') return 'VSR';
+  if (model.modelType === 'vsr') return 'Video';
   if (model.modelType === 'image') return 'Image';
   return 'Other';
+}
+
+/** A model's name with its display tag. */
+export function modelDisplayName(model: ModelFile): string {
+  return model.displayTag ? `${model.name} [${model.displayTag}]` : model.name;
+}
+
+/** "76 MB · built 10 Dec": an engine's file size and build date. */
+export function engineMeta(engine: ModelFile, now: Date = new Date()): string {
+  const parts: string[] = [];
+  const bytes = engine.engine?.fileSize ?? 0;
+  if (bytes > 0) {
+    const mb = bytes / (1024 * 1024);
+    parts.push(mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`);
+  }
+  const builtAt = engine.engine?.builtAt ?? 0;
+  if (builtAt > 0) {
+    const date = new Date(builtAt);
+    const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', ...(date.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) };
+    parts.push(`built ${date.toLocaleDateString('en-GB', options)}`);
+  }
+  return parts.join(' · ');
+}
+
+/**
+ * The engine a click on a model's row uses: the one the step already uses,
+ * else the newest that does not need rebuilding, else the newest.
+ */
+export function preferredEngine(group: ModelGroup, currentSelection: string, stale: Record<string, EngineStaleReason[]>): ModelFile | null {
+  if (group.engines.length === 0) return null;
+  return group.engines.find(engine => samePath(engine.path, currentSelection))
+    ?? group.engines.find(engine => !stale[engine.path]?.length)
+    ?? group.engines[0];
+}
+
+/** Whether a group is the one the step uses: its ONNX, or one of its engines. */
+function groupHolds(group: ModelGroup, modelPath: string): boolean {
+  if (!modelPath) return false;
+  return samePath(group.key, modelPath) || group.engines.some(engine => samePath(engine.path, modelPath));
+}
+
+/** What the "Current Selection" bar says: the model, and for an engine its precision and size. */
+export function selectionLabel(modelPath: string, models: readonly ModelFile[]): string {
+  const model = models.find(candidate => samePath(candidate.path, modelPath));
+  if (!model) return modelPath.split(/[\\/]/).pop() || modelPath;
+  if (model.backend !== 'tensorrt') return modelDisplayName(model);
+  const group = groupModels(models).find(candidate => groupHolds(candidate, modelPath));
+  const owner = group?.onnx ?? model;
+  return `${modelDisplayName(owner)} · ${engineSummary(model)}`;
 }
 
 export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
@@ -57,15 +114,29 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
   onSelectModel,
   onEditModel,
   onImportModel,
+  onBuildEngine,
   onModelsUpdated,
   currentSelection = '',
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string>('All');
   const [selectedUserCategory, setSelectedUserCategory] = useState<string>('All');
-  const [selectedBackend, setSelectedBackend] = useState<'all' | 'tensorrt' | 'onnx'>('all');
+  const [selectedStatus, setSelectedStatus] = useState<'all' | 'built' | 'unbuilt'>('all');
   const { favorites, recents, toggleFavorite, addRecent, forget, rename } = useFavoritesAndRecents(STORE);
   const [editingModel, setEditingModel] = useState<ModelFile | null>(null);
+  const [stale, setStale] = useState<Record<string, EngineStaleReason[]>>({});
+  const buildsEngines = getBackendDescriptor(backendId).requiresEngineBuild;
+
+  // Which engines this machine has outgrown (a TensorRT, GPU or driver
+  // change). Asked for once the list is up, so it never holds the list back.
+  useEffect(() => {
+    if (!isOpen || !buildsEngines) return;
+    let cancelled = false;
+    window.electronAPI.checkEngines?.()
+      .then(result => { if (!cancelled) setStale(result ?? {}); })
+      .catch(() => { /* A failed check only leaves the warnings out. */ });
+    return () => { cancelled = true; };
+  }, [isOpen, buildsEngines, availableModels]);
 
   // All unique user-defined categories across all models
   const allExistingCategories = useMemo(() => {
@@ -78,95 +149,88 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
     return [...catSet].sort();
   }, [availableModels]);
 
-  // Filter models based on backend setting (ONNX mode hides TensorRT engines, etc.)
-  const globalFilteredModels = useMemo(() => filterModels(availableModels, backendId), [availableModels, backendId]);
-  const backendFilteredModels = useMemo(() => {
-    // Apply the user's local backend filter within the modal
-    if (selectedBackend === 'all') return globalFilteredModels;
-    if (selectedBackend === 'onnx') {
-      // Explicitly hide TensorRT engine files in ONNX view (legacy metadata can label engines as ONNX)
-      return globalFilteredModels.filter(m => m.backend === 'onnx' && !isEngineFile(m.path));
-    }
-    return globalFilteredModels.filter(m => m.backend === selectedBackend);
-  }, [globalFilteredModels, selectedBackend]);
+  // Each model with the engines built from it. Backends that run the ONNX
+  // directly list only ONNX models, so they have no engines.
+  const allGroups = useMemo(() => groupModels(filterModels(availableModels, backendId)), [availableModels, backendId]);
 
-  // Backend counts for the filter buttons
-  const backendCounts = useMemo(() => ({
-    all: globalFilteredModels.length,
-    tensorrt: globalFilteredModels.filter(m => m.backend === 'tensorrt').length,
-    onnx: globalFilteredModels.filter(m => m.backend === 'onnx' && !isEngineFile(m.path)).length,
-  }), [globalFilteredModels]);
+  const statusCounts = useMemo(() => ({
+    all: allGroups.length,
+    built: allGroups.filter(group => group.engines.length > 0).length,
+    unbuilt: allGroups.filter(group => group.engines.length === 0).length,
+  }), [allGroups]);
 
-  const engineModelsByPortableName = useMemo(() => {
-    const map = new Map<string, ModelFile[]>();
-    availableModels.forEach(model => {
-      const isEngine = model.backend === 'tensorrt' || isEngineFile(model.path);
-      if (!isEngine) return;
+  const statusFilteredGroups = useMemo(() => {
+    if (!buildsEngines || selectedStatus === 'all') return allGroups;
+    return allGroups.filter(group => (selectedStatus === 'built') === (group.engines.length > 0));
+  }, [allGroups, buildsEngines, selectedStatus]);
 
-      const portableName = getPortableModelName(model.path);
-      const existing = map.get(portableName) || [];
-      existing.push(model);
-      map.set(portableName, existing);
-    });
-    return map;
-  }, [availableModels]);
-
-  // Models by model type (VSR / Image)
+  // Models by model type (Image / Video)
   const groupedByType = useMemo(() => groupByCategories(
-    backendFilteredModels,
-    model => [getModelType(model)],
-    model => model.path,
-  ), [backendFilteredModels]);
+    statusFilteredGroups,
+    group => [getModelType(groupModel(group))],
+    group => group.key,
+  ), [statusFilteredGroups]);
 
-  const modelTypes = useMemo(() => {
-    return ['All', ...Object.keys(groupedByType).sort()];
-  }, [groupedByType]);
+  const modelTypes = useMemo(() => ['All', ...Object.keys(groupedByType).sort()], [groupedByType]);
 
   // Models after model-type filter applied
-  const typeFilteredModels = useMemo(() => {
-    if (selectedCategory === 'All') return backendFilteredModels;
-    return backendFilteredModels.filter(m => getModelType(m) === selectedCategory);
-  }, [backendFilteredModels, selectedCategory]);
+  const typeFilteredGroups = useMemo(() => {
+    if (selectedCategory === 'All') return statusFilteredGroups;
+    return statusFilteredGroups.filter(group => getModelType(groupModel(group)) === selectedCategory);
+  }, [statusFilteredGroups, selectedCategory]);
 
   // Models by user category (independent of model type filter)
   const groupedByUserCategory = useMemo(() => groupByCategories(
-    backendFilteredModels,
-    model => filterCategoryBadges(model.category),
-    model => model.path,
-  ), [backendFilteredModels]);
+    statusFilteredGroups,
+    group => filterCategoryBadges(groupModel(group).category),
+    group => group.key,
+  ), [statusFilteredGroups]);
 
-  const userCategories = useMemo(() => {
-    return ['All', ...Object.keys(groupedByUserCategory).sort()];
-  }, [groupedByUserCategory]);
+  const userCategories = useMemo(() => ['All', ...Object.keys(groupedByUserCategory).sort()], [groupedByUserCategory]);
 
   // Models of the selected type and category that match the search, by name
-  const filteredModels = useMemo(() => {
-    let models = typeFilteredModels;
+  const filteredGroups = useMemo(() => {
+    let groups = typeFilteredGroups;
 
     if (selectedUserCategory !== 'All') {
-      models = models.filter(m => filterCategoryBadges(m.category).includes(selectedUserCategory));
+      groups = groups.filter(group => filterCategoryBadges(groupModel(group).category).includes(selectedUserCategory));
     }
 
     if (searchQuery.trim()) {
       const query = searchQuery.toLowerCase();
-      models = models.filter(m =>
-        matchesQuery(query, m.name, m.displayTag, m.description, m.category, m.backend, m.precision, m.modelType)
-      );
+      groups = groups.filter(group => {
+        const m = groupModel(group);
+        return matchesQuery(query, m.name, m.displayTag, m.description, m.category, getModelType(m))
+          || group.engines.some(engine => matchesQuery(query, engine.name, engineSummary(engine)));
+      });
     }
 
-    return sortByName(models);
-  }, [typeFilteredModels, selectedUserCategory, searchQuery]);
+    return [...groups].sort((a, b) => groupModel(a).name.localeCompare(groupModel(b).name));
+  }, [typeFilteredGroups, selectedUserCategory, searchQuery]);
 
-  // Recent models that still exist
-  const recentModelFiles = useMemo(() => {
+  // Recent models that still exist (a recent engine shows its model)
+  const recentGroups = useMemo(() => {
+    const seen = new Set<string>();
     return recents
-      .map(entry => backendFilteredModels.find(m => m.path === entry.key))
-      .filter(Boolean) as ModelFile[];
-  }, [recents, backendFilteredModels]);
+      .map(entry => statusFilteredGroups.find(group => groupHolds(group, entry.key)))
+      .filter((group): group is ModelGroup => !!group && !seen.has(group.key) && !!seen.add(group.key));
+  }, [recents, statusFilteredGroups]);
 
-  const favoriteModelFiles = useMemo(() => {
-    return sortByName(backendFilteredModels.filter(m => favorites.has(m.path)));
-  }, [backendFilteredModels, favorites]);
+  const isFavoriteGroup = (group: ModelGroup) => favorites.has(group.key) || group.engines.some(engine => favorites.has(engine.path));
+
+  const favoriteGroups = useMemo(() => (
+    statusFilteredGroups
+      .filter(group => favorites.has(group.key) || group.engines.some(engine => favorites.has(engine.path)))
+      .sort((a, b) => groupModel(a).name.localeCompare(groupModel(b).name))
+  ), [statusFilteredGroups, favorites]);
+
+  const toggleFavoriteGroup = (group: ModelGroup) => {
+    // A favorite saved for one of its engines (before engines were listed
+    // under their model) is cleared along with the model's own.
+    const keys = [group.key, ...group.engines.map(engine => engine.path)].filter(key => favorites.has(key));
+    if (keys.length === 0) toggleFavorite(group.key);
+    else keys.forEach(key => toggleFavorite(key));
+  };
 
   const handleSelectModel = (modelPath: string) => {
     addRecent(modelPath);
@@ -174,39 +238,94 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
     onClose();
   };
 
+  const handleSelectGroup = (group: ModelGroup) => {
+    const engine = buildsEngines ? preferredEngine(group, currentSelection, stale) : null;
+    handleSelectModel(engine?.path ?? group.key);
+  };
+
   const handleClearSelection = () => {
     onSelectModel('');
     onClose();
   };
 
-  const handleDeleteModel = async (model: ModelFile) => {
-    if (!(await ask({
-      title: 'Delete model',
-      message: `Delete model "${model.name}"?\n\nThis cannot be undone.`,
-      confirmLabel: 'Delete',
-      tone: 'danger',
-    }))) {
-      return;
-    }
+  const requestFor = (group: ModelGroup, rebuild?: ModelFile): EngineBuildRequest | null => {
+    if (!group.onnx) return null;
+    return {
+      onnxPath: group.onnx.path,
+      name: group.onnx.name,
+      modelType: group.onnx.modelType,
+      displayTag: group.onnx.displayTag,
+      ...(rebuild ? { rebuild: { enginePath: rebuild.path, precision: enginePrecision(rebuild), size: engineSize(rebuild) } } : {}),
+    };
+  };
 
+  const handleBuild = (group: ModelGroup, rebuild?: ModelFile) => {
+    const request = requestFor(group, rebuild);
+    if (!request || !onBuildEngine) return;
+    onBuildEngine(request);
+    onClose();
+  };
+
+  const deleteFile = async (model: ModelFile): Promise<boolean> => {
     try {
       const result = await window.electronAPI.deleteModel(model.path, model.metadataId || model.id);
-      if (result.success) {
-        forget(model.path);
-
-        // If we were editing this model, close the edit dialog
-        if (editingModel?.path === model.path) {
-          setEditingModel(null);
-        }
-
-        await onModelsUpdated?.();
-      }
+      if (!result.success) return false;
+      forget(model.path);
+      if (editingModel?.path === model.path) setEditingModel(null);
+      return true;
     } catch (error) {
       console.error('Failed to delete model:', error);
+      return false;
     }
   };
 
+  const handleDeleteEngine = async (engine: ModelFile) => {
+    if (!(await ask({
+      title: 'Delete engine',
+      message: `Delete the ${engineSummary(engine)} engine?\n\nThe model stays, and you can build this engine again.`,
+      confirmLabel: 'Delete engine',
+      tone: 'danger',
+    }))) return;
+    await deleteFile(engine);
+    await onModelsUpdated?.();
+  };
+
+  const handleDeleteGroup = async (group: ModelGroup) => {
+    const model = groupModel(group);
+    const engines = group.onnx ? group.engines : [];
+    const also = engines.length === 1 ? '\n\nThis also deletes its engine.' : engines.length > 1 ? `\n\nThis also deletes its ${engines.length} engines.` : '';
+    if (!(await ask({
+      title: 'Delete model',
+      message: `Delete model "${modelDisplayName(model)}"?${also}\n\nThis cannot be undone.`,
+      confirmLabel: 'Delete model',
+      tone: 'danger',
+    }))) return;
+    // Engines first: the model's package folder goes once nothing is left in it.
+    for (const engine of engines) await deleteFile(engine);
+    await deleteFile(model);
+    await onModelsUpdated?.();
+  };
+
   if (!isOpen) return null;
+
+  const canBuild = buildsEngines && !!onBuildEngine;
+  const renderGroup = (group: ModelGroup) => (
+    <ModelItem
+      key={group.key}
+      group={group}
+      buildsEngines={buildsEngines}
+      currentSelection={currentSelection}
+      stale={stale}
+      isFavorite={isFavoriteGroup(group)}
+      onToggleFavorite={() => toggleFavoriteGroup(group)}
+      onSelect={() => handleSelectGroup(group)}
+      onUseEngine={engine => handleSelectModel(engine.path)}
+      onBuild={canBuild && group.onnx ? rebuild => handleBuild(group, rebuild) : undefined}
+      onDeleteEngine={engine => { void handleDeleteEngine(engine); }}
+      onDelete={() => { void handleDeleteGroup(group); }}
+      onEdit={() => (onEditModel || setEditingModel)(groupModel(group))}
+    />
+  );
 
   return (
     <>
@@ -221,7 +340,10 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
             await onModelsUpdated?.();
           }}
           onRenamed={rename}
-          onDelete={handleDeleteModel}
+          onDelete={model => {
+            const group = allGroups.find(candidate => groupModel(candidate).path === model.path);
+            if (group) void handleDeleteGroup(group);
+          }}
         />
       )}
 
@@ -247,18 +369,18 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
         searchPlaceholder="Search models by name, category, type, or description..."
         sidebar={
           <>
-            {/* File-kind filter - only for engine-building backends with both kinds present */}
-            {getBackendDescriptor(backendId).requiresEngineBuild && backendCounts.tensorrt > 0 && backendCounts.onnx > 0 && (
+            {/* Built or not - only for engine-building backends with both kinds present */}
+            {buildsEngines && statusCounts.built > 0 && statusCounts.unbuilt > 0 && (
               <PickerSidebarSection
-                label="Backend"
+                label="Engines"
                 className="mb-1"
                 options={[
-                  { key: 'all', label: 'All Backends', count: backendCounts.all },
-                  { key: 'tensorrt', label: 'TensorRT', count: backendCounts.tensorrt },
-                  { key: 'onnx', label: 'ONNX', count: backendCounts.onnx },
-                ].filter(b => b.count > 0)}
-                selected={selectedBackend}
-                onSelect={key => setSelectedBackend(key as 'all' | 'tensorrt' | 'onnx')}
+                  { key: 'all', label: 'All Models', count: statusCounts.all },
+                  { key: 'built', label: 'Ready to Use', count: statusCounts.built },
+                  { key: 'unbuilt', label: 'Not Built Yet', count: statusCounts.unbuilt },
+                ]}
+                selected={selectedStatus}
+                onSelect={key => setSelectedStatus(key as 'all' | 'built' | 'unbuilt')}
               />
             )}
             <PickerSidebarSection
@@ -267,7 +389,7 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
               options={modelTypes.map(type => ({
                 key: type,
                 label: type,
-                count: type === 'All' ? backendFilteredModels.length : (groupedByType[type]?.length || 0),
+                count: type === 'All' ? statusFilteredGroups.length : (groupedByType[type]?.length || 0),
               }))}
               selected={selectedCategory}
               onSelect={setSelectedCategory}
@@ -278,8 +400,8 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
                 key: cat,
                 label: cat,
                 count: cat === 'All'
-                  ? typeFilteredModels.length
-                  : typeFilteredModels.filter(model => filterCategoryBadges(model.category).includes(cat)).length,
+                  ? typeFilteredGroups.length
+                  : typeFilteredGroups.filter(group => filterCategoryBadges(groupModel(group).category).includes(cat)).length,
               }))}
               selected={selectedUserCategory}
               onSelect={setSelectedUserCategory}
@@ -287,14 +409,14 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
           </>
         }
         current={currentSelection ? {
-          label: availableModels.find(m => m.path === currentSelection)?.name || currentSelection,
+          label: selectionLabel(currentSelection, availableModels),
           clearLabel: 'Clear Selection',
           onClear: handleClearSelection,
         } : null}
         showPinned={!searchQuery && selectedCategory === 'All'}
-        favorites={favoriteModelFiles}
-        recents={recentModelFiles}
-        items={filteredModels}
+        favorites={favoriteGroups}
+        recents={recentGroups}
+        items={filteredGroups}
         itemsTitle={searchQuery ? 'Search Results' : selectedCategory === 'All' ? 'All Models' : selectedCategory}
         emptyText="No models found"
         emptyExtra={!searchQuery && onImportModel && (
@@ -309,22 +431,9 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
             Import a Model
           </button>
         )}
-        renderItem={model => (
-          <ModelItem
-            key={model.path}
-            model={model}
-            matchingEngineModels={model.backend === 'onnx' ? (engineModelsByPortableName.get(getPortableModelName(model.path)) || []) : []}
-            backendId={backendId}
-            isFavorite={favorites.has(model.path)}
-            onToggleFavorite={toggleFavorite}
-            onSelect={handleSelectModel}
-            isSelected={currentSelection === model.path}
-            onDelete={handleDeleteModel}
-            onEdit={onEditModel || setEditingModel}
-          />
-        )}
+        renderItem={renderGroup}
         noun="models"
-        favoriteCount={favorites.size}
+        favoriteCount={favoriteGroups.length}
       />
     </>
   );
@@ -332,107 +441,153 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
 
 ModelSelectorModal.displayName = 'ModelSelectorModal';
 
+// Small buttons in a model's engine list: one height, one look.
+const ENGINE_BTN = 'h-[22px] px-2 rounded inline-flex items-center gap-1 text-[11px] font-medium border transition-colors flex-shrink-0';
+const ENGINE_BTN_PLAIN = `${ENGINE_BTN} bg-ink-850 border-ink-750 text-ink-300 hover:bg-ink-800 hover:border-ink-700 hover:text-ink-100`;
+const ENGINE_BTN_WARN = `${ENGINE_BTN} bg-warn-500/10 border-warn-500/40 text-warn-300 hover:bg-warn-500/20`;
+const ENGINE_HOVER = 'opacity-0 group-hover/engine:opacity-100 focus-visible:opacity-100';
+
 interface ModelItemProps {
-  model: ModelFile;
-  matchingEngineModels: ModelFile[];
-  backendId: BackendId;
+  group: ModelGroup;
+  buildsEngines: boolean;
+  currentSelection: string;
+  stale: Record<string, EngineStaleReason[]>;
   isFavorite: boolean;
-  isSelected: boolean;
-  onToggleFavorite: (path: string) => void;
-  onSelect: (path: string) => void;
-  onDelete?: (model: ModelFile) => void;
-  onEdit?: (model: ModelFile) => void;
+  onToggleFavorite: () => void;
+  onSelect: () => void;
+  onUseEngine: (engine: ModelFile) => void;
+  /** Opens the build page: a new engine, or a rebuild of the one given. */
+  onBuild?: (rebuild?: ModelFile) => void;
+  onDeleteEngine: (engine: ModelFile) => void;
+  onDelete: () => void;
+  onEdit: () => void;
 }
 
 const ModelItem = memo<ModelItemProps>(({
-  model,
-  matchingEngineModels,
-  backendId,
+  group,
+  buildsEngines,
+  currentSelection,
+  stale,
   isFavorite,
-  isSelected,
   onToggleFavorite,
   onSelect,
+  onUseEngine,
+  onBuild,
+  onDeleteEngine,
   onDelete,
   onEdit,
 }) => {
-  const [showMatchingEngines, setShowMatchingEngines] = useState(false);
-  const hasMatchingEngines = matchingEngineModels.length > 0;
-  const displayName = getModelDisplayName(model, backendId);
-  const isUnbuilt = displayName.startsWith('[Unbuilt] ') && !hasMatchingEngines;
-  const cleanDisplayName = displayName.startsWith('[Unbuilt] ') ? displayName.replace(/^\[Unbuilt\]\s+/, '') : displayName;
+  const model = groupModel(group);
   const userCategoryBadges = filterCategoryBadges(model.category);
+  const showEngines = buildsEngines && group.onnx !== null;
+  const notBuilt = showEngines && group.engines.length === 0;
 
   return (
     <PickerRow
-      title={cleanDisplayName}
+      title={modelDisplayName(model)}
       badges={
         <>
-          {isUnbuilt && (
-            <span className="inline-flex items-center h-[18px] px-1.5 rounded border border-bad-500/40 bg-bad-500/10 text-bad-400 text-[10px] flex-shrink-0">
-              Unbuilt
+          {notBuilt && (
+            <span className="inline-flex items-center h-[18px] px-1.5 rounded border border-warn-500/40 bg-warn-500/10 text-warn-300 text-[10px] flex-shrink-0">
+              Not built yet
             </span>
           )}
-          <span className={`inline-flex items-center h-[18px] px-1.5 rounded border text-[10px] flex-shrink-0 ${
-            model.backend === 'tensorrt'
-              ? 'border-ok-700/50 bg-ok-900/40 text-ok-400'
-              : 'border-ink-750 bg-ink-850 text-ink-300'
-          }`}>
-            {model.backend === 'tensorrt' ? 'TensorRT' : 'ONNX'}
-          </span>
-          {model.modelType && (
-            <PickerChip className="text-ink-300">
-              {model.modelType === 'vsr' ? 'VSR' : 'Image'}
-            </PickerChip>
+          {!group.onnx && (
+            <span className="inline-flex items-center h-[18px] px-1.5 rounded border border-ink-750 bg-ink-850 text-ink-400 text-[10px] flex-shrink-0" title="The ONNX model this engine was built from is not installed, so it cannot be rebuilt">
+              Engine only · {engineSummary(model)}
+            </span>
           )}
-          <PickerChip className="font-mono text-ink-400">
-            {model.precision}
-          </PickerChip>
+          {model.modelType && (
+            <PickerChip className="text-ink-300">{getModelType(model)}</PickerChip>
+          )}
+          {/* A backend that runs the ONNX directly runs it at this precision. */}
+          {!buildsEngines && (
+            <PickerChip className="text-ink-400">{model.precision}</PickerChip>
+          )}
           {userCategoryBadges.map((cat, index) => (
             <PickerChip key={index}>{cat}</PickerChip>
           ))}
-
-          {model.backend === 'onnx' && hasMatchingEngines && (
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                setShowMatchingEngines(prev => !prev);
-              }}
-              className={`inline-flex items-center h-[18px] px-1.5 rounded border text-[10px] flex-shrink-0 transition-colors ${
-                showMatchingEngines
-                  ? 'bg-ink-800 text-ink-200 border-ink-700'
-                  : 'bg-ink-850 text-ink-400 border-ink-750 hover:border-ink-700 hover:text-ink-300'
-              }`}
-              title="Show matching built TensorRT engines"
-            >
-              Engines {matchingEngineModels.length}
-            </button>
-          )}
         </>
       }
       description={model.description}
-      details={model.backend === 'onnx' && showMatchingEngines && hasMatchingEngines && (
-        <div className="mt-1.5 mb-0.5 pl-2 border-l-2 border-ink-800">
-          <div className="text-[10px] font-display font-semibold uppercase tracking-[0.09em] text-ink-500 mb-0.5">Built engines</div>
-          <div className="space-y-0.5">
-            {matchingEngineModels.map(engine => (
+      details={showEngines && group.engines.length > 0 && (
+        <div className="mt-1 mb-0.5 border-l-2 border-ink-800 pl-1.5" onClick={e => e.stopPropagation()}>
+          {group.engines.map(engine => {
+            const inUse = samePath(engine.path, currentSelection);
+            const reasons = stale[engine.path] ?? [];
+            const needsRebuild = reasons.length > 0;
+            return (
               <div
                 key={engine.path}
-                className="text-[10.5px] font-mono text-ink-400 truncate"
+                className={`group/engine flex items-center gap-2 h-[26px] px-1.5 rounded text-[11px] ${inUse ? 'bg-accent-500/10' : 'hover:bg-ink-850'} ${inUse ? '' : 'cursor-pointer'}`}
+                onClick={() => { if (!inUse) onUseEngine(engine); }}
                 title={engine.path}
               >
-                {engine.name}
+                {needsRebuild
+                  ? <AlertTriangle className="w-3 h-3 text-warn-400 flex-shrink-0" aria-label="Needs rebuild" />
+                  : <Circle className={`w-2.5 h-2.5 flex-shrink-0 mx-[1px] ${inUse ? 'fill-accent-400 text-accent-400' : 'text-ink-600'}`} aria-hidden="true" />}
+                <span className={`w-[150px] flex-shrink-0 truncate font-medium ${inUse ? 'text-ink-100' : 'text-ink-300'}`}>
+                  {engineSummary(engine)}
+                </span>
+                <span className="flex-1 min-w-0 truncate text-ink-500 tabular-nums">
+                  {needsRebuild
+                    ? <span className="text-warn-300">Needs rebuild: {reasons.map(reason => STALE_REASON_TEXT[reason]).join(', ')}</span>
+                    : engineMeta(engine)}
+                </span>
+                <span className="flex items-center gap-1 flex-shrink-0">
+                  {inUse && <span className="text-[11px] font-medium text-accent-400 px-1">In use</span>}
+                  {!inUse && (
+                    <button
+                      onClick={(e) => { e.stopPropagation(); onUseEngine(engine); }}
+                      className={ENGINE_BTN_PLAIN}
+                      title="Use this engine for the step"
+                    >
+                      Use
+                    </button>
+                  )}
+                  {onBuild && (
+                    <button
+                      onClick={(e) => { e.stopPropagation(); onBuild(engine); }}
+                      className={needsRebuild ? ENGINE_BTN_WARN : `${ENGINE_BTN_PLAIN} ${ENGINE_HOVER}`}
+                      title="Build this engine again with the same precision and size"
+                    >
+                      <RefreshCw className="w-3 h-3" />
+                      Rebuild
+                    </button>
+                  )}
+                  <button
+                    onClick={(e) => { e.stopPropagation(); onDeleteEngine(engine); }}
+                    className={`${ENGINE_BTN} w-[22px] px-0 justify-center bg-transparent border-transparent text-ink-500 hover:text-bad-400 hover:bg-bad-500/10 ${ENGINE_HOVER}`}
+                    title="Delete this engine"
+                    aria-label="Delete this engine"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                  </button>
+                </span>
               </div>
-            ))}
-          </div>
+            );
+          })}
         </div>
       )}
+      actions={onBuild && (
+        <button
+          onClick={(e) => { e.stopPropagation(); onBuild(); }}
+          className={notBuilt
+            ? 'h-6 px-2 mr-0.5 rounded inline-flex items-center gap-1 text-[11px] font-semibold bg-accent-500/10 border border-accent-500/40 text-accent-300 hover:bg-accent-500/20 transition-colors flex-shrink-0'
+            : 'h-6 px-2 mr-0.5 rounded inline-flex items-center gap-1 text-[11px] font-medium bg-ink-850 border border-ink-750 text-ink-300 hover:bg-ink-800 hover:border-ink-700 hover:text-ink-100 transition-colors flex-shrink-0'}
+          title={notBuilt ? 'Build a TensorRT engine for this model' : 'Build another engine for this model, for another size or precision'}
+        >
+          <Hammer className="w-3 h-3" />
+          {notBuilt ? 'Build engine' : 'Build new engine'}
+        </button>
+      )}
       noun="model"
-      isSelected={isSelected}
+      isSelected={groupHolds(group, currentSelection)}
       isFavorite={isFavorite}
-      onSelect={() => onSelect(model.path)}
-      onToggleFavorite={() => onToggleFavorite(model.path)}
-      onEdit={onEdit && (() => onEdit(model))}
-      onDelete={onDelete && (() => onDelete(model))}
+      onSelect={onSelect}
+      onToggleFavorite={onToggleFavorite}
+      onEdit={onEdit}
+      onDelete={onDelete}
     />
   );
 });

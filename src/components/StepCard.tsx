@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { GripVertical, X, ChevronDown, ChevronUp, Save, Trash2, Download, Filter as LucideFilter, Sparkles, Copy, Crop, Edit3, RefreshCw } from 'lucide-react';
 import type { BackendId, FilterBackend, Filter, FilterTemplate, FilterVariable, FilterVariableOption, ModelFile } from '../electron.d';
 import { BACKENDS, getBackendDescriptor } from '../utils/backends';
+import { stepModelText } from '../utils/modelUtils';
 import { PythonCodeEditor } from './PythonCodeEditor';
 import { CreateLutCard, LoadLutCard } from './LutStepCards';
 import { StageSourceCard } from './StageSourceCard';
@@ -437,7 +438,7 @@ export function StepCard({
           >
             <span className={`text-[12.5px] font-medium truncate ${isExpanded ? 'text-ink-100' : 'text-ink-200'}`}>
               {isAIModel
-                ? (availableModels.find(m => m.path === filter.modelPath)?.name || 'Select AI Model')
+                ? (filter.modelPath ? stepModelText(filter.modelPath, availableModels).name : 'Select AI Model')
                 : (filter.preset || 'Custom Filter')
               }
             </span>
@@ -519,7 +520,17 @@ export function StepCard({
                       }`}
                     >
                       {filter.modelPath
-                        ? (availableModels.find(m => m.path === filter.modelPath)?.name || 'Unknown Model')
+                        ? (() => {
+                          // The engine a step uses, as the picker names it: precision and size.
+                          const text = stepModelText(filter.modelPath, availableModels);
+                          return (
+                            <>
+                              {text.name}
+                              {text.engine && <span className="text-ink-500"> · {text.engine}</span>}
+                              {text.missing && <span className="text-warn-400"> · {text.engine ? 'engine missing' : 'not found'}</span>}
+                            </>
+                          );
+                        })()
                         : 'Select a model...'
                       }
                     </button>

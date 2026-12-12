@@ -318,3 +318,20 @@ export function findMissingEngineStep(
   }
   return null;
 }
+
+/**
+ * How a step names its model: the model's name (an engine's ONNX's, with
+ * its display tag) and, for an engine, its precision and size. A model file
+ * that is gone is named from its path.
+ */
+export function stepModelText(modelPath: string, models: readonly ModelFile[]): { name: string; engine?: string; missing: boolean } {
+  const model = models.find(candidate => samePath(candidate.path, modelPath));
+  const named = (m: ModelFile) => (m.displayTag ? `${m.name} [${m.displayTag}]` : m.name);
+  if (!model) {
+    const isEngine = /\.engine$/i.test(modelPath);
+    return { name: getPortableModelName(modelPath), ...(isEngine ? { engine: engineSummary({ path: modelPath }) } : {}), missing: true };
+  }
+  if (model.backend !== 'tensorrt') return { name: named(model), missing: false };
+  const source = engineSourceOf(model, models);
+  return { name: named(source ?? model), engine: engineSummary(model), missing: false };
+}
