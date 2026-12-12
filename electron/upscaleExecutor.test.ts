@@ -87,6 +87,19 @@ describe('stopping an upscale before it spawns', () => {
     expect(spawn).not.toHaveBeenCalled();
   });
 
+  it('explains a plugin crash at the probe by its exit code, whatever was printed before it', async () => {
+    // Issue #20 as the app hit it: the only lines printed were about a plugin the core skipped.
+    const error = 'Critical: Core only supports API R4.2 but the loaded plugin requires API R4.3; Filename: hysteresis.dll; Name: Hysteresis filter.\n'
+      + 'Information: VideoSource track #0 index progress 43%';
+    const executor = new UpscaleExecutor('/vs/vspipe', '/py');
+    const run = executor.execute('/s.vpy', '/out.mkv', '/in.mkv',
+      { ...probes({ ...okInfo, resolution: null, error, exitCode: 3228369023 }), backends: ['TensorRT'] });
+
+    await expect(run).rejects.toThrow(/^VapourSynth Error: VapourSynth stopped without an error message: .*0xC06D007F.*TensorRT backend.*such as DirectML\./);
+    await expect(run).rejects.not.toThrow(/hysteresis/i);
+    expect(spawn).not.toHaveBeenCalled();
+  });
+
   it('gives a model DirectML refuses at the probe the same plain sentence as a failed render', async () => {
     // The tester's case: the session fails while the script is evaluated, and
     // onnxruntime's warning arrives as UTF-16 (a NUL after every character).

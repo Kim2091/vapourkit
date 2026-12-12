@@ -161,12 +161,11 @@ export class VapourSynthInfoExtractor {
           // Keep the complete output in the log, but remove repeated non-fatal API3
           // startup notices before it reaches the validation-error toast.
           const fullError = output.trim() || stderrOutput.trim() || 'Unknown error';
-          // A plugin missing a runtime DLL kills vspipe without a word.
-          const crash = describeNativeExitCode(code);
-          const error = crash
-            ? (output.trim() ? `${crash}\n\n${formatVapourSynthValidationError(output.trim())}` : crash)
-            : formatVapourSynthValidationError(fullError);
-          resolve({ frames: 0, resolution: null, fps: null, fpsString: null, pixelFormat: null, error });
+          // A plugin missing a runtime DLL kills vspipe without a word, so what
+          // was printed before (a skipped plugin, say) is not the cause and
+          // stays in the log only.
+          const error = describeNativeExitCode(code) ?? formatVapourSynthValidationError(fullError);
+          resolve({ frames: 0, resolution: null, fps: null, fpsString: null, pixelFormat: null, error, exitCode: code });
         }
       });
 

@@ -14,6 +14,8 @@ export interface OutputInfo {
    */
   variableFrameRate?: boolean;
   error?: string | null;
+  /** vspipe's exit code when it failed (nativeExitCodes.ts explains some). */
+  exitCode?: number | null;
 }
 
 /**

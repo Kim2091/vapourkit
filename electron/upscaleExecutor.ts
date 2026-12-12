@@ -206,7 +206,10 @@ export class UpscaleExecutor {
       // A model that fails to start (DirectML refusing it, say) fails here,
       // while the script is evaluated, so the probe's error gets the same
       // plain sentence a failed render gets.
-      const errorMsg = ErrorMessageHandler.formatUserErrorMessage('VapourSynth Error', ErrorMessageHandler.extractErrorMessage(outputInfo.error));
+      // A plugin crash is explained by its exit code, with the backends named.
+      const actualError = describeNativeExitCode(outputInfo.exitCode, this.runBackends)
+        ?? ErrorMessageHandler.extractErrorMessage(outputInfo.error);
+      const errorMsg = ErrorMessageHandler.formatUserErrorMessage('VapourSynth Error', actualError);
       logger.errorWithDialog('VapourSynth Error', errorMsg);
       throw new Error(errorMsg);
     }
