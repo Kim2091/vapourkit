@@ -6,6 +6,7 @@ import { BACKENDS, getBackendDescriptor } from '../utils/backends';
 import { BF16_PRECISION_HINT } from '../utils/precisionHints';
 import { toCategories } from '../utils/categories';
 import { enginePrecision } from '../utils/modelUtils';
+import { exportPrecisionText } from '../../electron/modelPrecision';
 import { ModalShell } from './ModalShell';
 import { CategoryChipsInput } from './CategoryChipsInput';
 
@@ -67,6 +68,16 @@ export function editablePrecisions(
   if (!exportPrecisions) return offered;
   const fits = offered.filter(option => exportPrecisions.includes(option) || option === saved);
   return fits.length > 0 ? fits : offered;
+}
+
+/** The line under an ONNX model's precision choice, matching the choices offered. */
+export function precisionHint(offered: ReadonlyArray<Precision>, chosen: Precision, exportPrecisions: ReadonlyArray<Precision> | null): string {
+  if (chosen === 'bf16') return BF16_PRECISION_HINT;
+  if (offered.length === 1 && exportPrecisions && exportPrecisions.length < 3) {
+    return exportPrecisionText(exportPrecisions).replace('can only be built at', 'runs only at');
+  }
+  if (offered.includes('fp16') && offered.includes('fp32')) return 'FP32 is more exact, FP16 is faster.';
+  return '';
 }
 
 /** What the dialog says about an engine's precision, which only a new build can change. */
@@ -259,7 +270,7 @@ export function ModelEditDialog({
                   ))}
                 </select>
                 <p className="text-[11px] text-ink-500 mt-1">
-                  {precision === 'bf16' ? BF16_PRECISION_HINT : 'FP32 is more exact, FP16 is faster.'}
+                  {precisionHint(precisions, precision, exportPrecisions)}
                 </p>
               </>
             )}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelFile } from '../electron.d';
-import { builtPrecisionText, editablePrecisions, formFromModel } from './ModelEditDialog';
+import { builtPrecisionText, editablePrecisions, formFromModel, precisionHint } from './ModelEditDialog';
 
 const onnx: ModelFile = { id: 'a', name: 'A', path: '/m/a.onnx', precision: 'FP16', backend: 'onnx', category: 'Anime', modelType: 'vsr' };
 const engine: ModelFile = { id: 'b', name: 'B', path: '/m/b.engine', precision: 'FP16', backend: 'tensorrt' };
@@ -34,5 +34,13 @@ describe('formFromModel', () => {
       temporalFrames: undefined, useFp32: false, useBf16: false,
     });
     expect(formFromModel(engine).modelType).toBe('image');
+  });
+});
+
+describe('precisionHint', () => {
+  it('matches the choices: an FP16 export says why it has only FP16', () => {
+    expect(precisionHint(['fp16'], 'fp16', ['fp16'])).toBe('This model was exported at FP16, so it runs only at FP16.');
+    expect(precisionHint(['fp16', 'fp32'], 'fp16', null)).toBe('FP32 is more exact, FP16 is faster.');
+    expect(precisionHint(['fp16', 'fp32'], 'fp32', ['fp16'])).toBe('FP32 is more exact, FP16 is faster.');
   });
 });
