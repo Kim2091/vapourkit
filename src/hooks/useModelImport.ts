@@ -15,6 +15,11 @@ import {
 
 export type { ImportForm } from '../utils/engineBuildForm';
 
+/** The progress to show next: a failure keeps the bar where the build stopped. */
+export function progressAfter(prev: ModelImportProgress | null, next: ModelImportProgress): ModelImportProgress {
+  return next.type === 'error' && prev ? { ...next, progress: prev.progress } : next;
+}
+
 /** A shape the builder reported ("1x3x720x1280") as numbers, or null. */
 function parseShape(text: string | undefined): number[] | null {
   const dims = (text ?? '').split('x').map(Number);
@@ -220,7 +225,7 @@ export const useModelImport = (
   // Listen for model import/build progress
   useEffect(() => {
     const handleModelInitProgress = (progress: ModelImportProgress): void => {
-      setImportProgress(progress);
+      setImportProgress(prev => progressAfter(prev, progress));
       addConsoleLog(`[Build] ${progress.message}`);
       
       // Update form if static model is detected
@@ -246,7 +251,7 @@ export const useModelImport = (
     };
 
     const handleModelImportProgress = (progress: ModelImportProgress): void => {
-      setImportProgress(progress);
+      setImportProgress(prev => progressAfter(prev, progress));
       addConsoleLog(`[Import] ${progress.message}`);
       
       // Update form if static model is detected

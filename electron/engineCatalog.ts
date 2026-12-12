@@ -70,6 +70,12 @@ export function sizeLabel(size: EngineSize | null | undefined): string {
   return `${dimsLabel(size.min)} to ${dimsLabel(size.max)}`;
 }
 
+/** The largest frame an engine takes, as a phrase: "up to 4K", "720p only"; '' when not known. */
+export function sizePhrase(size: EngineSize | null | undefined): string {
+  if (!size) return '';
+  return size.kind === 'static' ? `${dimsLabel(size)} only` : `up to ${dimsLabel(size.max)}`;
+}
+
 /** The part of an engine name that says its size, without the leading underscore; '' when the size is not known. */
 export function sizeTag(size: EngineSize | null | undefined): string {
   if (!size) return '';

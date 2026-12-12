@@ -16,6 +16,7 @@ import { parseVkBuildLine } from '../../engineBuildProtocol';
 import { appendBounded } from '../../installFlow';
 import { LineSplitter } from '../../lineSplitter';
 import { EngineBuildError, describeEngineBuildFailure } from '../../engineBuildFailure';
+import { sizeFromBuildParams, sizePhrase } from '../../engineCatalog';
 import type { EngineBuildOutcome, EngineBuildParams, ModelBuildJob } from '../types';
 
 // These were present in older generated commands. Keep stale custom command
@@ -197,7 +198,8 @@ export class TrtEngineBuildJob implements ModelBuildJob {
     // A plain sentence up front (engineBuildFailure.ts), the builder's output as details.
     const withHint = (error: unknown): unknown => {
       if (!(error instanceof Error)) return error;
-      return new EngineBuildError(describeEngineBuildFailure(error.message, bf16FailureHint(error.message, bf16)));
+      const size = sizeFromBuildParams({ minShapes, optShapes, maxShapes, useStaticShape, customParams: customBuildParams });
+      return new EngineBuildError(describeEngineBuildFailure(error.message, bf16FailureHint(error.message, bf16), { sizePhrase: sizePhrase(size) || undefined }));
     };
 
     try {
