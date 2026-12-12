@@ -2156,6 +2156,7 @@ function App() {
           startDisabledReason={startBlockedByEditor
             ? 'Close the editor above the preview before processing'
             : outputProblems[0] ?? engineProblem ?? undefined}
+          startBlockedNotice={engineProblem}
           upscaleProgress={upscaleProgress}
           isValidating={isValidating}
           validationStatus={validationStatus}
