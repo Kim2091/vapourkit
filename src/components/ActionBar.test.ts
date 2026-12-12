@@ -15,12 +15,12 @@ const base = {
   handleForceStop: noop, handleLaunchPreviewer: noop, handleToggleChainPreview: noop, handleUpscale: noop,
   handleCancelUpscale: noop, handleStartQueue: noop, handleStopQueue: noop,
 };
-const reason = 'The FP16 · 720p only engine of cel can\'t take this 1920x1080 video. Pick an engine that covers it in the model picker, or build one.';
+const reason = 'The step\'s FP16 · 720p only engine can\'t take 1920x1080 video. Pick or build an engine that covers it.';
 
 describe('the action bar', () => {
   it('shows why Start is off in place of the last run\'s "completed"', () => {
     const html = renderToStaticMarkup(createElement(ActionBar, { ...base, startDisabledReason: reason, startBlockedNotice: reason } as never));
-    expect(html).toContain('can&#x27;t take this 1920x1080 video');
+    expect(html).toContain('can&#x27;t take 1920x1080 video');
     expect(html).not.toContain('Processing completed successfully!');
     expect(html).not.toContain('82.38');
   });

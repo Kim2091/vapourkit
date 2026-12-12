@@ -299,8 +299,8 @@ describe('engineStartProblem', () => {
 
   it('blocks a first-step engine whose recorded sizes leave the video out', () => {
     expect(engineStartProblem([step(static720.path)], [onnx, static720], 'tensorrt', hd))
-      .toBe('The FP16 · 720p only engine of cel can\'t take this 1920x1080 video. Pick an engine that covers it in the model picker, or build one.');
-    expect(engineStartProblem([step(upTo1080.path)], [onnx, upTo1080], 'tensorrt', { width: 3840, height: 2160 })).toMatch(/can't take this 3840x2160 video/);
+      .toBe('The step\'s FP16 · 720p only engine can\'t take 1920x1080 video. Pick or build an engine that covers it.');
+    expect(engineStartProblem([step(upTo1080.path)], [onnx, upTo1080], 'tensorrt', { width: 3840, height: 2160 })).toMatch(/can't take 3840x2160 video/);
   });
 
   it('lets a video through that the engine takes, and does not judge sizes it can\'t know', () => {

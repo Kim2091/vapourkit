@@ -377,7 +377,5 @@ export function engineStartProblem(
   const model = models.find(candidate => samePath(candidate.path, first.modelPath!));
   const size = model?.engine?.hasBuildRecord ? model.engine.size : null;
   if (!model || !size || engineTakesSize(size, videoSize)) return null;
-  const source = engineSourceOf(model, models);
-  const name = source ? (source.displayTag ? `${source.name} [${source.displayTag}]` : source.name) : getPortableModelName(model.path);
-  return `The ${engineSummary(model)} engine of ${name} can't take this ${videoSize.width}x${videoSize.height} video. Pick an engine that covers it in the model picker, or build one.`;
+  return `The step's ${engineSummary(model)} engine can't take ${videoSize.width}x${videoSize.height} video. Pick or build an engine that covers it.`;
 }
