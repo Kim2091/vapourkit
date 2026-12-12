@@ -4,6 +4,7 @@
 // workflow produces (its validation), the run itself, cancelling or killing
 // it, and comparing the result. Split out of videoHandlers.ts.
 
+import { modelsInSteps } from './stepModels';
 import { sendEvent } from './ipc/send';
 import { nvencPreflight } from './nvencPreflight';
 import { nvencEncoderOf } from './encodingSupport';
@@ -382,8 +383,11 @@ export function registerUpscaleHandlers(
         qlog(`Timeline: ${clips.length} clip(s) from ${new Set(clips.map(item => item.path)).size} source(s), ${timeline.items.reduce((sum, item) => sum + item.length, 0)} frames at ${timeline.width}x${timeline.height}, ${timeline.fps} fps`);
       }
       qlog(`Upscaling: ${isUpscaling ? 'enabled' : 'disabled'}`);
-      if (isUpscaling && modelPath) {
-        qlog(`Model: ${modelPath}`);
+      // The models the steps load; the selected model handed in can be an
+      // engine the steps were switched away from.
+      const stepModels = modelsInSteps(filters);
+      if (isUpscaling && (stepModels.length > 0 || modelPath)) {
+        for (const model of stepModels.length > 0 ? stepModels : [modelPath]) qlog(`Model: ${model}`);
         qlog(`Default backend: ${resolveProvider(defaultBackend).descriptor.label}`);
       }
       qlog(`Output: ${benchmarkMode ? '(benchmark - null output)' : outputPath}`);
@@ -440,8 +444,10 @@ export function registerUpscaleHandlers(
         
         const config = buildScriptConfig({ videoPath, defaultBackend, filters, numStreams, segment, timeline });
 
-        if (isUpscaling && modelPath) {
-          qlog(`Model type: ${configManager.getModelType(modelPath)}`);
+        if (isUpscaling) {
+          for (const model of stepModels.length > 0 ? stepModels : modelPath ? [modelPath] : []) {
+            qlog(`Model type: ${configManager.getModelType(model)}`);
+          }
         }
 
         const scriptPath = await scriptGenerator.generateScript(config);
