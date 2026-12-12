@@ -1811,7 +1811,7 @@ function App() {
           availableModels={availableModels}
           uninitializedModels={uninitializedModels}
           filters={filters}
-          onBuildModel={handleBuildModel}
+          onBuildEngine={handleBuildEngine}
         />
 
         {/* Main Content */}
