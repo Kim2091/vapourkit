@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { GripVertical, X, ChevronDown, ChevronUp, Save, Trash2, Download, Filter as LucideFilter, Sparkles, Copy, Crop, Edit3, RefreshCw } from 'lucide-react';
 import type { BackendId, FilterBackend, Filter, FilterTemplate, FilterVariable, FilterVariableOption, ModelFile } from '../electron.d';
-import { BACKENDS, getBackendDescriptor } from '../utils/backends';
+import { BACKENDS, getBackendDescriptor, WITHDRAWN_BACKENDS } from '../utils/backends';
 import { PythonCodeEditor } from './PythonCodeEditor';
 import { CreateLutCard, LoadLutCard } from './LutStepCards';
 import { StageSourceCard } from './StageSourceCard';
@@ -549,6 +549,11 @@ export function StepCard({
                       <option value="auto">Auto ({getBackendDescriptor(defaultBackend).label})</option>
                       {BACKENDS.map(backend => (
                         <option key={backend.id} value={backend.id}>{backend.label}</option>
+                      ))}
+                      {WITHDRAWN_BACKENDS.filter(backend => backend.id === filter.backend).map(backend => (
+                        <option key={backend.id} value={backend.id} disabled>
+                          {`${backend.label} (not available here, runs on ${getBackendDescriptor(backend.fallback).label})`}
+                        </option>
                       ))}
                     </select>
                     <label className="text-[10px] font-display font-semibold uppercase tracking-[0.09em] text-ink-500 flex-shrink-0">Streams</label>

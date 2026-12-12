@@ -43,8 +43,8 @@ describe('getBackendsForVendor', () => {
     expect(getBackendsForVendor('nvidia', 'win32')).toEqual(['tensorrt', 'directml', 'ncnn']);
   });
 
-  it('gives Windows AMD DirectML, NCNN, and MIGraphX as a non-default option', () => {
-    expect(getBackendsForVendor('amd', 'win32')).toEqual(['directml', 'ncnn', 'migraphx']);
+  it('gives Windows AMD DirectML and NCNN, without MIGraphX (Linux-only since #20)', () => {
+    expect(getBackendsForVendor('amd', 'win32')).toEqual(['directml', 'ncnn']);
   });
 
   it.each(['intel', 'unknown'] as GpuVendor[])('gives Windows %s DirectML and NCNN', (vendor) => {

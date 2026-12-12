@@ -2,7 +2,7 @@
 
 import type { BackendId, ColorimetrySettings, Filter } from '../electron.d';
 import { encodingFrom, type EncodingSettings } from '../../electron/encodingSettings';
-import { isBackendId, normalizeBackendForCurrentPlatform } from './backends';
+import { getBackendDescriptor, isBackendId, normalizeBackendForCurrentPlatform, WITHDRAWN_BACKENDS } from './backends';
 import type { PreQueueWorkflow } from './projectSnapshot';
 import { type ConfigField, type ConfigSettings, type LocalField, type WorkflowSettings } from './workflowSettings';
 
@@ -32,6 +32,28 @@ function writeJson(key: string, value: unknown | null): void {
   }
 }
 
+const WITHDRAWN_NOTICE_KEY = 'withdrawnBackendNotice';
+
+/**
+ * The sentence for a saved default backend that this platform no longer
+ * offers and readStoredBackend moved, once: null after the first call.
+ */
+export function takeWithdrawnBackendNotice(): { title: string; message: string } | null {
+  try {
+    const id = localStorage.getItem(WITHDRAWN_NOTICE_KEY);
+    if (id === null) return null;
+    localStorage.removeItem(WITHDRAWN_NOTICE_KEY);
+    const withdrawn = WITHDRAWN_BACKENDS.find(entry => entry.id === id);
+    if (!withdrawn) return null;
+    return {
+      title: `${withdrawn.label} Switched to ${getBackendDescriptor(withdrawn.fallback).label}`,
+      message: `Your default backend was ${withdrawn.label} and is now ${getBackendDescriptor(withdrawn.fallback).label}. ${withdrawn.reason}`,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * The saved default backend, migrating the legacy `useDirectML` boolean key
  * in place the first time it is seen. Null before backend detection has run.
@@ -41,7 +63,11 @@ export function readStoredBackend(): BackendId | null {
     const saved = localStorage.getItem('defaultBackend');
     if (saved !== null && isBackendId(saved)) {
       const normalized = normalizeBackendForCurrentPlatform(saved);
-      if (normalized !== saved) localStorage.setItem('defaultBackend', normalized);
+      if (normalized !== saved) {
+        localStorage.setItem('defaultBackend', normalized);
+        // Told once at launch (takeWithdrawnBackendNotice), so the switch is not silent.
+        if (WITHDRAWN_BACKENDS.some(entry => entry.id === saved)) localStorage.setItem(WITHDRAWN_NOTICE_KEY, saved);
+      }
       return normalized;
     }
 

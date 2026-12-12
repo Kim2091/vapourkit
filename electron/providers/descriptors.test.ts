@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   getBackendsForPlatform,
   getDefaultBackendForPlatform,
+  getWithdrawnBackends,
   normalizeBackendForPlatform,
 } from './descriptors';
 
@@ -18,7 +19,17 @@ describe('backend platform policy', () => {
     expect(normalizeBackendForPlatform('tensorrt', 'linux')).toBe('tensorrt');
     expect(normalizeBackendForPlatform('ncnn', 'linux')).toBe('ncnn');
     expect(normalizeBackendForPlatform('migraphx', 'linux')).toBe('migraphx');
-    expect(normalizeBackendForPlatform('migraphx', 'win32')).toBe('migraphx');
+  });
+
+  it('moves a MIGraphX selection to DirectML on Windows, where it is withdrawn, and says why', () => {
+    expect(getBackendsForPlatform('win32').map(backend => backend.id)).not.toContain('migraphx');
+    expect(normalizeBackendForPlatform('migraphx', 'win32')).toBe('directml');
+    expect(getWithdrawnBackends('win32')).toEqual([
+      expect.objectContaining({ id: 'migraphx', label: 'MIGraphX', fallback: 'directml', reason: expect.stringContaining('Windows') }),
+    ]);
+    expect(getWithdrawnBackends('linux')).toEqual([]);
+    // A backend merely unsupported, not withdrawn, still takes the platform default
+    expect(normalizeBackendForPlatform('directml', 'linux')).toBe('ncnn');
   });
 
   it('does not classify unsupported platforms as Linux', () => {

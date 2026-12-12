@@ -406,11 +406,21 @@ describe('inference backend selection', () => {
   });
 
   it('calls the runtime MIGraphX helper for migraphx', async () => {
-    const script = await generate([aiFilter(0, 'C:\\models\\m_fp16.engine')], false, 'migraphx');
+    const script = await generate([aiFilter(0, '/models/m_fp16.engine')], false, 'migraphx', undefined, 'linux');
 
     // An .engine stored while TensorRT was selected runs as its ONNX
-    expect(script).toContain('clip = vk_migx_model(clip, "C:/models/m_fp16.onnx", input_name="input", fp16=True, num_streams=');
+    expect(script).toContain('clip = vk_migx_model(clip, "/models/m_fp16.onnx", input_name="input", fp16=True, num_streams=');
     expect(script.indexOf('from vk_runtime import')).toBeLessThan(script.indexOf('clip = vk_migx_model('));
+  });
+
+  it('runs a MIGraphX selection on DirectML on Windows, where MIGraphX is withdrawn (#20)', async () => {
+    const byDefault = await generate([aiFilter(0, 'C:\\models\\m_fp16.onnx')], false, 'migraphx');
+    expect(byDefault).toContain('provider="DML"');
+    expect(byDefault).not.toContain('vk_migx_model(clip');
+
+    const byStep = await generate([aiFilter(0, 'C:\\models\\m_fp16.onnx', 'migraphx')], false, 'tensorrt');
+    expect(byStep).toContain('provider="DML"');
+    expect(byStep).not.toContain('vk_migx_model(clip');
   });
 
   it('points vsmlrt at the app-installed migraphx-driver on Windows and lets the runtime find ROCm\'s on Linux', async () => {

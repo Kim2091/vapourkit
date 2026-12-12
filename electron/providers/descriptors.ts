@@ -50,6 +50,12 @@ export interface BackendDescriptor {
    * requirements (see the tensorrt entry).
    */
   vsmlrtBackendAttr: string;
+  /**
+   * Platforms Vapourkit used to offer this backend on and no longer does: the
+   * backend a saved selection moves to there, and the plain sentence shown
+   * in the backend picker and once to anyone whose setting was moved.
+   */
+  withdrawnOn?: Partial<Record<BackendPlatform, { fallback: BackendId; reason: string }>>;
 }
 
 export const BACKENDS: readonly BackendDescriptor[] = [
@@ -101,19 +107,32 @@ export const BACKENDS: readonly BackendDescriptor[] = [
   },
   {
     id: 'migraphx',
-    supportedPlatforms: ['win32', 'linux'],
+    // Not on Windows: vs-mlrt's Windows vsmigx build (v15.16, unchanged on
+    // master) cannot make a HIP call. Its delay-load hook answers every
+    // amdhip64_6.dll load with the migraphx_c.dll handle, so the first HIP
+    // function (core.migx.Version() already calls one) is looked up in the
+    // wrong DLL and the process dies with 0xC06D007F. Its device kernels are
+    // also built for gfx1030-1032 and gfx1100-1102 only (issue #20).
+    supportedPlatforms: ['linux'],
     label: 'MIGraphX',
     shortLabel: 'MIGX',
     // MIGraphX programs are compiled for one input size, so the script compiles
     // and caches one per resolution on first use rather than at import time
     // (see providers/migraphx.ts) — to the importer it runs ONNX directly.
-    description: 'AMD MIGraphX (ROCm) — AMD GPUs; compiles each model on first use at a new resolution. Windows needs an RX 6800 / RDNA3 or newer; Linux needs ROCm installed.',
+    description: 'AMD MIGraphX (ROCm) — AMD GPUs on Linux with ROCm installed; compiles each model on first use at a new resolution.',
     requiresEngineBuild: false,
     runsOnnxDirectly: true,
     importPrecisions: ['fp16', 'fp32'],
     supportsShapes: false,
     supportsCustomBuildParams: false,
     vsmlrtBackendAttr: 'MIGX',
+    withdrawnOn: {
+      win32: {
+        fallback: 'directml',
+        reason: 'MIGraphX is not available on Windows: the Windows build of its AMD runtime stops with an error before it can run a model, '
+          + 'and it has no support for Radeon RX 9000 cards. DirectML runs on every AMD GPU on Windows. MIGraphX works on Linux with ROCm installed.',
+      },
+    },
   },
 ] as const;
 
@@ -177,9 +196,24 @@ export function resolveBackendId(value: unknown): BackendId {
  */
 export function normalizeBackendForPlatform(value: unknown, platform: string): BackendId {
   const backend = resolveBackendId(value);
-  return isBackendSupportedOnPlatform(backend, platform)
-    ? backend
+  if (isBackendSupportedOnPlatform(backend, platform)) return backend;
+  const fallback = backendWithdrawal(backend, platform)?.fallback;
+  return fallback && isBackendSupportedOnPlatform(fallback, platform)
+    ? fallback
     : getDefaultBackendForPlatform(platform);
+}
+
+/** Why a backend Vapourkit used to offer on this platform is gone, and what replaces it. */
+export function backendWithdrawal(id: BackendId, platform: string): { fallback: BackendId; reason: string } | undefined {
+  return getBackendDescriptor(id).withdrawnOn?.[platform as BackendPlatform];
+}
+
+/** The backends withdrawn from this platform, with the reason, for the backend picker. */
+export function getWithdrawnBackends(platform: string): Array<{ id: BackendId; label: string; fallback: BackendId; reason: string }> {
+  return BACKENDS.flatMap(backend => {
+    const withdrawn = backend.withdrawnOn?.[platform as BackendPlatform];
+    return withdrawn ? [{ id: backend.id, label: backend.label, ...withdrawn }] : [];
+  });
 }
 
 /**

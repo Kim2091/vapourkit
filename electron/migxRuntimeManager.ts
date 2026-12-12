@@ -13,8 +13,10 @@
 // start, so a manifest.vs limits plugins\migx to vsmigx.dll alone.
 //
 // A marker file records the release tag, so bumping VS_MLRT_MIGX_WINDOWS_RELEASE
-// replaces the install. Only Windows AMD installs call this (see
-// pluginInstaller and dependencyManager).
+// replaces the install. Only machines whose vendor gets MIGraphX on Windows
+// call this (see pluginInstaller and dependencyManager), and since issue #20
+// none does: the v15.16 vsmigx.dll cannot make a HIP call (see the migraphx
+// descriptor), and applyPluginCompatibilityFixes removes an installed copy.
 
 import * as path from 'path';
 import * as fs from 'fs-extra';

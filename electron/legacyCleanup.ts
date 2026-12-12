@@ -4,7 +4,7 @@ import * as fs from 'fs-extra';
 import { logger } from './logger';
 import { PATHS } from './constants';
 import { hostPlatform, sharedLib } from './platform/types';
-import { API3_COMPAT_DIRNAME, dropFromManifest, inspectPeVapourSynthApiFile, syncApi3Bridge, syncExternalApi3Plugin } from './api3Bridge';
+import { API3_COMPAT_DIRNAME, API3_TARGET_EXT, dropFromManifest, inspectPeVapourSynthApiFile, syncApi3Bridge, syncExternalApi3Plugin } from './api3Bridge';
 import { inspectElfVapourSynthApiFile } from './elfPluginApi';
 import type { GpuVendor } from './gpuDetection';
 import { HOST } from './platform/host';
@@ -241,12 +241,19 @@ export async function applyPluginCompatibilityFixes(
   }
 
   if (platform === 'win32') {
-    const migxDll = path.join(pluginsDir, 'migx', 'vsmigx.dll');
-    if (await fs.pathExists(migxDll)) {
-      const status = await syncExternalApi3Plugin(pluginsDir, migxDll, 'vsmigx', { platform });
-      if (status === 'bridged') {
-        await fs.writeFile(path.join(pluginsDir, 'migx', 'manifest.vs'), '[VapourSynth Manifest V1]\n', 'utf8');
+    // MIGraphX is no longer offered on Windows (see its descriptor): the
+    // runtime 2.2.0 downloaded (383 MB) goes, with its API 3 bridge entry.
+    const migxDir = path.join(pluginsDir, 'migx');
+    if (await fs.pathExists(migxDir)) {
+      try {
+        await fs.remove(migxDir);
+        logger.info('Removed the Windows MIGraphX runtime (MIGraphX is not available on Windows)');
+      } catch (error) {
+        logger.warn('Failed to remove the Windows MIGraphX runtime:', error);
       }
+    }
+    if (await fs.pathExists(path.join(pluginsDir, API3_COMPAT_DIRNAME, `vsmigx${API3_TARGET_EXT}`))) {
+      await syncExternalApi3Plugin(pluginsDir, path.join(migxDir, 'vsmigx.dll'), 'vsmigx', { platform });
     }
     const bridged = await syncApi3Bridge(pluginsDir, { platform, crashingFiles: CRASHING_PLUGIN_FILES });
     if (bridged.wrapped.length > 0) {

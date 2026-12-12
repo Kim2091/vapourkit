@@ -8,9 +8,9 @@
 // scriptGenerator.ts — which compiles the ONNX at the clip's resolution with
 // vsmlrt's migraphx_driver() on first use and reuses the cached program after.
 //
-// Plugin source differs by platform: Linux takes the pip wheel (which links the
-// system ROCm install); Windows has no wheel, so migxRuntimeManager.ts installs
-// the GitHub release build and its HIP runtime.
+// Linux only: the plugin comes from the pip wheel, which links the system ROCm
+// install. Windows is withdrawn (see the migraphx descriptor); the Windows
+// install path (migxRuntimeManager.ts) is kept but no vendor reaches it.
 
 import { PATHS, VS_MLRT_MIGX_VERSION } from '../constants';
 import { inspectOnnxGraph } from '../onnxGraphInspector';

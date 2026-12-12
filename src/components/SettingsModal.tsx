@@ -4,7 +4,7 @@ import {
   HardDrive, Palette, PackageCheck, ChevronRight, Search, X, Layers, Check,
 } from 'lucide-react';
 import type { BackendId, DiscordRichPresenceSettings, UpdateReportSnapshot } from '../electron.d';
-import { BACKENDS } from '../utils/backends';
+import { BACKENDS, WITHDRAWN_BACKENDS } from '../utils/backends';
 import { PipelineSettingsPanel } from './PipelineSettingsPanel';
 import { StartupSessionSettings } from './StartupSessionSettings';
 import { ModelCatalogPanel } from './ModelCatalogPanel';
@@ -403,6 +403,9 @@ export const SettingsModal = memo<SettingsModalProps>(({
                 );
               })}
             </div>
+            {WITHDRAWN_BACKENDS.map(backend => (
+              <p key={backend.id} className="text-[11px] text-ink-500 leading-snug">{backend.reason}</p>
+            ))}
           </div>
 
           <div className="space-y-2">

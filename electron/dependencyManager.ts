@@ -165,8 +165,8 @@ export class DependencyManager {
         .catch(error => logger.error('FFmpeg update failed (will retry next launch):', error));
     }
 
-    // Same for the Windows MIGraphX runtime (68 MB, AMD installs only): existing
-    // AMD installs predate it, and a release bump replaces it.
+    // Same for the Windows MIGraphX runtime (68 MB). No vendor gets MIGraphX on
+    // Windows now (vendorPackages.ts), so this stays idle until it comes back.
     const pluginsVendor = configManager.getPluginsGpuVendor();
     if (coreDepsPresent && HOST === 'win32' && pluginsVendor
       && getBackendsForVendor(pluginsVendor).includes('migraphx') && await MigxRuntimeManager.needsInstall()) {

@@ -45,10 +45,9 @@ export function getBackendsForVendor(vendor: GpuVendor, platform: NodeJS.Platfor
   if (platform === 'win32') {
     // NCNN is also available on Windows, giving every Windows GPU vendor a
     // Vulkan option alongside DirectML. NVIDIA retains TensorRT as its fastest
-    // backend. AMD gets MIGraphX as an option, not the default: it only runs on
-    // RX 6800-class (gfx1030) and RDNA3+ cards, which vendor detection can't tell apart.
+    // backend. MIGraphX is Linux-only (see its descriptor); leaving it out here
+    // also stops the Windows runtime download and removes an installed one.
     if (vendor === 'nvidia') return ['tensorrt', 'directml', 'ncnn'];
-    if (vendor === 'amd') return ['directml', 'ncnn', 'migraphx'];
     return ['directml', 'ncnn'];
   }
   // macOS and other platforms are not supported yet; never treat them as Linux.

@@ -33,11 +33,16 @@ export {
 const capabilities: Capabilities | undefined = typeof window !== 'undefined' ? window.electronAPI?.capabilities : undefined;
 export const BACKENDS = capabilities ? ALL_BACKENDS.filter(backend => capabilities.backends.includes(backend.id)) : ALL_BACKENDS;
 
+/** Backends this build used to offer and no longer does, with the reason (see descriptors.ts withdrawnOn). */
+export const WITHDRAWN_BACKENDS = capabilities?.withdrawnBackends ?? [];
+
 /** Normalizes saved/imported state against the backends this build offers. */
 export function normalizeBackendForCurrentPlatform(value: unknown) {
   const backend = resolveBackendId(value);
   if (!capabilities) return backend;
-  return capabilities.backends.includes(backend) ? backend : capabilities.defaultBackend;
+  if (capabilities.backends.includes(backend)) return backend;
+  const fallback = WITHDRAWN_BACKENDS.find(entry => entry.id === backend)?.fallback;
+  return fallback && capabilities.backends.includes(fallback) ? fallback : capabilities.defaultBackend;
 }
 
 export type {

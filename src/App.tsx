@@ -28,6 +28,7 @@ import type { TimelinePlan } from '../electron/ipc/types';
 import { addClip, EMPTY_TIMELINE, itemLength, placedAt, placedById, setClipWorkflow, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, videoToRestore, type Timeline } from './utils/timeline';
 import { timelineTrackRows } from './utils/timelineTracks';
 import { getBackendDescriptor, normalizeBackendForCurrentPlatform } from './utils/backends';
+import { takeWithdrawnBackendNotice } from './utils/workflowStores';
 import { hasUnbuiltEngineModel } from './utils/modelUtils';
 import { AppRail } from './components/AppRail';
 import { TitleStrip } from './components/TitleStrip';
@@ -135,6 +136,12 @@ function App() {
         }
       })
       .catch(() => { /* the check is advisory */ });
+    // A saved backend this platform no longer offers was switched; say so once.
+    const withdrawn = takeWithdrawnBackendNotice();
+    if (withdrawn) {
+      addConsoleLog(withdrawn.message);
+      notify.warning(withdrawn.title, withdrawn.message);
+    }
   }, [isCheckingDeps, isSetupComplete, addConsoleLog]);
   const { showBackendOverrides, setShowBackendOverrides } = useSettings();
   const { privacyMode, togglePrivacyMode } = usePrivacyMode();

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { capabilitiesFor } from './capabilities';
-import { getBackendsForPlatform } from '../providers/descriptors';
+import { getBackendsForPlatform, getWithdrawnBackends } from '../providers/descriptors';
 
 describe('capabilitiesFor', () => {
   it('describes the Windows build', () => {
@@ -8,6 +8,7 @@ describe('capabilitiesFor', () => {
       pathsCaseSensitive: false,
       backends: getBackendsForPlatform('win32').map(backend => backend.id),
       defaultBackend: 'tensorrt',
+      withdrawnBackends: getWithdrawnBackends('win32'),
       pythonVenv: false,
       bundledVideoCompare: true,
     });

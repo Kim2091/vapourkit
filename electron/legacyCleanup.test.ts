@@ -57,6 +57,41 @@ describe('applyPluginCompatibilityFixes: Linux bundled ROCm', () => {
   });
 });
 
+describe('applyPluginCompatibilityFixes: Windows MIGraphX runtime', () => {
+  let plugins: string;
+
+  beforeEach(async () => {
+    plugins = await fs.mkdtemp(path.join(os.tmpdir(), 'vk-plugins-'));
+  });
+
+  afterEach(async () => {
+    await fs.rm(plugins, { recursive: true, force: true });
+  });
+
+  const exists = (rel: string) => fs.access(path.join(plugins, rel)).then(() => true, () => false);
+
+  it('removes the runtime and its bridge entry, since MIGraphX is not offered on Windows (#20)', async () => {
+    await fs.mkdir(path.join(plugins, 'migx', 'vsmlrt-hip'), { recursive: true });
+    await fs.writeFile(path.join(plugins, 'migx', 'vsmigx.dll'), 'MZ');
+    await fs.writeFile(path.join(plugins, 'migx', 'vsmlrt-hip', 'amdhip64_6.dll'), 'MZ');
+    await fs.mkdir(path.join(plugins, 'api3_compat'), { recursive: true });
+    await fs.writeFile(path.join(plugins, 'api3_compat', 'vsmigx.api3target'), '../migx/vsmigx.dll\n');
+    await fs.writeFile(path.join(plugins, 'api3_compat', 'vsmigx.dll'), 'MZ');
+
+    await applyPluginCompatibilityFixes('amd', plugins, 'win32');
+
+    expect(await exists('migx')).toBe(false);
+    expect(await exists('api3_compat/vsmigx.api3target')).toBe(false);
+    expect(await exists('api3_compat/vsmigx.dll')).toBe(false);
+  });
+
+  it('leaves the Linux MIGraphX plugin folder alone', async () => {
+    await fs.mkdir(path.join(plugins, 'migx'), { recursive: true });
+    await applyPluginCompatibilityFixes('amd', plugins, 'linux');
+    expect(await exists('migx')).toBe(true);
+  });
+});
+
 describe('applyPluginCompatibilityFixes: Linux API 3 plugins', () => {
   let plugins: string;
 
