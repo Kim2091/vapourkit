@@ -17,7 +17,10 @@ import { normalizeGpuUuid, type CurrentRuntime } from './engineCatalog';
 /** The GPUs' UUIDs and the driver's CUDA version from `nvidia-smi -q`. */
 export function parseNvidiaSmiQuery(output: string): { gpuUuids: string[]; cudaDriver?: number } {
   const gpuUuids = [...output.matchAll(/^\s*GPU UUID\s*:\s*(GPU-[0-9a-f-]+)\s*$/gim)].map(match => normalizeGpuUuid(match[1]));
-  const cuda = /^\s*CUDA Version\s*:\s*(\d+)\.(\d+)/im.exec(output);
+  // "CUDA Version" is deprecated and goes in CUDA 14; "CUDA UMD Version" is
+  // the same number. Either may carry a note before or after the colon.
+  const cuda = /^\s*CUDA Version\b[^:\n]*:\s*(\d+)\.(\d+)/im.exec(output)
+    ?? /^\s*CUDA UMD Version\b[^:\n]*:\s*(\d+)\.(\d+)/im.exec(output);
   return { gpuUuids, ...(cuda ? { cudaDriver: Number(cuda[1]) * 1000 + Number(cuda[2]) * 10 } : {}) };
 }
 

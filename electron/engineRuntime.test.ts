@@ -26,6 +26,17 @@ describe('the machine an engine runs on', () => {
     expect(parseNvidiaSmiQuery('nothing useful')).toEqual({ gpuUuids: [] });
   });
 
+  it('reads the CUDA UMD Version once the deprecated CUDA Version line is gone', () => {
+    const both = [
+      'Driver Version                            : 617.14',
+      'CUDA Version                              : 13.4 [Deprecated; will be removed in CUDA 14.0. Use CUDA UMD Version instead]',
+      'CUDA UMD Version                          : 13.4',
+    ].join('\n');
+    expect(parseNvidiaSmiQuery(both).cudaDriver).toBe(13040);
+    expect(parseNvidiaSmiQuery('Driver Version : 700.01\nCUDA UMD Version : 14.1').cudaDriver).toBe(14010);
+    expect(parseNvidiaSmiQuery('CUDA Version [Deprecated; use CUDA UMD Version] : 13.4').cudaDriver).toBe(13040);
+  });
+
   it('reads the installed TensorRT version from its package, not TensorRT-RTX', async () => {
     const site = await fs.mkdtemp(path.join(os.tmpdir(), 'vk-site-')); dirs.push(site);
     for (const dir of ['tensorrt_rtx_cu13_bindings-1.7.1.116.dist-info', 'tensorrt_cu13_libs-11.5.0.63.dist-info', 'tensorrt_cu13_bindings-11.5.0.63.dist-info']) {
