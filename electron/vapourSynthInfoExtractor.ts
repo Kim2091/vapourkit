@@ -8,6 +8,7 @@ import { createEngineBuildTracker, type EngineBuildStatus } from './engineBuildP
 import { cleanConsoleText, formatVapourSynthValidationError } from './vapourSynthErrorFormatter';
 import { createWorkloadSpawnOptions, terminateProcessTree } from './processLifecycle';
 import { parseVspipeInfo, type OutputInfo } from './vspipeInfo';
+import { describeNativeExitCode } from './nativeExitCodes';
 
 export type { OutputInfo } from './vspipeInfo';
 
@@ -160,7 +161,11 @@ export class VapourSynthInfoExtractor {
           // Keep the complete output in the log, but remove repeated non-fatal API3
           // startup notices before it reaches the validation-error toast.
           const fullError = output.trim() || stderrOutput.trim() || 'Unknown error';
-          const error = formatVapourSynthValidationError(fullError);
+          // A plugin missing a runtime DLL kills vspipe without a word.
+          const crash = describeNativeExitCode(code);
+          const error = crash
+            ? (output.trim() ? `${crash}\n\n${formatVapourSynthValidationError(output.trim())}` : crash)
+            : formatVapourSynthValidationError(fullError);
           resolve({ frames: 0, resolution: null, fps: null, fpsString: null, pixelFormat: null, error });
         }
       });

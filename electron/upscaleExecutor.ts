@@ -15,6 +15,7 @@ import { PATHS } from './constants';
 import { setupVSEnvironment, pollGpuStats, GpuStats } from './utils';
 import { FFmpegManager } from './ffmpegManager';
 import { ErrorMessageHandler, ReportedRunError } from './errorMessageHandler';
+import { describeNativeExitCode } from './nativeExitCodes';
 import { cleanConsoleText } from './vapourSynthErrorFormatter';
 import type { VideoMetadata } from './videoMetadataExtractor';
 import type { ContainerTrack } from './mediaTracks';
@@ -51,6 +52,8 @@ export interface RunProbes {
   timelineAudio?: TimelineAudio | null;
   /** A subtitle track drawn into the picture (subtitleBurnIn.ts). */
   burnIn?: BurnIn | null;
+  /** The inference backends the chain runs on, named when a plugin crash is explained (nativeExitCodes.ts). */
+  backends?: string[];
 }
 
 export class UpscaleExecutor {
@@ -60,6 +63,8 @@ export class UpscaleExecutor {
   private vsPath: string;
   private process: ChildProcess | null = null;
   private ffmpegProcess: ChildProcess | null = null;
+  /** RunProbes.backends of the run in progress. */
+  private runBackends: string[] = [];
   private vsInfoExtractor: VapourSynthInfoExtractor;
   private isCanceling: boolean = false;
   /** Aborted by cancel() and kill(); unlike isCanceling it is never reset. */
@@ -184,6 +189,7 @@ export class UpscaleExecutor {
     this.throwIfStopped();
     this.runStartedAt = Date.now();
     const outputInfo = probes.output;
+    this.runBackends = probes.backends ?? [];
     this.diagnostic('[pipeline-settings] ' + JSON.stringify({ output: outputInfo.resolution, pixelFormat: outputInfo.pixelFormat,
       requests: 'automatic', preview: isPreviewEnabled(),
       previewHeight: configManager.getPipelineSettings?.().previewHeight ?? 720, previewFps: configManager.getPipelineSettings?.().previewFps ?? 1 }));
@@ -714,7 +720,9 @@ export class UpscaleExecutor {
           ffmpeg.kill('SIGTERM');
         }
 
-        const actualError = ErrorMessageHandler.extractErrorMessage(vspipeStderrBuffer);
+        // A plugin missing a runtime DLL kills vspipe without a word.
+        const actualError = describeNativeExitCode(code, this.runBackends)
+          ?? ErrorMessageHandler.extractErrorMessage(vspipeStderrBuffer);
         fail('VapourSynth Error', ErrorMessageHandler.formatUserErrorMessage('VapourSynth Error', actualError));
       }
     });

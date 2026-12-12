@@ -44,6 +44,8 @@ import type { FFmpegConfig } from './ffmpegSettingsManager';
 import { execFile } from 'child_process';
 import { promisify } from 'util';
 import type { VideoProbe } from './videoUtils';
+import { backendLabelsInUse } from './nativeExitCodes';
+import { HOST } from './platform/host';
 
 const execFileAsync = promisify(execFile);
 
@@ -536,7 +538,7 @@ export function registerUpscaleHandlers(
         }
 
         qlog('Starting execution');
-        await executor.execute(scriptPath, outputPath, videoPath, { source: sourceProbe.streams, sourceTracks: sourceProbe.display.tracks, output: outputInfo, timelineAudio, burnIn }, segment?.enabled && !timeline ? segment : undefined, fps, benchmarkMode);
+        await executor.execute(scriptPath, outputPath, videoPath, { source: sourceProbe.streams, sourceTracks: sourceProbe.display.tracks, output: outputInfo, timelineAudio, burnIn, backends: backendLabelsInUse(defaultBackend, filters, HOST) }, segment?.enabled && !timeline ? segment : undefined, fps, benchmarkMode);
 
         qlog('Processing completed successfully');
         return { success: true, outputPath };

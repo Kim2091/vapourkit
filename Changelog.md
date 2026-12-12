@@ -5,6 +5,7 @@
 ### MIGraphX is no longer offered on Windows ([#20](https://github.com/Kim2091/vapourkit/issues/20))
 - On Windows, MIGraphX stopped every preview and render at its start, on every AMD GPU. The Windows build of its AMD runtime looks for its own functions in the wrong file and closes the program (Windows error 0xC06D007F). It also has no support for Radeon RX 9000 cards. Use DirectML on Windows. MIGraphX still works on Linux with ROCm installed.
 - If MIGraphX was your default backend, it switches to DirectML, and a message says so once. A step set to MIGraphX runs on DirectML, and its backend menu says so. The settings page explains why MIGraphX is missing. The MIGraphX runtime the app downloaded (383 MB) is deleted at the next launch.
+- When VapourSynth closes because a plugin can't find a DLL it needs, or finds the wrong version of it (Windows errors 0xC06D007E and 0xC06D007F), the preview and the render now say so in plain words and name the backend in use. Before, the preview showed only "Preview session exited (code 3228369023)".
 
 ## 2.2.0
 

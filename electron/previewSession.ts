@@ -199,6 +199,8 @@ export class PreviewSession {
 
   /** The last of the server's stderr, for explaining a failed open. */
   private stderrTail = '';
+  /** The server's exit code once it exited on its own (nativeExitCodes.ts explains some). */
+  exitCode: number | null = null;
 
   /** Injected so the protocol can be tested against a fake child. */
   constructor(private readonly spawner: typeof spawn = spawn) {}
@@ -241,6 +243,7 @@ export class PreviewSession {
     if (this.disposed) throw new Error('Preview session closed');
 
     this.exitReason = null;
+    this.exitCode = null;
     this.reader = new FrameReader(reply => this.onReply(reply));
     const tracker = createEngineBuildTracker(status => this.onBuildStatus?.(status));
     this.buildTracker = tracker;
@@ -286,6 +289,7 @@ export class PreviewSession {
     child.on('exit', (code, signal) => {
       this.endBuildStatus(tracker);
       this.exitReason = signal ? `signal ${signal}` : `code ${code}`;
+      this.exitCode = signal ? null : code;
       this.failAllPending(new Error(`Preview session exited (${this.exitReason})`));
       this.child = null;
       this.reader = null;

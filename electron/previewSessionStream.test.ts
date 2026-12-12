@@ -232,6 +232,19 @@ describe('teardown', () => {
     expect(events).toHaveLength(0);
   });
 
+  it('keeps the exit code, so a plugin crash can be explained (#20)', async () => {
+    const { session, child } = await startedSession();
+    expect(session.exitCode).toBeNull();
+    child.emit('exit', 3228369023, null);
+    expect(session.exitCode).toBe(3228369023);
+  });
+
+  it('keeps no exit code for a signal', async () => {
+    const { session, child } = await startedSession();
+    child.emit('exit', null, 'SIGKILL');
+    expect(session.exitCode).toBeNull();
+  });
+
   it('clears the sink on dispose', async () => {
     const { session } = await startedSession();
     session.onStream = () => {};

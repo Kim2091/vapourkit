@@ -25,6 +25,8 @@ import { VsViewManager } from './vsViewManager';
 import { PreviewSession } from './previewSession';
 import { api3PluginCanBeTheCause, describeApi3PluginError } from './vapoursynthCore';
 import { parseApi3PluginUses } from './api3UseWarning';
+import { backendLabelsInUse, describeNativeExitCode } from './nativeExitCodes';
+import { HOST } from './platform/host';
 import { buildScriptConfig, type ScriptEvaluator } from './videoJobs';
 
 /** A preview session and how to remove the script it was opened on. */
@@ -192,6 +194,11 @@ export function registerPreviewHandlers(
         if (!superseded() && !errorMsg.includes('API 3')
           && api3PluginCanBeTheCause(`${session.recentStderr}\n${errorMsg}`)) {
           throw new Error(`${describeApi3PluginError(session.recentStderr)}\n\n${errorMsg}`);
+        }
+        // A plugin missing a runtime DLL kills the process without a word.
+        const crash = describeNativeExitCode(session.exitCode, backendLabelsInUse(defaultBackend, filters, HOST));
+        if (!superseded() && crash) {
+          throw new Error(`${crash}\n\n${errorMsg}`);
         }
         throw error;
       }
