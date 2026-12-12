@@ -18,6 +18,8 @@ const PRECISION_LABELS = {
   fp32: 'FP32',
 } as const;
 
+type Precision = 'fp16' | 'bf16' | 'fp32';
+
 /** A model's editable metadata. */
 export interface ModelMetadataForm {
   name: string;
@@ -48,19 +50,29 @@ export function formFromModel(model: ModelFile): ModelMetadataForm {
  * The precisions a model file can be set to run at. None for an engine: its
  * precision was fixed when it was built. An ONNX file runs as it is on a
  * backend that loads ONNX directly: the app's backend when it does, else the
- * first one that does.
+ * first one that does. An FP16 export gains nothing from FP32 there (its
+ * weights stay FP16), so only what the export was made at is offered, once
+ * its weights are known; the precision already saved stays in the list.
  */
-export function editablePrecisions(model: ModelFile, backendId: BackendId): ReadonlyArray<'fp16' | 'bf16' | 'fp32'> {
+export function editablePrecisions(
+  model: ModelFile,
+  backendId: BackendId,
+  exportPrecisions: ReadonlyArray<Precision> | null = null,
+  saved?: Precision,
+): ReadonlyArray<Precision> {
   if (model.backend === 'tensorrt') return [];
   const current = getBackendDescriptor(backendId);
   const runner = current.runsOnnxDirectly ? current : BACKENDS.find(backend => backend.runsOnnxDirectly);
-  return runner?.importPrecisions ?? ['fp16', 'fp32'];
+  const offered = runner?.importPrecisions ?? ['fp16', 'fp32'];
+  if (!exportPrecisions) return offered;
+  const fits = offered.filter(option => exportPrecisions.includes(option) || option === saved);
+  return fits.length > 0 ? fits : offered;
 }
 
 /** What the dialog says about an engine's precision, which only a new build can change. */
-export function builtPrecisionText(model: ModelFile): string {
+export function builtPrecisionText(model: ModelFile): { label: string; hint: string } {
   const precision = enginePrecision(model);
-  return `Built at ${precision ? PRECISION_LABELS[precision] : model.precision}; build a new engine to change it`;
+  return { label: `Built at ${precision ? PRECISION_LABELS[precision] : model.precision || 'an unknown precision'}`, hint: 'Build a new engine to change it.' };
 }
 
 interface ModelEditDialogProps {
@@ -88,9 +100,20 @@ export function ModelEditDialog({
 }: ModelEditDialogProps) {
   const [form, setForm] = useState<ModelMetadataForm>(() => formFromModel(model));
   const [isSaving, setIsSaving] = useState(false);
-  const precisions = editablePrecisions(model, backendId);
-  const allowsBf16 = precisions.includes('bf16');
   const isEngine = model.backend === 'tensorrt';
+  // What the ONNX was exported at, from its weights (the same check the engine builder makes).
+  const [exportPrecisions, setExportPrecisions] = useState<Precision[] | null>(null);
+  useEffect(() => {
+    if (isEngine) return;
+    let cancelled = false;
+    window.electronAPI.validateOnnxModel(model.path)
+      .then(result => { if (!cancelled && result.buildPrecisions) setExportPrecisions(result.buildPrecisions); })
+      .catch(() => { /* every precision stays offered */ });
+    return () => { cancelled = true; };
+  }, [isEngine, model.path]);
+  const savedPrecision: Precision = form.useFp32 ? 'fp32' : form.useBf16 ? 'bf16' : 'fp16';
+  const precisions = editablePrecisions(model, backendId, exportPrecisions, savedPrecision);
+  const allowsBf16 = precisions.includes('bf16');
 
   const update = (patch: Partial<ModelMetadataForm>) => setForm(prev => ({ ...prev, ...patch }));
 
@@ -220,7 +243,10 @@ export function ModelEditDialog({
               Precision
             </label>
             {isEngine ? (
-              <p className="min-h-[28px] flex items-center text-[12px] text-ink-300">{builtPrecisionText(model)}</p>
+              <>
+                <p className="h-7 flex items-center text-[12.5px] text-ink-200">{builtPrecisionText(model).label}</p>
+                <p className="text-[11px] text-ink-500 mt-1">{builtPrecisionText(model).hint}</p>
+              </>
             ) : (
               <>
                 <select
