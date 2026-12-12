@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ModelFile } from '../electron.d';
 import { groupModels } from '../utils/modelUtils';
-import { ModelSelectorModal, engineMeta, preferredEngine, selectionLabel } from './ModelSelectorModal';
+import { ModelSelectorModal, engineMeta, preferredEngine, rebuildInfo, selectionLabel } from './ModelSelectorModal';
 
 const MB = 1024 * 1024;
 const onnx: ModelFile = { id: 'o', name: 'CelFormer v3 60k', path: '/m/packages/cel-1/cel.onnx', precision: 'FP16', backend: 'onnx', modelType: 'vsr', hasEngine: true };
@@ -68,5 +68,32 @@ describe('the model picker', () => {
     expect(engineMeta(fp16, new Date(2026, 11, 11))).toBe('76 MB · built 10 Dec');
     expect(engineMeta(fp16, new Date(2027, 0, 2))).toBe('76 MB · built 10 Dec 2026');
     expect(engineMeta({ ...fp16, engine: { ...fp16.engine!, fileSize: 5.2 * MB, builtAt: 0 } })).toBe('5.2 MB');
+  });
+});
+
+describe('rebuilding an engine from the picker', () => {
+  it('rebuilds with the same precision and size', () => {
+    expect(rebuildInfo(fp16, true)).toEqual({ enabled: true, title: 'Build this engine again with the same precision and size (FP16 · 240p to 1080p)' });
+  });
+
+  it('rebuilds an engine of unknown size up to 1080p, and says so', () => {
+    expect(rebuildInfo(old, true)).toEqual({ enabled: true, title: 'Build this engine again at FP16. Its size is not recorded, so it is built for videos up to 1080p.' });
+  });
+
+  it('says why when it cannot', () => {
+    expect(rebuildInfo(fp16, false).enabled).toBe(false);
+    expect(rebuildInfo(fp16, false).title).toMatch(/ONNX model it was built from is not installed/);
+    const unknown: ModelFile = { id: 'u', name: 'mystery', path: '/m/mystery.engine', precision: '', backend: 'tensorrt' };
+    expect(rebuildInfo(unknown, true)).toEqual({ enabled: false, title: 'Can\'t rebuild: its precision is not recorded. Use Build new engine to make one.' });
+  });
+
+  it('gives every engine a Delete button and every engine but the one in use a Use button', () => {
+    const html = renderToStaticMarkup(createElement(ModelSelectorModal, {
+      isOpen: true, onClose: () => {}, availableModels: models, backendId: 'tensorrt',
+      onSelectModel: () => {}, onBuildEngine: () => {}, currentSelection: fp16.path,
+    }));
+    expect(html.match(/aria-label="Delete this engine"/g)?.length).toBe(3);
+    expect(html.match(/>Use<\/button>/g)?.length).toBe(2);
+    expect(html.match(/>Rebuild<\/button>/g)?.length).toBe(3);
   });
 });

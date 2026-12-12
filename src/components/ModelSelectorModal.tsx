@@ -441,11 +441,29 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
 
 ModelSelectorModal.displayName = 'ModelSelectorModal';
 
-// Small buttons in a model's engine list: one height, one look.
-const ENGINE_BTN = 'h-[22px] px-2 rounded inline-flex items-center gap-1 text-[11px] font-medium border transition-colors flex-shrink-0';
-const ENGINE_BTN_PLAIN = `${ENGINE_BTN} bg-ink-850 border-ink-750 text-ink-300 hover:bg-ink-800 hover:border-ink-700 hover:text-ink-100`;
+// Small buttons in a model's engine list: one height, one look, fixed widths
+// so Use, Rebuild and Delete line up down the list.
+const ENGINE_BTN = 'h-[22px] px-2 rounded inline-flex items-center justify-center gap-1 text-[11px] font-medium border transition-colors flex-shrink-0';
+const ENGINE_BTN_PLAIN = `${ENGINE_BTN} bg-ink-850 border-ink-750 text-ink-300 hover:bg-ink-800 hover:border-ink-700 hover:text-ink-100 disabled:opacity-40 disabled:pointer-events-none`;
 const ENGINE_BTN_WARN = `${ENGINE_BTN} bg-warn-500/10 border-warn-500/40 text-warn-300 hover:bg-warn-500/20`;
-const ENGINE_HOVER = 'opacity-0 group-hover/engine:opacity-100 focus-visible:opacity-100';
+const USE_W = 'w-[44px]';
+const REBUILD_W = 'w-[78px]';
+// The header's build button has one width whatever it says, so the star after it stays put.
+const BUILD_BTN = 'w-[124px] h-6 mx-0.5 rounded inline-flex items-center justify-center gap-1 text-[11px] border transition-colors flex-shrink-0';
+
+/**
+ * Whether an engine can be built again from its model, and the button's
+ * tooltip: what the rebuild makes, or why there is none.
+ */
+export function rebuildInfo(engine: ModelFile, hasSource: boolean): { enabled: boolean; title: string } {
+  if (!hasSource) return { enabled: false, title: 'Can\'t rebuild: the ONNX model it was built from is not installed' };
+  const precision = enginePrecision(engine);
+  if (!precision) return { enabled: false, title: 'Can\'t rebuild: its precision is not recorded. Use Build new engine to make one.' };
+  if (!engineSize(engine)) {
+    return { enabled: true, title: `Build this engine again at ${precision.toUpperCase()}. Its size is not recorded, so it is built for videos up to 1080p.` };
+  }
+  return { enabled: true, title: `Build this engine again with the same precision and size (${engineSummary(engine)})` };
+}
 
 interface ModelItemProps {
   group: ModelGroup;
@@ -516,10 +534,11 @@ const ModelItem = memo<ModelItemProps>(({
             const inUse = samePath(engine.path, currentSelection);
             const reasons = stale[engine.path] ?? [];
             const needsRebuild = reasons.length > 0;
+            const rebuild = rebuildInfo(engine, group.onnx !== null);
             return (
               <div
                 key={engine.path}
-                className={`group/engine flex items-center gap-2 h-[26px] px-1.5 rounded text-[11px] ${inUse ? 'bg-accent-500/10' : 'hover:bg-ink-850'} ${inUse ? '' : 'cursor-pointer'}`}
+                className={`flex items-center gap-2 h-[26px] pl-1.5 pr-0.5 rounded text-[11px] ${inUse ? 'bg-accent-500/10' : 'hover:bg-ink-850 cursor-pointer'}`}
                 onClick={() => { if (!inUse) onUseEngine(engine); }}
                 title={engine.path}
               >
@@ -529,27 +548,30 @@ const ModelItem = memo<ModelItemProps>(({
                 <span className={`w-[150px] flex-shrink-0 truncate font-medium ${inUse ? 'text-ink-100' : 'text-ink-300'}`}>
                   {engineSummary(engine)}
                 </span>
-                <span className="flex-1 min-w-0 truncate text-ink-500 tabular-nums">
+                <span className="w-[130px] flex-shrink-0 truncate text-ink-500 tabular-nums">{engineMeta(engine)}</span>
+                <span className="flex-1 min-w-0 truncate">
                   {needsRebuild
                     ? <span className="text-warn-300">Needs rebuild: {reasons.map(reason => STALE_REASON_TEXT[reason]).join(', ')}</span>
-                    : engineMeta(engine)}
+                    : inUse && <span className="font-medium text-accent-400">In use</span>}
                 </span>
-                <span className="flex items-center gap-1 flex-shrink-0">
-                  {inUse && <span className="text-[11px] font-medium text-accent-400 px-1">In use</span>}
-                  {!inUse && (
+                <span className="flex items-center justify-end gap-1 flex-shrink-0">
+                  {inUse ? (
+                    <span className={`${USE_W} flex-shrink-0`} aria-hidden="true" />
+                  ) : (
                     <button
                       onClick={(e) => { e.stopPropagation(); onUseEngine(engine); }}
-                      className={ENGINE_BTN_PLAIN}
+                      className={`${ENGINE_BTN_PLAIN} ${USE_W}`}
                       title="Use this engine for the step"
                     >
                       Use
                     </button>
                   )}
-                  {onBuild && (
+                  {buildsEngines && (
                     <button
-                      onClick={(e) => { e.stopPropagation(); onBuild(engine); }}
-                      className={needsRebuild ? ENGINE_BTN_WARN : `${ENGINE_BTN_PLAIN} ${ENGINE_HOVER}`}
-                      title="Build this engine again with the same precision and size"
+                      onClick={(e) => { e.stopPropagation(); if (rebuild.enabled) onBuild?.(engine); }}
+                      disabled={!rebuild.enabled || !onBuild}
+                      className={`${needsRebuild && rebuild.enabled ? ENGINE_BTN_WARN : ENGINE_BTN_PLAIN} ${REBUILD_W}`}
+                      title={rebuild.title}
                     >
                       <RefreshCw className="w-3 h-3" />
                       Rebuild
@@ -557,30 +579,36 @@ const ModelItem = memo<ModelItemProps>(({
                   )}
                   <button
                     onClick={(e) => { e.stopPropagation(); onDeleteEngine(engine); }}
-                    className={`${ENGINE_BTN} w-[22px] px-0 justify-center bg-transparent border-transparent text-ink-500 hover:text-bad-400 hover:bg-bad-500/10 ${ENGINE_HOVER}`}
+                    className="h-[22px] w-[22px] rounded grid place-items-center flex-shrink-0 text-ink-500 hover:text-bad-400 hover:bg-bad-500/10 transition-colors"
                     title="Delete this engine"
                     aria-label="Delete this engine"
                   >
-                    <Trash2 className="w-3 h-3" />
+                    <Trash2 className="w-3.5 h-3.5" />
                   </button>
+                  {/* Under the header's favourite star, so the line ends where the header's buttons do. */}
+                  <span className="w-6 flex-shrink-0" aria-hidden="true" />
                 </span>
               </div>
             );
           })}
         </div>
       )}
-      actions={onBuild && (
+      actions={buildsEngines && (onBuild ? (
         <button
           onClick={(e) => { e.stopPropagation(); onBuild(); }}
           className={notBuilt
-            ? 'h-6 px-2 mr-0.5 rounded inline-flex items-center gap-1 text-[11px] font-semibold bg-accent-500/10 border border-accent-500/40 text-accent-300 hover:bg-accent-500/20 transition-colors flex-shrink-0'
-            : 'h-6 px-2 mr-0.5 rounded inline-flex items-center gap-1 text-[11px] font-medium bg-ink-850 border border-ink-750 text-ink-300 hover:bg-ink-800 hover:border-ink-700 hover:text-ink-100 transition-colors flex-shrink-0'}
+            ? `${BUILD_BTN} font-semibold bg-accent-500/10 border-accent-500/40 text-accent-300 hover:bg-accent-500/20`
+            : `${BUILD_BTN} font-medium bg-ink-850 border-ink-750 text-ink-300 hover:bg-ink-800 hover:border-ink-700 hover:text-ink-100`}
           title={notBuilt ? 'Build a TensorRT engine for this model' : 'Build another engine for this model, for another size or precision'}
         >
           <Hammer className="w-3 h-3" />
           {notBuilt ? 'Build engine' : 'Build new engine'}
         </button>
-      )}
+      ) : (
+        <span className={`${BUILD_BTN} border-transparent`} aria-hidden="true" />
+      ))}
+      fullWidthDetails
+      showSelectedMark={false}
       noun="model"
       isSelected={groupHolds(group, currentSelection)}
       isFavorite={isFavorite}

@@ -55,6 +55,8 @@ describe('the build page', () => {
   });
 
   it('explains each size, and asks for a video before building for its size', () => {
+    expect(sizeChoiceText({ ...DEFAULT_IMPORT_FORM, sizeChoice: '1080p' })).toMatch(/up to 1920x1088, so 1080p video fits/);
+    expect(sizeChoiceText({ ...DEFAULT_IMPORT_FORM, sizeChoice: '4k' })).toMatch(/up to 3840x2176, so 4K video fits/);
     expect(sizeChoiceText({ ...DEFAULT_IMPORT_FORM, sizeChoice: '4k' })).toMatch(/longer to build and uses more video memory/);
     expect(sizeChoiceText({ ...DEFAULT_IMPORT_FORM, sizeChoice: 'static', staticSize: null })).toBe('Load a video to build an engine for its size.');
     expect(sizeChoiceText({ ...DEFAULT_IMPORT_FORM, sizeChoice: 'static', staticSize: { width: 1920, height: 1088 } })).toMatch(/^Works only for 1920x1088 frames/);

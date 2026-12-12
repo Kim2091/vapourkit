@@ -2,7 +2,9 @@ import React, { memo } from 'react';
 import { Upload, Info, Loader2, XCircle, FileUp, AlertTriangle, ChevronRight, Hammer } from 'lucide-react';
 import type { ModelImportProgress } from '../electron.d';
 import type { ImportForm } from '../hooks/useModelImport';
-import { engineBaseName, sizeFromBuildParams, sizeLabel } from '../../electron/engineCatalog';
+import { engineBaseName, PRESET_MIN, SIZE_PRESETS, sizeFromBuildParams, sizeLabel } from '../../electron/engineCatalog';
+
+const wxh = (dims: { width: number; height: number }) => `${dims.width}x${dims.height}`;
 import { engineSizeFor, type CustomSize, type SizeChoice } from '../utils/engineBuildForm';
 import { getBackendDescriptor } from '../utils/backends';
 import { BF16_PRECISION_HINT } from '../utils/precisionHints';
@@ -30,9 +32,9 @@ export function sizeChoiceText(form: Pick<ImportForm, 'sizeChoice' | 'staticSize
   const size = engineSizeFor(form);
   switch (form.sizeChoice) {
     case '1080p':
-      return 'Works for any frame from 240x240 up to 1920x1080. The usual choice.';
+      return `Works for any frame from ${wxh(PRESET_MIN)} up to ${wxh(SIZE_PRESETS['1080p'].max)}, so 1080p video fits. The usual choice.`;
     case '4k':
-      return 'Works for any frame up to 3840x2160. Takes longer to build and uses more video memory than up to 1080p.';
+      return `Works for any frame from ${wxh(PRESET_MIN)} up to ${wxh(SIZE_PRESETS['4k'].max)}, so 4K video fits. Takes longer to build and uses more video memory than up to 1080p.`;
     case 'static':
       if (size?.kind !== 'static') return 'Load a video to build an engine for its size.';
       return `Works only for ${size.width}x${size.height} frames${form.targetEnginePath ? '' : ' (the loaded video, padded to what the model takes)'}. Builds fastest, but a step that gets any other size cannot use it.`;
