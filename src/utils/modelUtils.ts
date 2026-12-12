@@ -1,5 +1,7 @@
 import type { BackendId, FilterBackend, ModelFile } from '../electron.d';
 import { getBackendDescriptor, resolveFilterBackend } from './backends';
+import { onnxStemCandidates, parseEngineName, sizeFromTag, sizeLabel, stripEngineSuffix, type EngineSize } from '../../electron/engineCatalog';
+import { pathKey } from './pathKey';
 
 // NOTE: ModelFile.backend describes the model FILE kind ('tensorrt' = built
 // .engine file, 'onnx' = portable .onnx file), not the inference backend the
@@ -131,32 +133,35 @@ export function getEnabledAIModelPaths(filters: Array<{
 }
 
 /**
- * Extracts a portable model name from a full model path.
- * Removes the precision suffix (_fp16, _fp32) and file extension (.onnx, .engine).
+ * Extracts a portable model name from a full model path: the model's name
+ * without its file extension, precision or engine size, so a profile or
+ * workflow saved on one machine finds the same model on another, whatever
+ * precision or size it was built at there.
  * 
  * Examples:
- * - "C:\...\2x-AniRemaster_TSPAN_fp16.onnx" -> "2x-AniRemaster_TSPAN"
- * - "C:\...\2x-AniRemaster_TSPAN_fp16_fp16.engine" -> "2x-AniRemaster_TSPAN"
- * - "2x-AnimeSharpV4_Fast_fp16.onnx" -> "2x-AnimeSharpV4_Fast"
+ * - "C:\\...\\2x-AniRemaster_TSPAN_fp16.onnx" -> "2x-AniRemaster_TSPAN"
+ * - "C:\\...\\2x-AniRemaster_TSPAN_fp16_fp16.engine" -> "2x-AniRemaster_TSPAN"
+ * - "2x-AnimeSharpV4_Fast_bf16_1080p.engine" -> "2x-AnimeSharpV4_Fast"
+ * - "2x-AnimeSharpV4_Fast_bf16" (an older profile's name) -> "2x-AnimeSharpV4_Fast"
  */
 export function getPortableModelName(modelPath: string): string {
   // Extract filename from path
   const filename = modelPath.split(/[\\/]/).pop() || modelPath;
-  
-  // Remove file extension (.onnx, .engine, etc.)
-  let baseName = filename.replace(/\.(onnx|engine)$/i, '');
-  
-  // Remove precision suffixes (_fp16, _fp32)
-  // Handle cases like "_fp16_fp16" (double suffix from engine builds)
-  baseName = baseName.replace(/_fp(16|32)(_fp(16|32))?$/i, '');
-  
-  return baseName;
+
+  // An engine: its precision and size tag (engineCatalog.ts), and the
+  // precision its ONNX was already named for.
+  if (/\.engine$/i.test(filename)) return stripEngineSuffix(filename.replace(/\.engine$/i, ''));
+
+  // An ONNX, or a name a profile saved: up to two precision suffixes
+  // ("_fp16_fp16" from older engine builds).
+  return filename.replace(/\.onnx$/i, '').replace(/_(fp16|fp32|bf16)(_(fp16|fp32|bf16))?$/i, '');
 }
 
 /**
  * Resolves a portable model name to an actual model path from available models.
- * Looks for any model that matches the base name, regardless of precision or extension.
- * Prefers TensorRT engines over ONNX models when both are available.
+ * Looks for any model that matches the base name, regardless of precision, size or extension.
+ * Prefers TensorRT engines over ONNX models when both are available, and of
+ * several engines the one built last.
  * 
  * @param portableModelName - The portable model name (e.g., "2x-AniRemaster_TSPAN")
  * @param availableModels - List of available models
@@ -180,10 +185,10 @@ export function resolvePortableModelName(
     return null;
   }
   
-  // Prefer TensorRT engines over ONNX models
-  const engineModel = matchingModels.find(m => m.backend === 'tensorrt');
-  if (engineModel) {
-    return engineModel.path;
+  // Prefer TensorRT engines over ONNX models, the newest first
+  const engines = matchingModels.filter(m => m.backend === 'tensorrt');
+  if (engines.length > 0) {
+    return engines.reduce((best, engine) => ((engine.engine?.builtAt ?? 0) > (best.engine?.builtAt ?? 0) ? engine : best)).path;
   }
   
   // Fall back to first ONNX model
@@ -194,4 +199,122 @@ export function resolvePortableModelName(
   
   // Return first available match as last resort
   return matchingModels[0].path;
+}
+
+// ---------------------------------------------------------------------------
+// Engines and the ONNX they were built from
+
+/** A path in the form to compare by: one separator, case folded where the file system ignores it. */
+export function samePath(a: string, b: string): boolean {
+  return pathKey(a.replace(/\\/g, '/')) === pathKey(b.replace(/\\/g, '/'));
+}
+
+const folderOf = (file: string) => file.slice(0, Math.max(file.lastIndexOf('/'), file.lastIndexOf('\\')) + 1);
+const stemOf = (file: string) => file.slice(folderOf(file).length).replace(/\.(onnx|engine)$/i, '');
+
+/**
+ * The ONNX model an engine was built from, among models: the one its build
+ * record names, else one in the same folder its name pairs with. For an
+ * engine that is not in the list (a step pointing at an engine that was
+ * deleted), its path alone is enough.
+ */
+export function engineSourceOf(engine: Pick<ModelFile, 'path'> & { engine?: ModelFile['engine'] }, models: readonly ModelFile[]): ModelFile | null {
+  const onnx = models.filter(model => model.backend === 'onnx');
+  const recorded = engine.engine?.sourceOnnxPath;
+  if (recorded) {
+    const found = onnx.find(model => samePath(model.path, recorded));
+    if (found) return found;
+  }
+  const folder = folderOf(engine.path);
+  for (const stem of onnxStemCandidates(stemOf(engine.path))) {
+    const found = onnx.find(model => samePath(model.path, `${folder}${stem}.onnx`));
+    if (found) return found;
+  }
+  return null;
+}
+
+/** One model in the picker: an ONNX with the engines built from it, or an engine whose ONNX is gone. */
+export interface ModelGroup {
+  /** The ONNX's path, or the engine's for an engine on its own. */
+  key: string;
+  onnx: ModelFile | null;
+  /** Its engines, newest first. */
+  engines: ModelFile[];
+}
+
+/** The model shown for a group: its ONNX, or its only engine. */
+export const groupModel = (group: ModelGroup): ModelFile => group.onnx ?? group.engines[0];
+
+/** Puts each engine under the ONNX it was built from (engineSourceOf); engines without one stand alone. */
+export function groupModels(models: readonly ModelFile[]): ModelGroup[] {
+  const groups = new Map<string, ModelGroup>();
+  const orphans: ModelGroup[] = [];
+  for (const model of models) {
+    if (model.backend === 'onnx') groups.set(pathKey(model.path), { key: model.path, onnx: model, engines: [] });
+  }
+  for (const model of models) {
+    if (model.backend !== 'tensorrt') continue;
+    const source = engineSourceOf(model, models);
+    const group = source ? groups.get(pathKey(source.path)) : undefined;
+    if (group) group.engines.push(model);
+    else orphans.push({ key: model.path, onnx: null, engines: [model] });
+  }
+  const all = [...groups.values(), ...orphans];
+  for (const group of all) group.engines.sort((a, b) => (b.engine?.builtAt ?? 0) - (a.engine?.builtAt ?? 0));
+  return all;
+}
+
+const PRECISION_NAMES = { fp16: 'FP16', bf16: 'BF16', fp32: 'FP32' } as const;
+
+/** An engine's precision, from what the main process found, else its name. */
+export function enginePrecision(model: Pick<ModelFile, 'path' | 'engine'>): 'fp16' | 'bf16' | 'fp32' | undefined {
+  return model.engine?.precision ?? parseEngineName(stemOf(model.path)).precision;
+}
+
+/** An engine's size, from what the main process found, else its name. */
+export function engineSize(model: Pick<ModelFile, 'path' | 'engine'>): EngineSize | null {
+  if (model.engine) return model.engine.size;
+  const tag = parseEngineName(stemOf(model.path)).sizeTag;
+  return tag ? sizeFromTag(tag) : null;
+}
+
+/** "FP16 · 240p to 1080p": an engine's precision and size in a few words. */
+export function engineSummary(model: Pick<ModelFile, 'path' | 'engine'>): string {
+  const precision = enginePrecision(model);
+  return [precision ? PRECISION_NAMES[precision] : null, sizeLabel(engineSize(model))].filter(Boolean).join(' · ');
+}
+
+/** What a step that points at an engine that is no longer there needs to build it again. */
+export interface MissingEngine {
+  stepId: string;
+  enginePath: string;
+  /** The ONNX to build it from; null when that is gone too. */
+  onnx: ModelFile | null;
+  /** The missing engine's precision and size, from its name. */
+  precision?: 'fp16' | 'bf16' | 'fp32';
+  size: EngineSize | null;
+}
+
+/**
+ * The first enabled AI step whose backend builds engines and whose engine
+ * file is not among the models (removed by a vs-mlrt update, or deleted),
+ * with the ONNX to rebuild it from. Null when every step's engine is there.
+ */
+export function findMissingEngineStep(
+  filters: ReadonlyArray<{ id: string; enabled: boolean; filterType: string; modelPath?: string; backend?: FilterBackend }>,
+  models: readonly ModelFile[],
+  defaultBackend: BackendId,
+): MissingEngine | null {
+  for (const filter of filters) {
+    if (!filter.enabled || filter.filterType !== 'aiModel' || !filter.modelPath) continue;
+    if (!/\.engine$/i.test(filter.modelPath)) continue;
+    if (!getBackendDescriptor(resolveFilterBackend(filter.backend, defaultBackend)).requiresEngineBuild) continue;
+    if (models.some(model => samePath(model.path, filter.modelPath!))) continue;
+    const enginePath = filter.modelPath;
+    const onnx = engineSourceOf({ path: enginePath }, models)
+      ?? models.find(model => model.backend === 'onnx' && getPortableModelName(model.path) === getPortableModelName(enginePath))
+      ?? null;
+    return { stepId: filter.id, enginePath, onnx, precision: enginePrecision({ path: enginePath }), size: engineSize({ path: enginePath }) };
+  }
+  return null;
 }

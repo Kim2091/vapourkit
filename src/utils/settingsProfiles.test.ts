@@ -99,6 +99,17 @@ describe('applyProfile', () => {
     expect(applyProfile(project, fast, here, ids).patch.filters[0].modelPath).toBe('/models/2x-AnimeSharp_fp16.engine');
   });
 
+  it('finds a BF16 or size-tagged engine for a profile that saved an older engine name', () => {
+    const bf16: ModelFile[] = [
+      { id: 'b', name: '2x-AnimeSharp_bf16_1080p', path: '/other/2x-AnimeSharp_bf16_1080p.engine', precision: 'BF16', backend: 'tensorrt' },
+      { id: 'o', name: '2x-AnimeSharp', path: '/other/2x-AnimeSharp.onnx', precision: 'FP16', backend: 'onnx' },
+    ];
+    const old = { ...fast, filters: [model('m1', '2x-AnimeSharp_bf16')] };
+    expect(applyProfile(project, old, bf16, ids).patch.filters[0].modelPath).toBe('/other/2x-AnimeSharp_bf16_1080p.engine');
+    const path = { ...fast, filters: [model('m1', '/gone/2x-AnimeSharp_fp16.engine')] };
+    expect(applyProfile(project, path, bf16, ids)).toMatchObject({ missingModels: [] });
+  });
+
   it('lists the models it cannot find and leaves their steps in place', () => {
     const { patch, missingModels } = applyProfile(project, fast, [], ids);
     expect(missingModels).toEqual(['2x-AnimeSharp']);
