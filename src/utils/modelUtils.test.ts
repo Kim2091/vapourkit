@@ -239,7 +239,8 @@ describe('stepModelText', () => {
   it("names a step's engine by its model, precision and size", () => {
     expect(stepModelText(engine.path, [onnx, engine])).toEqual({ name: 'cel [Anime]', engine: 'BF16 · 240p to 4K', missing: false });
     expect(stepModelText(onnx.path, [onnx, engine])).toEqual({ name: 'cel [Anime]', missing: false });
-    expect(stepModelText('/models/cel_fp16_1080p.engine', [onnx])).toEqual({ name: 'cel', engine: 'FP16 · 240p to 1080p', missing: true });
+    expect(stepModelText('/models/cel_fp16_1080p.engine', [onnx])).toEqual({ name: 'cel [Anime]', engine: 'FP16 · 240p to 1080p', missing: true });
+    expect(stepModelText('/models/gone_fp16.engine', [onnx])).toEqual({ name: 'gone', engine: 'FP16 · Size unknown', missing: true });
   });
 });
 

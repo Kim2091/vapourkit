@@ -329,7 +329,9 @@ export function stepModelText(modelPath: string, models: readonly ModelFile[]): 
   const named = (m: ModelFile) => (m.displayTag ? `${m.name} [${m.displayTag}]` : m.name);
   if (!model) {
     const isEngine = /\.engine$/i.test(modelPath);
-    return { name: getPortableModelName(modelPath), ...(isEngine ? { engine: engineSummary({ path: modelPath }) } : {}), missing: true };
+    // A missing engine is named for its ONNX when that is still installed.
+    const source = isEngine ? engineSourceOf({ path: modelPath }, models) : null;
+    return { name: source ? named(source) : getPortableModelName(modelPath), ...(isEngine ? { engine: engineSummary({ path: modelPath }) } : {}), missing: true };
   }
   if (model.backend !== 'tensorrt') return { name: named(model), missing: false };
   const source = engineSourceOf(model, models);

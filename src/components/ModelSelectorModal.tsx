@@ -10,6 +10,7 @@ import {
   groupModel,
   groupModels,
   samePath,
+  stepModelText,
   type ModelGroup,
 } from '../utils/modelUtils';
 import { getBackendDescriptor } from '../utils/backends';
@@ -99,7 +100,11 @@ function groupHolds(group: ModelGroup, modelPath: string): boolean {
 /** What the "Current Selection" bar says: the model, and for an engine its precision and size. */
 export function selectionLabel(modelPath: string, models: readonly ModelFile[]): string {
   const model = models.find(candidate => samePath(candidate.path, modelPath));
-  if (!model) return modelPath.split(/[\\/]/).pop() || modelPath;
+  if (!model) {
+    // Gone from disk: named as the step names it, and said to be missing.
+    const text = stepModelText(modelPath, models);
+    return text.engine ? `${text.name} · ${text.engine} · engine missing` : `${text.name} · not found`;
+  }
   if (model.backend !== 'tensorrt') return modelDisplayName(model);
   const group = groupModels(models).find(candidate => groupHolds(candidate, modelPath));
   const owner = group?.onnx ?? model;

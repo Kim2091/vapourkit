@@ -61,7 +61,8 @@ describe('the model picker', () => {
   it('names the current engine plainly', () => {
     expect(selectionLabel(fp32.path, models)).toBe('CelFormer v3 60k · FP32 · 720p only');
     expect(selectionLabel(plain.path, models)).toBe('AnimeSharp');
-    expect(selectionLabel('/m/gone_fp16.engine', models)).toBe('gone_fp16.engine');
+    expect(selectionLabel('/m/gone_fp16.engine', models)).toBe('gone · FP16 · Size unknown · engine missing');
+    expect(selectionLabel('/m/packages/cel-1/cel_fp16_4k.engine', models)).toBe('CelFormer v3 60k · FP16 · 240p to 4K · engine missing');
   });
 
   it('gives an engine its size on disk and build date', () => {
