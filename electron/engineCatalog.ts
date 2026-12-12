@@ -269,7 +269,9 @@ export const STALE_REASON_TEXT: Record<EngineStaleReason, string> = {
   driver: 'GPU driver changed',
 };
 
-const STALE_REASON_NOUN: Record<EngineStaleReason, string> = { gpu: 'GPU', tensorrt: 'TensorRT', plugin: 'vs-mlrt', driver: 'driver' };
+const STALE_REASON_SHORT: Record<EngineStaleReason, string> = {
+  gpu: 'different GPU', tensorrt: 'TensorRT updated', plugin: 'vs-mlrt updated', driver: 'driver changed',
+};
 
 /** "a, b and c" */
 function listed(items: readonly string[]): string {
@@ -277,14 +279,14 @@ function listed(items: readonly string[]): string {
 }
 
 /**
- * Why an engine needs rebuilding, short enough for one line ("built for a
- * different GPU", "GPU, TensorRT and driver changed"), and in full for its
- * tooltip.
+ * Why an engine needs rebuilding, short enough for one line beside "In use"
+ * ("Needs rebuild: different GPU", "Needs rebuild (3 reasons)"), and in full
+ * for its tooltip.
  */
 export function staleText(reasons: readonly EngineStaleReason[]): { short: string; full: string } {
   const full = `Needs rebuild: ${listed(reasons.map(reason => STALE_REASON_TEXT[reason]))}. It may not run until it is rebuilt.`;
-  if (reasons.length === 1) return { short: `Needs rebuild: ${STALE_REASON_TEXT[reasons[0]]}`, full };
-  return { short: `Needs rebuild: ${listed(reasons.map(reason => STALE_REASON_NOUN[reason]))} changed`, full };
+  if (reasons.length === 1) return { short: `Needs rebuild: ${STALE_REASON_SHORT[reasons[0]]}`, full };
+  return { short: `Needs rebuild (${reasons.length} reasons)`, full };
 }
 
 /** What this machine runs now, as far as it could be found out; anything unknown is not compared. */

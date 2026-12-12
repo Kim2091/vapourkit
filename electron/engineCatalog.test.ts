@@ -186,11 +186,11 @@ describe('out-of-date engines', () => {
 describe('staleText', () => {
   it('fits several reasons on one line and keeps them all for the tooltip', () => {
     expect(staleText(['gpu'])).toEqual({
-      short: 'Needs rebuild: built for a different GPU',
+      short: 'Needs rebuild: different GPU',
       full: 'Needs rebuild: built for a different GPU. It may not run until it is rebuilt.',
     });
     const all = staleText(['gpu', 'tensorrt', 'driver']);
-    expect(all.short).toBe('Needs rebuild: GPU, TensorRT and driver changed');
+    expect(all.short).toBe('Needs rebuild (3 reasons)');
     expect(all.full).toMatch(/^Needs rebuild: built for a different GPU, TensorRT was updated and GPU driver changed\./);
   });
 });
