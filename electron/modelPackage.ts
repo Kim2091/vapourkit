@@ -108,8 +108,12 @@ export async function listEngineFiles(root: string): Promise<string[]> {
   return engines.sort();
 }
 
-/** Files an engine owns beside it: its build record, contract and the last failed validation's report. */
-export const ENGINE_SIDECARS = ['.json', '.contract.json', '.validation-report.json'] as const;
+/**
+ * Files an engine owns beside it: its build record, contract, the last failed
+ * validation's report, the checksum cache a render keeps
+ * (vk_model_runtime.cached_digest) and a build lock a crashed build left.
+ */
+export const ENGINE_SIDECARS = ['.json', '.contract.json', '.validation-report.json', '.vk-integrity.json', '.prepare.lock'] as const;
 
 async function removeIfFile(file: string): Promise<void> {
   if ((await fs.lstat(file).catch(() => null))?.isFile()) await fs.remove(file);

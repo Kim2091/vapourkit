@@ -78,7 +78,8 @@ describe('deleting a model', () => {
     const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vk-delete-')); dirs.push(root);
     const pkg = path.join(root, 'packages', 'net-0123456789abcdef');
     const files = ['net.onnx', 'net.onnx.contract.json', 'weights.bin', 'net_fp16_1080p.engine', 'net_fp16_1080p.engine.json',
-      'net_fp16_1080p.engine.validation-report.json', 'net_fp16_4k.engine', 'net_fp16_4k.engine.json'];
+      'net_fp16_1080p.engine.validation-report.json', 'net_fp16_1080p.engine.vk-integrity.json', 'net_fp16_1080p.engine.prepare.lock',
+      'net_fp16_4k.engine', 'net_fp16_4k.engine.json'];
     for (const file of files) await fs.outputFile(path.join(pkg, file), 'x');
     expect(await deleteModelFile(root, path.join(pkg, 'net_fp16_1080p.engine'))).toEqual({ removedPackage: false });
     expect((await fs.readdir(pkg)).sort()).toEqual(['net.onnx', 'net.onnx.contract.json', 'net_fp16_4k.engine', 'net_fp16_4k.engine.json', 'weights.bin']);

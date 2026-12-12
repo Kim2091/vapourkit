@@ -1,6 +1,6 @@
 import { sendEvent } from './ipc/send';
 import { modelMetadataKey } from './modelIdentity';
-import { deleteModelFile, importModelPackage, listModelFiles, pairEnginesWithSources, removeImportedPackage, undoImport, type ImportedModel } from './modelPackage';
+import { ENGINE_SIDECARS, deleteModelFile, importModelPackage, listModelFiles, pairEnginesWithSources, removeImportedPackage, undoImport, type ImportedModel } from './modelPackage';
 import { describeModel, parseModelDescriptor } from './modelContract';
 import { inspectResolvedOnnxGraph } from './modelGraphResolver';
 import { BrowserWindow } from 'electron';
@@ -593,7 +593,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
 
       // Rename the file
       await fs.rename(safeSource, newPath);
-      for (const suffix of ['.json', '.contract.json', '.validation-report.json']) {
+      for (const suffix of ENGINE_SIDECARS) {
         if (await fs.pathExists(safeSource + suffix)) await fs.rename(safeSource + suffix, newPath + suffix);
       }
       logger.info(`Renamed file: ${safeSource} -> ${newPath}`);
