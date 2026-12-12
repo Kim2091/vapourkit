@@ -9,6 +9,7 @@ import {
   withBuildChoices,
   type ImportForm,
 } from './engineBuildForm';
+import { freshForm } from './engineBuildForm';
 
 const form = (patch: Partial<ImportForm>): ImportForm => withBuildChoices({ ...DEFAULT_IMPORT_FORM, onnxPath: '/m/packages/cel-1/cel.onnx', modelName: 'cel', ...patch });
 const nameOf = (f: ImportForm) => engineTargetPath(f.onnxPath, f.modelName, f).split('/').pop();
@@ -87,5 +88,15 @@ describe('what the build button asks for', () => {
 
   it('imports a new model', () => {
     expect(buildRequest(form({ backend: 'directml', skipValidation: true }), 'import')).toMatchObject({ kind: 'import', params: { backend: 'directml', skipValidation: true } });
+  });
+});
+
+describe('the form after a build', () => {
+  it('keeps the loaded video, so "only this video\'s size" stays available', () => {
+    const built = withBuildChoices({ ...DEFAULT_IMPORT_FORM, onnxPath: '/m/a.onnx', videoSize: { width: 1920, height: 1080 }, sizeChoice: '4k' });
+    const next = freshForm(built, 'tensorrt');
+    expect(next.videoSize).toEqual({ width: 1920, height: 1080 });
+    expect(next.onnxPath).toBe('');
+    expect(next.sizeChoice).toBe('1080p');
   });
 });

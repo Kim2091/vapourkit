@@ -5,6 +5,7 @@ import { notify } from '../utils/notifications';
 import {
   DEFAULT_IMPORT_FORM,
   buildRequest,
+  freshForm,
   paddedSize,
   withBuildChoices,
   type CustomSize,
@@ -213,7 +214,7 @@ export const useModelImport = (
   }, [addConsoleLog]);
 
   const resetImportForm = useCallback((): void => {
-    setImportForm({ ...DEFAULT_IMPORT_FORM, backend: defaultBackend });
+    setImportForm(prev => freshForm(prev, defaultBackend));
   }, [defaultBackend]);
 
   // Listen for model import/build progress

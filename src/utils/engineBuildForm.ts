@@ -197,3 +197,11 @@ export const DEFAULT_IMPORT_FORM: ImportForm = withBuildChoices({
   fixedShape: null,
   videoSize: null,
 });
+
+/**
+ * A blank form for the next build or import. The loaded video stays loaded,
+ * so its size stays at hand for "only this video's size".
+ */
+export function freshForm(prev: Pick<ImportForm, 'videoSize'>, backend: BackendId): ImportForm {
+  return { ...DEFAULT_IMPORT_FORM, backend, videoSize: prev.videoSize };
+}
