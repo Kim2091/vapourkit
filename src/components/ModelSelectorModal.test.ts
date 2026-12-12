@@ -3,7 +3,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import type { ModelFile } from '../electron.d';
 import { groupModels } from '../utils/modelUtils';
-import { ModelSelectorModal, engineMeta, preferredEngine, rebuildInfo, selectionLabel } from './ModelSelectorModal';
+import { ModelSelectorModal, engineMeta, preferredEngine, rebuildInfo, selectionLabel, selectionParts } from './ModelSelectorModal';
 
 const MB = 1024 * 1024;
 const onnx: ModelFile = { id: 'o', name: 'CelFormer v3 60k', path: '/m/packages/cel-1/cel.onnx', precision: 'FP16', backend: 'onnx', modelType: 'vsr', hasEngine: true };
@@ -96,5 +96,17 @@ describe('rebuilding an engine from the picker', () => {
     expect(html.match(/aria-label="Delete this engine"/g)?.length).toBe(3);
     expect(html.match(/>Use<\/button>/g)?.length).toBe(2);
     expect(html.match(/>Rebuild<\/button>/g)?.length).toBe(3);
+  });
+});
+
+describe('the Current Selection bar', () => {
+  it('keeps "engine missing" apart from the name, so the name is what gets cut short', () => {
+    expect(selectionParts('/m/packages/cel-1/cel_fp16_4k.engine', models)).toEqual({ name: 'CelFormer v3 60k', detail: 'FP16 · 240p to 4K', status: 'engine missing' });
+    const html = renderToStaticMarkup(createElement(ModelSelectorModal, {
+      isOpen: true, onClose: () => {}, availableModels: models, backendId: 'tensorrt',
+      onSelectModel: () => {}, onBuildEngine: () => {}, currentSelection: '/m/packages/cel-1/cel_fp16_4k.engine',
+    }));
+    expect(html).toMatch(/<span class="truncate">CelFormer v3 60k<\/span>/);
+    expect(html).toMatch(/<span class="flex-shrink-0 whitespace-pre text-warn-400"> · engine missing<\/span>/);
   });
 });

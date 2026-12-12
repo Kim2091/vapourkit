@@ -97,18 +97,41 @@ function groupHolds(group: ModelGroup, modelPath: string): boolean {
   return samePath(group.key, modelPath) || group.engines.some(engine => samePath(engine.path, modelPath));
 }
 
-/** What the "Current Selection" bar says: the model, and for an engine its precision and size. */
-export function selectionLabel(modelPath: string, models: readonly ModelFile[]): string {
+/**
+ * What the "Current Selection" bar says, in parts: the model's name (which
+ * may be cut short), the engine's precision and size, and whether the file
+ * is missing (which never is).
+ */
+export function selectionParts(modelPath: string, models: readonly ModelFile[]): { name: string; detail?: string; status?: string } {
   const model = models.find(candidate => samePath(candidate.path, modelPath));
   if (!model) {
     // Gone from disk: named as the step names it, and said to be missing.
     const text = stepModelText(modelPath, models);
-    return text.engine ? `${text.name} · ${text.engine} · engine missing` : `${text.name} · not found`;
+    return text.engine ? { name: text.name, detail: text.engine, status: 'engine missing' } : { name: text.name, status: 'not found' };
   }
-  if (model.backend !== 'tensorrt') return modelDisplayName(model);
+  if (model.backend !== 'tensorrt') return { name: modelDisplayName(model) };
   const group = groupModels(models).find(candidate => groupHolds(candidate, modelPath));
   const owner = group?.onnx ?? model;
-  return `${modelDisplayName(owner)} · ${engineSummary(model)}`;
+  return { name: modelDisplayName(owner), detail: engineSummary(model) };
+}
+
+/** The "Current Selection" bar's text in one line. */
+export function selectionLabel(modelPath: string, models: readonly ModelFile[]): string {
+  const parts = selectionParts(modelPath, models);
+  return [parts.name, parts.detail, parts.status].filter(Boolean).join(' · ');
+}
+
+/** The "Current Selection" bar's text: the name gives way first, the status never. */
+function SelectionText({ modelPath, models }: { modelPath: string; models: readonly ModelFile[] }) {
+  const parts = selectionParts(modelPath, models);
+  const full = selectionLabel(modelPath, models);
+  return (
+    <span className="flex items-center min-w-0" title={full}>
+      <span className="truncate">{parts.name}</span>
+      {parts.detail && <span className="flex-shrink-0 whitespace-pre">{` · ${parts.detail}`}</span>}
+      {parts.status && <span className="flex-shrink-0 whitespace-pre text-warn-400">{` · ${parts.status}`}</span>}
+    </span>
+  );
 }
 
 export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
@@ -414,7 +437,7 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
           </>
         }
         current={currentSelection ? {
-          label: selectionLabel(currentSelection, availableModels),
+          label: <SelectionText modelPath={currentSelection} models={availableModels} />,
           clearLabel: 'Clear Selection',
           onClear: handleClearSelection,
         } : null}
