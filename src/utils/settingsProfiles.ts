@@ -8,7 +8,7 @@ import type { Filter, ModelFile, ProfileSettings, QueueItem, SettingsProfile } f
 import { profileEncodingOf, withProfileEncoding } from '../../electron/settingsProfiles';
 import { resolveEncodingArgs } from '../../electron/encodingSettings';
 import { normalizeBackendForCurrentPlatform } from './backends';
-import { getPortableModelName, resolvePortableModelName } from './modelUtils';
+import { getPortableModelName, resolvePortableModelName, samePath } from './modelUtils';
 import { remapStepReferences } from './stepReferences';
 import { fromQueueWorkflow, type WorkflowSettings } from './workflowSettings';
 
@@ -132,11 +132,32 @@ export function profileFingerprint(settings: ProfileSettings): string {
   });
 }
 
-/** The saved profile settings matches, or null when they match none. */
-export function matchingProfile(settings: WorkflowSettings, profiles: readonly SettingsProfile[]): SettingsProfile | null {
+/**
+ * Whether the steps load the engines the profile saved. Only engines that
+ * are installed here count: a profile whose engine this machine lacks was
+ * applied with the nearest one, and still matches; one whose engine is here
+ * no longer matches once a step is switched to another engine of the model.
+ */
+function sameEngines(current: readonly Filter[], saved: readonly Filter[], models: readonly ModelFile[]): boolean {
+  return saved.every((step, index) => {
+    const path = step.modelPath;
+    if (step.filterType !== 'aiModel' || !path || !/\.engine$/i.test(path)) return true;
+    if (!models.some(model => samePath(model.path, path))) return true;
+    const now = current[index]?.modelPath;
+    return !!now && samePath(now, path);
+  });
+}
+
+/**
+ * The saved profile settings matches, or null when they match none. With the
+ * installed models, switching a step to another installed engine of its model
+ * counts as a change.
+ */
+export function matchingProfile(settings: WorkflowSettings, profiles: readonly SettingsProfile[], models: readonly ModelFile[] = []): SettingsProfile | null {
   if (profiles.length === 0) return null;
-  const fingerprint = profileFingerprint(profileSettingsOf(settings));
-  return profiles.find(profile => profileFingerprint(profile.settings) === fingerprint) ?? null;
+  const current = profileSettingsOf(settings);
+  const fingerprint = profileFingerprint(current);
+  return profiles.find(profile => profileFingerprint(profile.settings) === fingerprint && sameEngines(current.filters, profile.settings.filters, models)) ?? null;
 }
 
 /** profile as it is shared: model paths cut down to the model's name, so another machine can find its own copy. */

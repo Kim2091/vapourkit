@@ -573,7 +573,7 @@ function App() {
   // the settings either match a profile or they do not.
   const [lastAppliedProfiles, setLastAppliedProfiles] = useState<Record<string, string>>({});
   const [profilesModal, setProfilesModal] = useState<{ startWithSave: boolean } | null>(null);
-  const activeProfile = useMemo(() => matchingProfile(workflow.view, profiles), [workflow.view, profiles]);
+  const activeProfile = useMemo(() => matchingProfile(workflow.view, profiles, availableModels), [workflow.view, profiles, availableModels]);
   const profileSwitcherState = useMemo(
     () => switcherState(profiles, activeProfile, lastAppliedProfiles[profileContext] ?? null),
     [profiles, activeProfile, lastAppliedProfiles, profileContext],
@@ -582,11 +582,11 @@ function App() {
     const names: Record<string, string> = {};
     if (profiles.length === 0) return names;
     for (const item of queue) {
-      const match = matchingProfile(fromQueueWorkflow(item.workflow, workflow.view), profiles);
+      const match = matchingProfile(fromQueueWorkflow(item.workflow, workflow.view), profiles, availableModels);
       if (match) names[item.id] = match.name;
     }
     return names;
-  }, [queue, profiles, workflow.view]);
+  }, [queue, profiles, workflow.view, availableModels]);
 
   /** The models on disk now, for finding the ones a profile names. */
   const currentModels = useCallback(async (): Promise<ModelFile[]> => {
