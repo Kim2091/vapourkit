@@ -1,5 +1,18 @@
 # Changelog
 
+## Unreleased
+
+### TensorRT engines: build the size you need and switch in one click
+- **Build new engine**, on a model in the model picker, opens the build page for a model you already have, without importing it again. Pick the precision and the video size: **Up to 1080p** (the default, as before), **Up to 4K**, **Only this video's size**, or **Custom**. Larger ranges take longer to build and use more video memory. The trtexec command is still there under **Advanced**.
+- Engines are named for their precision and size, such as `model_fp16_1080p.engine` or `model_fp16_4k.engine`, so several engines of one model sit side by side. Engines you already have keep their names; their size is read from their build record, or shows as "size unknown".
+- The model picker lists each model with its engines under it, with their precision, size, file size and build date. **Use** switches the step to an engine, and the one in use is marked. Each step shows the precision and size it runs at.
+- Vapourkit checks each engine against this PC. An engine built for another GPU, an older TensorRT or vs-mlrt, or another GPU driver shows "Needs rebuild" with the reason and a **Rebuild** button, which builds it again with the same name and settings. It is a warning: the engine can still be used.
+- When a step's engine is missing, a bar under the title bar says so and offers **Rebuild engine** with the engine's old precision and size.
+- Deleting an engine also removes its build record and checks, never the model it was built from. A model folder goes once its last model file is deleted.
+- The edit dialog shows an engine's precision as it was built. To run at another precision, build a new engine. ONNX models keep the precision choice.
+- **Fixed:** BF16 engines, and engines with a size in their name, are grouped under their model and found again by profiles and workflows.
+- The separate "Building TensorRT Engine" window is gone: every build goes through the build page.
+
 ## 2.2.0
 
 ### Profiles: switch between quality setups in one click
