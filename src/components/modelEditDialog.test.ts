@@ -1,13 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { ModelFile } from '../electron.d';
-import { editablePrecisions, formFromModel } from './ModelEditDialog';
+import { builtPrecisionText, editablePrecisions, formFromModel } from './ModelEditDialog';
 
 const onnx: ModelFile = { id: 'a', name: 'A', path: '/m/a.onnx', precision: 'FP16', backend: 'onnx', category: 'Anime', modelType: 'vsr' };
 const engine: ModelFile = { id: 'b', name: 'B', path: '/m/b.engine', precision: 'FP16', backend: 'tensorrt' };
 
 describe('editablePrecisions', () => {
-  it('offers BF16 for a TensorRT engine', () => {
-    expect(editablePrecisions(engine, 'directml')).toEqual(['fp16', 'bf16', 'fp32']);
+  it('offers nothing for a TensorRT engine: its precision was fixed when it was built', () => {
+    expect(editablePrecisions(engine, 'directml')).toEqual([]);
+    expect(builtPrecisionText(engine)).toBe('Built at FP16; build a new engine to change it');
+    expect(builtPrecisionText({ ...engine, engine: { precision: 'bf16', size: { kind: 'static', width: 1280, height: 720 }, fileSize: 1, builtAt: 1, hasBuildRecord: true } }))
+      .toBe('Built at BF16; build a new engine to change it');
   });
 
   it('offers what an ONNX runtime can run for an ONNX file, whatever the app backend', () => {
