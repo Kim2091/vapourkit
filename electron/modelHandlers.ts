@@ -659,7 +659,8 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
         inputName: result.inputName || 'input', // Default to 'input' if not found
         isStatic: result.isStatic,
         inputDataType: result.inputDataType,
-        precision: result.precision
+        precision: result.precision,
+        ...(result.buildPrecisions ? { buildPrecisions: result.buildPrecisions } : {}),
       };
     } catch (error) {
       logger.error('Error validating ONNX model:', error);

@@ -9,7 +9,7 @@ import {
   withBuildChoices,
   type ImportForm,
 } from './engineBuildForm';
-import { freshForm } from './engineBuildForm';
+import { buildablePrecision, freshForm } from './engineBuildForm';
 
 const form = (patch: Partial<ImportForm>): ImportForm => withBuildChoices({ ...DEFAULT_IMPORT_FORM, onnxPath: '/m/packages/cel-1/cel.onnx', modelName: 'cel', ...patch });
 const nameOf = (f: ImportForm) => engineTargetPath(f.onnxPath, f.modelName, f).split('/').pop();
@@ -98,5 +98,13 @@ describe('the form after a build', () => {
     expect(next.videoSize).toEqual({ width: 1920, height: 1080 });
     expect(next.onnxPath).toBe('');
     expect(next.sizeChoice).toBe('1080p');
+  });
+});
+
+describe('the precision a build starts at', () => {
+  it('moves to one the export can be built at', () => {
+    expect(buildablePrecision('fp32', ['fp16'])).toBe('fp16');
+    expect(buildablePrecision('bf16', ['fp16', 'bf16', 'fp32'])).toBe('bf16');
+    expect(buildablePrecision('fp32', null)).toBe('fp32');
   });
 });

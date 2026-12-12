@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest';
 import {
   precisionFromName,
+  buildablePrecisions,
+  exportPrecisionText,
   hasPrecisionSuffix,
   withPrecisionSuffix,
   precisionOf,
@@ -97,5 +99,15 @@ describe('resolveModelPrecision', () => {
   it('answers undefined when nothing is known, leaving the choice to the user', () => {
     expect(resolveModelPrecision({ modelName: '2x_SomeModel' })).toBeUndefined();
     expect(resolveModelPrecision({})).toBeUndefined();
+  });
+});
+
+describe('buildablePrecisions', () => {
+  it('builds an FP16 or BF16 export only at its own precision, and anything else at every one', () => {
+    expect(buildablePrecisions(['float16', 'int64'])).toEqual(['fp16']);
+    expect(buildablePrecisions(['bfloat16'])).toEqual(['bf16']);
+    expect(buildablePrecisions(['float32'])).toEqual(['fp16', 'bf16', 'fp32']);
+    expect(buildablePrecisions(undefined)).toBeUndefined();
+    expect(exportPrecisionText(['fp16'])).toBe('This model was exported at FP16, so it can only be built at FP16.');
   });
 });

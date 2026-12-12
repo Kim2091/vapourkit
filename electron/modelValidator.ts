@@ -6,7 +6,7 @@ import { describeModel, type ModelContract } from './modelContract';
 import { modelPackageFiles } from './modelPackage';
 import type { OnnxGraphInfo } from './onnxGraphInspector';
 import { inspectResolvedOnnxGraph } from './modelGraphResolver';
-import { resolveModelPrecision, precisionFromName, type ModelPrecision } from './modelPrecision';
+import { buildablePrecisions, resolveModelPrecision, precisionFromName, type ModelPrecision } from './modelPrecision';
 
 export interface OnnxModelInfo {
   isValid: boolean;
@@ -20,6 +20,8 @@ export interface OnnxModelInfo {
   inputDataType?: string;
   /** Build precision resolved from the model name and its weights. */
   precision?: ModelPrecision;
+  /** The precisions TensorRT can build this export at; left out when its weights could not be read. */
+  buildPrecisions?: ModelPrecision[];
   /**
    * Set when the model is a valid ONNX graph that ONNX Runtime itself refuses
    * to load - BF16 graphs, mainly. Backends that build an engine from the ONNX
@@ -75,6 +77,7 @@ export class ModelValidator {
         logger.model(`Graph input type: ${graph.inputDataType || 'unknown'}`);
       }
       logger.model(`Build precision: ${precision ? precision.toUpperCase() : 'undetermined'}`);
+      const buildPrecisions = buildablePrecisions(graph?.weightDataTypes);
 
       // Try to load the model with ONNX Runtime
       try {
@@ -174,7 +177,8 @@ export class ModelValidator {
           inputName,
           isStatic,
           inputDataType,
-          precision
+          precision,
+          ...(buildPrecisions ? { buildPrecisions } : {}),
         };
 
       } catch (ortError: any) {
@@ -184,7 +188,7 @@ export class ModelValidator {
         if (graph) {
           const runtimeError = ortError.message || 'Could not load model with ONNX Runtime';
           logger.model(`ONNX Runtime could not load the model (${runtimeError}); using the graph read from the file`);
-          return { isValid: true, contract, compatibilityError, ...graphModelInfo(graph), precision, runtimeError };
+          return { isValid: true, contract, compatibilityError, ...graphModelInfo(graph), precision, ...(buildPrecisions ? { buildPrecisions } : {}), runtimeError };
         }
         logger.error('ONNX Runtime validation failed:', ortError);
         return {

@@ -44,6 +44,8 @@ export interface ImportForm {
   spatialMultiple: number;
   /** The ONNX's own fixed input shape, when it has one; the size choices do not apply then. */
   fixedShape: number[] | null;
+  /** The precisions this export can be built at; null when not known (every one is offered). */
+  buildPrecisions: Array<'fp16' | 'bf16' | 'fp32'> | null;
   /** The loaded video's size, for "only this video's size"; null with no video loaded. */
   videoSize: Dims | null;
   /** Rebuild this engine in place, under its own name; the choices are those it was built with. */
@@ -195,6 +197,7 @@ export const DEFAULT_IMPORT_FORM: ImportForm = withBuildChoices({
   customSize: DEFAULT_CUSTOM_SIZE,
   spatialMultiple: 1,
   fixedShape: null,
+  buildPrecisions: null,
   videoSize: null,
 });
 
@@ -204,4 +207,12 @@ export const DEFAULT_IMPORT_FORM: ImportForm = withBuildChoices({
  */
 export function freshForm(prev: Pick<ImportForm, 'videoSize'>, backend: BackendId): ImportForm {
   return { ...DEFAULT_IMPORT_FORM, backend, videoSize: prev.videoSize };
+}
+
+/** A precision the export can be built at: the one asked for when it can, else the first it can. */
+export function buildablePrecision(
+  wanted: 'fp16' | 'bf16' | 'fp32',
+  allowed: ReadonlyArray<'fp16' | 'bf16' | 'fp32'> | null | undefined,
+): 'fp16' | 'bf16' | 'fp32' {
+  return !allowed || allowed.length === 0 || allowed.includes(wanted) ? wanted : allowed[0];
 }

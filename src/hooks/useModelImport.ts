@@ -5,6 +5,7 @@ import { notify } from '../utils/notifications';
 import {
   DEFAULT_IMPORT_FORM,
   buildRequest,
+  buildablePrecision,
   freshForm,
   paddedSize,
   withBuildChoices,
@@ -84,6 +85,7 @@ export const useModelImport = (
         let detectedModelType: 'vsr' | 'image' | undefined;
         let detectedTemporalFrames: number | undefined;
         let detectedPrecision: 'fp16' | 'bf16' | 'fp32' | undefined;
+        let buildPrecisions: Array<'fp16' | 'bf16' | 'fp32'> | null = null;
         let spatialMultiple = 1;
         let detectionFailed = false;
 
@@ -129,6 +131,7 @@ export const useModelImport = (
             addConsoleLog(`[Model] Detected ${validation.precision.toUpperCase()} precision`);
           }
           if (validation.spatialMultiple) spatialMultiple = validation.spatialMultiple;
+          if (validation.buildPrecisions) buildPrecisions = validation.buildPrecisions;
         } catch (validationError) {
           console.warn('Could not validate ONNX model:', validationError);
           detectionFailed = true;
@@ -136,8 +139,9 @@ export const useModelImport = (
         }
 
         setImportForm(prev => {
-          const useFp32 = detectedPrecision === 'fp32' ? true : detectedPrecision ? false : prev.useFp32;
-          const useBf16 = detectedPrecision === 'bf16' ? true : detectedPrecision ? false : prev.useBf16;
+          const precision = buildablePrecision(detectedPrecision ?? (prev.useFp32 ? 'fp32' : prev.useBf16 ? 'bf16' : 'fp16'), buildPrecisions);
+          const useFp32 = precision === 'fp32';
+          const useBf16 = precision === 'bf16';
           const finalForm = withBuildChoices({
             ...prev,
             onnxPath: result,
@@ -149,6 +153,7 @@ export const useModelImport = (
             useBf16,
             fixedShape: detectedIsStatic && detectedShape && detectedShape.length >= 4 ? detectedShape : null,
             spatialMultiple,
+            buildPrecisions,
             targetEnginePath: undefined,
             detectionFailed,
           });

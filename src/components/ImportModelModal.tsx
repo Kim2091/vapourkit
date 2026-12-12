@@ -2,6 +2,7 @@ import React, { memo } from 'react';
 import { Upload, Info, Loader2, XCircle, FileUp, AlertTriangle, ChevronRight, Hammer } from 'lucide-react';
 import type { ModelImportProgress } from '../electron.d';
 import type { ImportForm } from '../hooks/useModelImport';
+import { exportPrecisionText } from '../../electron/modelPrecision';
 import { engineBaseName, PRESET_MIN, SIZE_PRESETS, sizeFromBuildParams, sizeLabel } from '../../electron/engineCatalog';
 
 const wxh = (dims: { width: number; height: number }) => `${dims.width}x${dims.height}`;
@@ -133,6 +134,10 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
   const buttonText = isRebuild ? 'Rebuild engine' : isBuilding ? 'Build engine' : buildsEngine ? 'Import and build engine' : 'Import model';
   const precision = importForm.useFp32 ? 'fp32' : importForm.useBf16 ? 'bf16' : 'fp16';
   const precisions = backend.importPrecisions;
+  // An FP16 or BF16 export builds only at its own precision (build_trt_engine.py).
+  const precisionLimit = buildsEngine && importForm.buildPrecisions && precisions.some(option => !importForm.buildPrecisions!.includes(option))
+    ? exportPrecisionText(importForm.buildPrecisions)
+    : null;
   const fixedShape = !!importForm.fixedShape && importForm.fixedShape.length >= 4;
   const locked = isImporting || isRebuild;
   const engineName = importForm.targetEnginePath
@@ -253,17 +258,24 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
                   {precision === 'fp32' ? 'FP32: most accurate, slowest' : precision === 'bf16' ? 'BF16: for models that fail or go black at FP16' : 'FP16: fast and accurate for most models (recommended)'}
                 </p>
                 <div className="flex items-center gap-1.5">
-                  {precisions.map(option => (
-                    <button
-                      key={option}
-                      onClick={() => handlePrecisionChange(option)}
-                      disabled={locked}
-                      className={`${OPT} ${precision === option ? OPT_ON : OPT_OFF}`}
-                    >
-                      {option.toUpperCase()}
-                    </button>
-                  ))}
+                  {precisions.map(option => {
+                    const unbuildable = buildsEngine && !!importForm.buildPrecisions && !importForm.buildPrecisions.includes(option);
+                    return (
+                      <button
+                        key={option}
+                        onClick={() => handlePrecisionChange(option)}
+                        disabled={locked || unbuildable}
+                        title={unbuildable && importForm.buildPrecisions ? exportPrecisionText(importForm.buildPrecisions) : undefined}
+                        className={`${OPT} ${precision === option ? OPT_ON : OPT_OFF}`}
+                      >
+                        {option.toUpperCase()}
+                      </button>
+                    );
+                  })}
                 </div>
+                {precisionLimit && (
+                  <p className="text-[11px] text-ink-400 mt-1.5">{precisionLimit}</p>
+                )}
                 {precision === 'bf16' && (
                   <p className="text-[11px] text-ink-500 mt-1.5">{BF16_PRECISION_HINT}</p>
                 )}

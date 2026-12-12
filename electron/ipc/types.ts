@@ -238,6 +238,8 @@ export interface ValidateOnnxModelResult {
    * not enough, since FP16 and BF16 exports keep FP32 inputs.
    */
   precision?: 'fp16' | 'bf16' | 'fp32';
+  /** The precisions TensorRT can build this export at (an FP16 or BF16 export builds only at its own); left out when not known. */
+  buildPrecisions?: Array<'fp16' | 'bf16' | 'fp32'>;
   /** Width and height must be multiples of this, from the model's `.onnx.contract.json`; left out when it does not say. */
   spatialMultiple?: number;
 }

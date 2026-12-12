@@ -86,3 +86,23 @@ export function resolveModelPrecision(source: {
       return undefined;
   }
 }
+
+/**
+ * The precisions TensorRT can build an export at, from the types its weights
+ * are stored in: an FP16 or BF16 export builds only at that precision, as
+ * include/build_trt_engine.py enforces. Undefined when the weights are not
+ * known, in which case every precision is offered.
+ */
+export function buildablePrecisions(weightDataTypes: readonly string[] | undefined): ModelPrecision[] | undefined {
+  if (!weightDataTypes) return undefined;
+  const typed: ModelPrecision[] = [];
+  if (weightDataTypes.includes('float16')) typed.push('fp16');
+  if (weightDataTypes.includes('bfloat16')) typed.push('bf16');
+  return typed.length > 0 ? typed : ['fp16', 'bf16', 'fp32'];
+}
+
+/** Why a precision is not offered for an export, for the build page. */
+export function exportPrecisionText(allowed: readonly ModelPrecision[]): string {
+  const names = allowed.map(precision => precision.toUpperCase());
+  return `This model was exported at ${names.join(' and ')}, so it can only be built at ${names.join(' or ')}.`;
+}

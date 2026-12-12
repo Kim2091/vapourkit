@@ -47,6 +47,14 @@ describe('the build page', () => {
     expect(html).not.toContain('Browse');
   });
 
+  it('turns off the precisions an FP16 export can\'t be built at, and says why', () => {
+    const html = page({ buildPrecisions: ['fp16'] }, 'build');
+    expect(html).toContain('This model was exported at FP16, so it can only be built at FP16.');
+    expect(html).toMatch(/<button[^>]*disabled=""[^>]*title="This model was exported at FP16[^"]*"[^>]*>FP32<\/button>/);
+    expect(html).not.toMatch(/<button[^>]*disabled=""[^>]*>FP16<\/button>/);
+    expect(page({}, 'build')).not.toContain('so it can only be built at');
+  });
+
   it('says what a rebuild replaces, with the choices locked', () => {
     const html = page({ targetEnginePath: '/m/cel_fp16.engine' }, 'build');
     expect(html).toContain('Rebuild engine');

@@ -2,7 +2,7 @@ import { useCallback, type Dispatch, type SetStateAction } from 'react';
 import type { BackendId } from '../electron.d';
 import type { EngineSize } from '../../electron/engineCatalog';
 import { getErrorMessage } from '../types/errors';
-import { DEFAULT_IMPORT_FORM, choicesForSize, withBuildChoices, type ImportForm } from '../utils/engineBuildForm';
+import { DEFAULT_IMPORT_FORM, buildablePrecision, choicesForSize, withBuildChoices, type ImportForm } from '../utils/engineBuildForm';
 
 /** An engine to build from an installed ONNX: a new one, or a rebuild of one that exists (or existed). */
 export interface EngineBuildRequest {
@@ -88,6 +88,7 @@ export function useBackendOperations({
 
     let inputName = 'input'; // Default fallback
     let fixedShape: number[] | null = null;
+    let buildPrecisions: Array<'fp16' | 'bf16' | 'fp32'> | null = null;
     let spatialMultiple = 1;
     let detectionFailed = false;
 
@@ -116,6 +117,7 @@ export function useBackendOperations({
           onLog(`Detected static model with shape: ${fixedShape.join('x')}`);
         }
       }
+      if (validation.buildPrecisions) buildPrecisions = validation.buildPrecisions;
       if (validation.precision) {
         precision = validation.precision;
         onLog(`Detected ${validation.precision.toUpperCase()} precision`);
@@ -128,6 +130,7 @@ export function useBackendOperations({
 
     // A rebuild builds what the engine was: its precision and size.
     if (model.rebuild?.precision) precision = model.rebuild.precision;
+    else precision = buildablePrecision(precision, buildPrecisions);
 
     setImportForm(prev => withBuildChoices({
       ...DEFAULT_IMPORT_FORM,
@@ -141,6 +144,7 @@ export function useBackendOperations({
       backend: defaultBackend,
       displayTag,
       fixedShape,
+      buildPrecisions,
       spatialMultiple,
       videoSize: prev.videoSize,
       detectionFailed,
