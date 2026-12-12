@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   dimsLabel,
+  staleText,
   engineBaseName,
   engineStaleReasons,
   engineTargetPath,
@@ -179,5 +180,17 @@ describe('out-of-date engines', () => {
     expect(sameVersion('11.5.0', '11.5.0.63')).toBe(true);
     expect(sameVersion('11.5.0.63', '11.5.1.2')).toBe(false);
     expect(normalizeGpuUuid('GPU-ABCDEF01-2345-6789-abcd-ef0123456789')).toBe('abcdef0123456789abcdef0123456789');
+  });
+});
+
+describe('staleText', () => {
+  it('fits several reasons on one line and keeps them all for the tooltip', () => {
+    expect(staleText(['gpu'])).toEqual({
+      short: 'Needs rebuild: built for a different GPU',
+      full: 'Needs rebuild: built for a different GPU. It may not run until it is rebuilt.',
+    });
+    const all = staleText(['gpu', 'tensorrt', 'driver']);
+    expect(all.short).toBe('Needs rebuild: GPU, TensorRT and driver changed');
+    expect(all.full).toMatch(/^Needs rebuild: built for a different GPU, TensorRT was updated and GPU driver changed\./);
   });
 });

@@ -269,6 +269,24 @@ export const STALE_REASON_TEXT: Record<EngineStaleReason, string> = {
   driver: 'GPU driver changed',
 };
 
+const STALE_REASON_NOUN: Record<EngineStaleReason, string> = { gpu: 'GPU', tensorrt: 'TensorRT', plugin: 'vs-mlrt', driver: 'driver' };
+
+/** "a, b and c" */
+function listed(items: readonly string[]): string {
+  return items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`;
+}
+
+/**
+ * Why an engine needs rebuilding, short enough for one line ("built for a
+ * different GPU", "GPU, TensorRT and driver changed"), and in full for its
+ * tooltip.
+ */
+export function staleText(reasons: readonly EngineStaleReason[]): { short: string; full: string } {
+  const full = `Needs rebuild: ${listed(reasons.map(reason => STALE_REASON_TEXT[reason]))}. It may not run until it is rebuilt.`;
+  if (reasons.length === 1) return { short: `Needs rebuild: ${STALE_REASON_TEXT[reasons[0]]}`, full };
+  return { short: `Needs rebuild: ${listed(reasons.map(reason => STALE_REASON_NOUN[reason]))} changed`, full };
+}
+
 /** What this machine runs now, as far as it could be found out; anything unknown is not compared. */
 export interface CurrentRuntime {
   /** The installed TensorRT Python package's version. */

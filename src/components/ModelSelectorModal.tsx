@@ -13,7 +13,7 @@ import {
   type ModelGroup,
 } from '../utils/modelUtils';
 import { getBackendDescriptor } from '../utils/backends';
-import { STALE_REASON_TEXT, type EngineStaleReason } from '../../electron/engineCatalog';
+import { staleText, type EngineStaleReason } from '../../electron/engineCatalog';
 import { PickerChip, PickerModal, PickerRow, PickerSidebarSection } from './PickerModal';
 import { groupByCategories, matchesQuery } from './pickerFilters';
 import { useFavoritesAndRecents } from './useFavoritesAndRecents';
@@ -534,13 +534,14 @@ const ModelItem = memo<ModelItemProps>(({
             const inUse = samePath(engine.path, currentSelection);
             const reasons = stale[engine.path] ?? [];
             const needsRebuild = reasons.length > 0;
+            const staleNote = needsRebuild ? staleText(reasons) : null;
             const rebuild = rebuildInfo(engine, group.onnx !== null);
             return (
               <div
                 key={engine.path}
                 className={`flex items-center gap-2 h-[26px] pl-1.5 pr-0.5 rounded text-[11px] ${inUse ? 'bg-accent-500/10' : 'hover:bg-ink-850 cursor-pointer'}`}
                 onClick={() => { if (!inUse) onUseEngine(engine); }}
-                title={engine.path}
+                title={staleNote?.full}
               >
                 {needsRebuild
                   ? <AlertTriangle className="w-3 h-3 text-warn-400 flex-shrink-0" aria-label="Needs rebuild" />
@@ -549,10 +550,9 @@ const ModelItem = memo<ModelItemProps>(({
                   {engineSummary(engine)}
                 </span>
                 <span className="w-[130px] flex-shrink-0 truncate text-ink-500 tabular-nums">{engineMeta(engine)}</span>
-                <span className="flex-1 min-w-0 truncate">
-                  {needsRebuild
-                    ? <span className="text-warn-300">Needs rebuild: {reasons.map(reason => STALE_REASON_TEXT[reason]).join(', ')}</span>
-                    : inUse && <span className="font-medium text-accent-400">In use</span>}
+                <span className="flex-1 min-w-0 flex items-center gap-2">
+                  {inUse && <span className="font-medium text-accent-400 flex-shrink-0">In use</span>}
+                  {staleNote && <span className="text-warn-300 truncate">{staleNote.short}</span>}
                 </span>
                 <span className="flex items-center justify-end gap-1 flex-shrink-0">
                   {inUse ? (
