@@ -262,7 +262,7 @@ class ModelRuntimeTests(unittest.TestCase):
     def test_size_outside_the_profile_names_the_range_and_rebuild_remedy(self):
         engine = self.engine()
         with patch.object(runtime, 'raw_model', side_effect=AssertionError('Must not run')):
-            with self.assertRaisesRegex(RuntimeError, r'accepts 64x64 to 1920x1080 .* sends 3840x2160.*Rebuild the engine'):
+            with self.assertRaisesRegex(RuntimeError, r'accepts 64x64 to 1920x1080 .* sends 3840x2160.*Pick an engine that covers this size in the model picker, build one'):
                 runtime.load_model(types.SimpleNamespace(width=3840, height=2160), engine, 2)
 
     def test_engine_without_manifest_finds_its_onnx_through_precision_and_size_tags(self):
