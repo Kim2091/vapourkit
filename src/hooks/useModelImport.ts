@@ -6,6 +6,7 @@ import {
   DEFAULT_IMPORT_FORM,
   buildRequest,
   buildablePrecision,
+  failureSummary,
   freshForm,
   paddedSize,
   withBuildChoices,
@@ -251,7 +252,7 @@ export const useModelImport = (
         notify.success('Model Built', 'Model built successfully!');
       } else if (progress.type === 'error') {
         setIsImporting(false);
-        notify.error('Model Build Failed', progress.message);
+        notify.error('Model Build Failed', failureSummary(progress.message));
       }
     };
 
@@ -277,7 +278,7 @@ export const useModelImport = (
         notify.success('Model Imported', 'Model imported successfully!');
       } else if (progress.type === 'error') {
         setIsImporting(false);
-        notify.error('Model Import Failed', progress.message);
+        notify.error('Model Import Failed', failureSummary(progress.message));
       }
     };
 

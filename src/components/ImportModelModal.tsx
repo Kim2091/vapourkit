@@ -6,7 +6,7 @@ import { exportPrecisionText } from '../../electron/modelPrecision';
 import { engineBaseName, PRESET_MIN, SIZE_PRESETS, sizeFromBuildParams, sizeLabel } from '../../electron/engineCatalog';
 
 const wxh = (dims: { width: number; height: number }) => `${dims.width}x${dims.height}`;
-import { engineSizeFor, type CustomSize, type SizeChoice } from '../utils/engineBuildForm';
+import { engineSizeFor, failureSummary, type CustomSize, type SizeChoice } from '../utils/engineBuildForm';
 import { getBackendDescriptor } from '../utils/backends';
 import { BF16_PRECISION_HINT } from '../utils/precisionHints';
 import { ModalSectionHeader } from './ModalSectionHeader';
@@ -15,7 +15,7 @@ import { InstallFailureDetails } from './InstallFailureDetails';
 
 /** A failed import's message without the "Import failed:" the line above already says. */
 export function importErrorSummary(message: string): string {
-  return message.replace(/^Import failed:\s*/, '');
+  return failureSummary(message);
 }
 
 const SIZE_OPTIONS: ReadonlyArray<{ id: SizeChoice; label: string }> = [
@@ -462,7 +462,7 @@ export const ImportModelModal = memo<ImportModelModalProps>(({
               <>
                 <p className="text-bad-400 text-[11.5px] leading-relaxed mt-1.5 flex items-start gap-1.5">
                   <XCircle className="w-3.5 h-3.5 flex-shrink-0 mt-0.5" />
-                  <span className="min-w-0 whitespace-pre-wrap break-words">{importErrorSummary(importProgress.message).replace(/^Initialization failed:\s*/, '')}</span>
+                  <span className="min-w-0 whitespace-pre-wrap break-words">{importErrorSummary(importProgress.message)}</span>
                 </p>
                 {/* The builder's output stays behind Details: the sentence above is what most people need. */}
                 <InstallFailureDetails failure={{ summary: importProgress.message, evidence: importProgress.details }} />

@@ -216,3 +216,8 @@ export function buildablePrecision(
 ): 'fp16' | 'bf16' | 'fp32' {
   return !allowed || allowed.length === 0 || allowed.includes(wanted) ? wanted : allowed[0];
 }
+
+/** A failed build's or import's message without the "Import failed:" or "Initialization failed:" the main process puts first. */
+export function failureSummary(message: string): string {
+  return message.replace(/^(?:Import|Initialization) failed:\s*/, '');
+}

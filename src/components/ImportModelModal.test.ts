@@ -12,6 +12,8 @@ describe('a failed import in the Import dialog', () => {
   it('leads with the plain sentence, without repeating "Import failed"', () => {
     expect(importErrorSummary(message)).toBe('This model uses a tensor with 9 dimensions, and TensorRT can only run tensors with up to 8.');
     expect(importErrorSummary('Model build cancelled')).toBe('Model build cancelled');
+    expect(importErrorSummary('Initialization failed: Your GPU ran out of video memory building for up to 4K. Try Up to 1080p, or a smaller custom size.'))
+      .toBe('Your GPU ran out of video memory building for up to 4K. Try Up to 1080p, or a smaller custom size.');
   });
 
   it('keeps the build log behind Details, closed until opened', () => {
