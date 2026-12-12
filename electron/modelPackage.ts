@@ -5,6 +5,7 @@ import { createReadStream } from 'fs';
 import { describeModel, parseModelDescriptor } from './modelContract';
 import { inspectOnnxGraph } from './onnxGraphInspector';
 import { inspectResolvedOnnxGraph } from './modelGraphResolver';
+import { onnxStemCandidates } from './engineCatalog';
 
 export async function fileDigest(file: string): Promise<string> {
   const hash = createHash('sha256');
@@ -107,26 +108,107 @@ export async function listEngineFiles(root: string): Promise<string[]> {
   return engines.sort();
 }
 
+/** Files an engine owns beside it: its build record, contract and the last failed validation's report. */
+export const ENGINE_SIDECARS = ['.json', '.contract.json', '.validation-report.json'] as const;
+
+async function removeIfFile(file: string): Promise<void> {
+  if ((await fs.lstat(file).catch(() => null))?.isFile()) await fs.remove(file);
+}
+
+/** Deletes one engine file and the sidecars it owns. Never touches its ONNX. */
+export async function deleteEngineFile(enginePath: string): Promise<void> {
+  await fs.unlink(enginePath);
+  for (const suffix of ENGINE_SIDECARS) await removeIfFile(enginePath + suffix);
+}
+
 /**
- * Deletes every engine listEngineFiles finds, with the build manifest beside
- * it (`<engine>.json`). Leaves ONNX files, weights and everything else alone.
+ * Deletes every engine listEngineFiles finds, with the sidecars beside it
+ * (`<engine>.json` and the rest). Leaves ONNX files, weights and everything
+ * else alone.
  */
 export async function deleteEngineFiles(root: string, onDeleted?: (file: string) => void): Promise<number> {
   const engines = await listEngineFiles(root);
   for (const file of engines) {
-    const enginePath = path.join(root, file);
-    await fs.remove(enginePath);
-    const manifest = `${enginePath}.json`;
-    if ((await fs.lstat(manifest).catch(() => null))?.isFile()) await fs.remove(manifest);
+    await deleteEngineFile(path.join(root, file));
     onDeleted?.(file);
   }
   return engines.length;
 }
-/** True when an ONNX has a built engine beside it, named `<stem>.engine` or `<stem>_<precision>.engine`. */
+
+/**
+ * Deletes a model file the user chose to delete. An engine goes with its
+ * sidecars and nothing else. An ONNX goes with its contract; when it was the
+ * last model in an imported package (`packages/<name>-<id>/`), the package
+ * folder (its weights) goes too. Returns whether the package was removed.
+ * `file` must already be checked to be inside root (assertFileInsideDir).
+ */
+export async function deleteModelFile(root: string, file: string): Promise<{ removedPackage: boolean }> {
+  if (/\.engine$/i.test(file)) {
+    await deleteEngineFile(file);
+    return { removedPackage: false };
+  }
+  await fs.unlink(file);
+  await removeIfFile(file + '.contract.json');
+  const dir = path.resolve(path.dirname(file));
+  if (path.dirname(dir) === path.resolve(root, 'packages') && (await listModelFiles(dir)).length === 0) {
+    await removeImportedPackage(file, root);
+    return { removedPackage: true };
+  }
+  return { removedPackage: false };
+}
+
+/**
+ * True when an ONNX has a built engine beside it, by name: `<stem>.engine`,
+ * `<stem>_<precision>.engine` or `<stem>_<precision>_<size>.engine`
+ * (engineCatalog.ts). Engines with a build record are paired by it instead
+ * (pairEnginesWithSources).
+ */
 export function hasBuiltEngine(onnxFile: string, engineFiles: readonly string[]): boolean {
   const stem = onnxFile.replace(/\\/g, '/').replace(/\.onnx$/i, '');
-  const engines = new Set(engineFiles.map(file => file.replace(/\\/g, '/')));
-  return ['', '_fp16', '_fp32', '_bf16'].some(suffix => engines.has(`${stem}${suffix}.engine`));
+  return engineFiles.some(file => {
+    const engine = file.replace(/\\/g, '/').replace(/\.engine$/i, '');
+    const slash = engine.lastIndexOf('/');
+    const dir = engine.slice(0, slash + 1);
+    return onnxStemCandidates(engine.slice(slash + 1)).some(candidate => dir + candidate === stem);
+  });
+}
+
+/** An engine's build record and the ONNX it came from, as found by pairEnginesWithSources. */
+export interface EngineSource {
+  /** The ONNX, relative to root like the engine; undefined when none is found. */
+  source?: string;
+  /** The engine's `<engine>.json` build record, or null without one. */
+  manifest: Record<string, unknown> | null;
+}
+
+/**
+ * The ONNX each engine was built from, for the model files under root
+ * (listModelFiles): the source its build record names when that ONNX is
+ * there, else the first ONNX in the same folder its name pairs with.
+ */
+export async function pairEnginesWithSources(root: string, files: readonly string[]): Promise<Map<string, EngineSource>> {
+  const norm = (file: string) => file.replace(/\\/g, '/');
+  const onnx = new Map(files.filter(file => /\.onnx$/i.test(file)).map(file => [norm(file), file]));
+  const result = new Map<string, EngineSource>();
+  for (const engine of files.filter(file => /\.engine$/i.test(file))) {
+    const raw: unknown = await fs.readJson(path.join(root, engine + '.json')).catch(() => null);
+    const manifest = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : null;
+    let source: string | undefined;
+    if (typeof manifest?.sourceRelative === 'string') {
+      const relative = norm(path.relative(root, path.resolve(root, path.dirname(engine), manifest.sourceRelative)));
+      source = onnx.get(relative);
+    }
+    if (!source) {
+      const stem = norm(engine).replace(/\.engine$/i, '');
+      const slash = stem.lastIndexOf('/');
+      for (const candidate of onnxStemCandidates(stem.slice(slash + 1))) {
+        source = onnx.get(`${stem.slice(0, slash + 1)}${candidate}.onnx`);
+        if (source) break;
+      }
+    }
+    result.set(engine, { source, manifest });
+  }
+  return result;
 }
 
 /** What an import added before its engine build, so a failed one can take it back. */

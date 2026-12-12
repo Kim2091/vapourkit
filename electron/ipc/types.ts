@@ -3,9 +3,10 @@
 // Types that cross the IPC boundary (contract.ts), kept in a module with no
 // imports: the renderer's type check reads whatever the contract imports, and
 // should not have to read the main process to do it. The modules that
-// produce these values re-export them. (The one import below is a type from a
-// module that imports nothing either.)
+// produce these values re-export them. (The imports below are types from
+// small modules that import nothing from the rest of the main process.)
 
+import type { EngineSize } from '../engineCatalog';
 import type { ModelContract } from '../modelContract';
 
 export interface UpdateInfo {
@@ -180,6 +181,24 @@ export interface ModelFile {
   displayTag?: string;
   description?: string;
   category?: string | string[];
+  /** A built TensorRT engine's details (backend 'tensorrt' only). */
+  engine?: EngineDetails;
+}
+
+/** What is known about a built engine, from its build record and its file. */
+export interface EngineDetails {
+  /** The precision it was built at: its build record's, else its name's. */
+  precision?: 'fp16' | 'bf16' | 'fp32';
+  /** The input sizes it takes: from its build record, else from its name; null when neither says. */
+  size: EngineSize | null;
+  /** Bytes on disk. */
+  fileSize: number;
+  /** When the engine file was written (ms since the epoch). */
+  builtAt: number;
+  /** The ONNX it was built from, when it is installed. */
+  sourceOnnxPath?: string;
+  /** Whether it has a build record (`<engine>.json`); engines from older versions do not. */
+  hasBuildRecord: boolean;
 }
 
 /** An ONNX model with no TensorRT engine built for it yet. */

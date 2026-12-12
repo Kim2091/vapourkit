@@ -487,8 +487,14 @@ def source_model(engine_path, manifest):
     if manifest and isinstance(manifest.get('sourceRelative'), str):
         candidates.append(engine_path.parent / manifest['sourceRelative'])
     candidates.append(engine_path.with_suffix('.onnx'))
-    candidates.append(Path(re.sub(r'_(fp16|fp32|bf16)\.engine$', '.onnx', str(engine_path), flags=re.IGNORECASE)))
-    return next((c for c in candidates if c.is_file()), None)
+    # Engine names end in the build precision and, since size tags, the size
+    # range: foo_fp16_1080p.engine comes from foo_fp16.onnx or foo.onnx
+    # (electron/engineCatalog.ts onnxStemCandidates).
+    size = r'(?:\d+p|4k|\d+x\d+(?:-\d+x\d+)?)(?:-static)?'
+    name = str(engine_path)
+    candidates.append(Path(re.sub(r'_(fp16|fp32|bf16)_' + size + r'\.engine$', r'_\1.onnx', name, flags=re.IGNORECASE)))
+    candidates.append(Path(re.sub(r'_(fp16|fp32|bf16)(?:_' + size + r')?\.engine$', '.onnx', name, flags=re.IGNORECASE)))
+    return next((c for c in candidates if c.is_file() and c.suffix.lower() == '.onnx'), None)
 
 
 def model_descriptor(source):

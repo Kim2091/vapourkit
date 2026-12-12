@@ -4,7 +4,7 @@ import * as path from 'path';
 import * as os from 'os';
 vi.mock('./logger', () => ({ logger: { model: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 import { inspectOnnxGraph } from './onnxGraphInspector';
-import { deleteEngineFiles, hasBuiltEngine, importModelPackage, listEngineFiles, modelPackageFiles, listModelFiles, removeImportedPackage, undoImport } from './modelPackage';
+import { deleteEngineFiles, deleteModelFile, hasBuiltEngine, importModelPackage, listEngineFiles, modelPackageFiles, listModelFiles, pairEnginesWithSources, removeImportedPackage, undoImport } from './modelPackage';
 const varint = (n: number): Buffer => { const b: number[] = []; do { b.push((n & 127) | (n > 127 ? 128 : 0)); n = Math.floor(n / 128); } while (n); return Buffer.from(b); };
 const field = (n: number, b: Buffer) => Buffer.concat([varint(n * 8 + 2), varint(b.length), b]);
 const str = (n: number, s: string) => field(n, Buffer.from(s));
@@ -64,6 +64,55 @@ describe('built engine pairing', () => {
     expect(hasBuiltEngine('packages/cat-1-abc/cat-1.onnx', ['packages/cat-1-abc/cat-1_bf16.engine'])).toBe(true);
     expect(hasBuiltEngine('packages/cat-1-abc/cat-1.onnx', ['cat-1_fp16.engine', 'packages/other/cat-1_fp16.engine'])).toBe(false);
     expect(hasBuiltEngine('m.onnx', [])).toBe(false);
+  });
+  it('pairs engines named with their size too', () => {
+    expect(hasBuiltEngine('m.onnx', ['m_fp16_1080p.engine'])).toBe(true);
+    expect(hasBuiltEngine('m_fp16.onnx', ['m_fp16_4k.engine'])).toBe(true);
+    expect(hasBuiltEngine('m_fp32.onnx', ['m_fp32_fp16_720p-static.engine'])).toBe(true);
+    expect(hasBuiltEngine('m.onnx', ['m_bf16_480x480-2560x1440.engine'])).toBe(true);
+    expect(hasBuiltEngine('m.onnx', ['other_fp16_1080p.engine', 'sub/m_fp16_1080p.engine'])).toBe(false);
+  });
+});
+describe('deleting a model', () => {
+  it('takes an engine with the sidecars it owns, and leaves its ONNX', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vk-delete-')); dirs.push(root);
+    const pkg = path.join(root, 'packages', 'net-0123456789abcdef');
+    const files = ['net.onnx', 'net.onnx.contract.json', 'weights.bin', 'net_fp16_1080p.engine', 'net_fp16_1080p.engine.json',
+      'net_fp16_1080p.engine.validation-report.json', 'net_fp16_4k.engine', 'net_fp16_4k.engine.json'];
+    for (const file of files) await fs.outputFile(path.join(pkg, file), 'x');
+    expect(await deleteModelFile(root, path.join(pkg, 'net_fp16_1080p.engine'))).toEqual({ removedPackage: false });
+    expect((await fs.readdir(pkg)).sort()).toEqual(['net.onnx', 'net.onnx.contract.json', 'net_fp16_4k.engine', 'net_fp16_4k.engine.json', 'weights.bin']);
+  });
+  it('removes an imported package with its last model, and keeps one that still has an engine', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vk-delete-')); dirs.push(root);
+    const pkg = path.join(root, 'packages', 'net-0123456789abcdef');
+    for (const file of ['net.onnx', 'net.onnx.contract.json', 'weights.bin', 'net_fp16.engine']) await fs.outputFile(path.join(pkg, file), 'x');
+    expect(await deleteModelFile(root, path.join(pkg, 'net.onnx'))).toEqual({ removedPackage: false });
+    expect((await fs.readdir(pkg)).sort()).toEqual(['net_fp16.engine', 'weights.bin']);
+    expect(await deleteModelFile(root, path.join(pkg, 'net_fp16.engine'))).toEqual({ removedPackage: false });
+    await fs.outputFile(path.join(pkg, 'net.onnx'), 'x');
+    expect(await deleteModelFile(root, path.join(pkg, 'net.onnx'))).toEqual({ removedPackage: true });
+    expect(await fs.pathExists(pkg)).toBe(false);
+    // A model at the top of the models folder never takes the folder with it.
+    for (const file of ['top.onnx', 'top.onnx.contract.json', 'keep.bin']) await fs.outputFile(path.join(root, file), 'x');
+    expect(await deleteModelFile(root, path.join(root, 'top.onnx'))).toEqual({ removedPackage: false });
+    expect(await fs.readdir(root)).toEqual(expect.arrayContaining(['keep.bin', 'packages']));
+  });
+});
+describe('pairing engines with their ONNX', () => {
+  it('trusts the build record, and pairs older engines by name', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'vk-pair-')); dirs.push(root);
+    for (const file of ['net.onnx', 'net_fp16.onnx', 'net_fp16_1080p.engine', 'net_bf16.engine', 'lost_fp16.engine', 'packages/p-1/net.onnx', 'packages/p-1/net_fp32_4k.engine']) {
+      await fs.outputFile(path.join(root, file), 'x');
+    }
+    // The record says this one came from net.onnx, which a name alone could not tell from net_fp16.onnx.
+    await fs.writeJson(path.join(root, 'net_fp16_1080p.engine.json'), { schema: 1, sourceRelative: 'net.onnx', precision: 'fp16' });
+    const files = await listModelFiles(root);
+    const pairs = await pairEnginesWithSources(root, files);
+    expect(pairs.get('net_fp16_1080p.engine')).toMatchObject({ source: 'net.onnx', manifest: { precision: 'fp16' } });
+    expect(pairs.get('net_bf16.engine')).toEqual({ source: 'net.onnx', manifest: null });
+    expect(pairs.get('lost_fp16.engine')).toEqual({ source: undefined, manifest: null });
+    expect(pairs.get(path.join('packages', 'p-1', 'net_fp32_4k.engine'))?.source).toBe(path.join('packages', 'p-1', 'net.onnx'));
   });
 });
 describe('engine files', () => {

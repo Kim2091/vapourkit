@@ -60,6 +60,7 @@ import type { AvsImportResult, AvsPluginsState } from '../avsPluginsTypes';
 import type { ComponentSnapshot } from '../componentCatalog';
 import type { ProfileReport } from '../profileReport';
 import type { SettingsProfile } from '../settingsProfiles';
+import type { EngineStaleReason } from '../engineCatalog';
 
 type Args = z.ZodTuple<readonly z.ZodTypeAny[], null>;
 
@@ -215,7 +216,11 @@ const engineBuild = {
   useCustomTrtexecParams: z.boolean().optional(),
   customTrtexecParams: z.string().optional(),
 };
-const initializeModelParams = z.object(engineBuild);
+const initializeModelParams = z.object({
+  ...engineBuild,
+  /** Rebuild this engine in place (same name), instead of naming a new one from precision and size. */
+  targetEnginePath: z.string().min(1).optional(),
+});
 const importModelParams = z.object({
   ...engineBuild,
   /** Resolved by resolveProvider, which falls back for unknown names. */
@@ -504,6 +509,8 @@ export const ipcContract = {
     category: modelCategory,
     createdAt: z.string(),
   }).partial()]))<{ success: boolean; error?: string }>(),
+  /** Engines that should be rebuilt on this machine, by path, with the reasons (engineCatalog.ts). */
+  checkEngines: def('check-engines', none)<Record<string, EngineStaleReason[]>>(),
   deleteModel: def('delete-model', z.tuple([z.string().min(1), z.string().min(1)]))<{ success: boolean; error?: string }>(),
   renameModel: def('rename-model', z.tuple([z.string().min(1), z.string().min(1), z.string().min(1)]))<{ success: boolean; newPath?: string; newId?: string; error?: string }>(),
   getModelCategories: def('get-model-categories', none)<string[]>(),

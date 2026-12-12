@@ -265,6 +265,17 @@ class ModelRuntimeTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, r'accepts 64x64 to 1920x1080 .* sends 3840x2160.*Rebuild the engine'):
                 runtime.load_model(types.SimpleNamespace(width=3840, height=2160), engine, 2)
 
+    def test_engine_without_manifest_finds_its_onnx_through_precision_and_size_tags(self):
+        for onnx_name, engine_name, found in (('net.onnx', 'net_fp16.engine', True), ('net.onnx', 'net_bf16_1080p.engine', True),
+                                              ('net_fp16.onnx', 'net_fp16_4k.engine', True), ('net_fp32.onnx', 'net_fp32_fp16_720p-static.engine', True),
+                                              ('net.onnx', 'net_fp16_480x480-2560x1440.engine', True), ('other.onnx', 'net_fp16_1080p.engine', False)):
+            with self.subTest(engine=engine_name):
+                folder = self.root / engine_name.replace('.', '_')
+                folder.mkdir()
+                (folder / onnx_name).write_bytes(b'x')
+                (folder / engine_name).write_bytes(b'x')
+                self.assertEqual(runtime.source_model(folder / engine_name, None), folder / onnx_name if found else None)
+
     def test_engine_without_manifest_retries_the_other_float_format(self):
         engine = self.engine('legacy_fp16.engine', profile=None)
         class Error(Exception): pass

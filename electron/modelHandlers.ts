@@ -1,6 +1,6 @@
 import { sendEvent } from './ipc/send';
 import { modelMetadataKey } from './modelIdentity';
-import { hasBuiltEngine, importModelPackage, listModelFiles, removeImportedPackage, undoImport, type ImportedModel } from './modelPackage';
+import { deleteModelFile, importModelPackage, listModelFiles, pairEnginesWithSources, removeImportedPackage, undoImport, type ImportedModel } from './modelPackage';
 import { describeModel } from './modelContract';
 import { inspectResolvedOnnxGraph } from './modelGraphResolver';
 import { BrowserWindow } from 'electron';
@@ -15,6 +15,10 @@ import { sendModelImportProgress } from './ipcUtilities';
 import { handleContract } from './ipc/handle';
 import { resolveProvider } from './providers/registry';
 import { precisionOf, withPrecisionSuffix } from './modelPrecision';
+import { engineStaleReasons, engineTargetPath, parseEngineName, precisionFromManifest, sizeFromManifest, sizeFromTag } from './engineCatalog';
+import { currentEngineRuntime } from './engineRuntime';
+import { getGpuChoice } from './gpuSelection';
+import type { EngineDetails } from './ipc/types';
 import { EngineBuildError } from './engineBuildFailure';
 import type { EngineBuildParams, InferenceProvider, ModelBuildJob } from './providers/types';
 
@@ -103,46 +107,53 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
       const files = await listModelFiles(PATHS.MODELS);
       const engineFiles = files.filter(f => f.endsWith('.engine'));
       const onnxFiles = files.filter(f => f.endsWith('.onnx'));
-      
-      // Build a set of ONNX basenames that have corresponding engines
-      // Engine naming (withPrecisionSuffix): modelname.onnx -> modelname_fp16.engine,
-      // modelname_fp32.onnx at FP16 -> modelname_fp32_fp16.engine
-      const onnxBasenamesWithEngines = new Set<string>();
-      for (const engineFile of engineFiles) {
-        const engineBaseName = path.basename(engineFile, '.engine');
-        onnxBasenamesWithEngines.add(modelMetadataKey(engineFile, PATHS.MODELS));
-        // Engine files have doubled precision suffix, e.g., model_fp16_fp16.engine
-        // Try to find the corresponding ONNX basename
-        const match = engineBaseName.match(/^(.+)_(fp16|fp32|bf16)$/i);
-        if (match) {
-          onnxBasenamesWithEngines.add(modelMetadataKey(path.join(path.dirname(engineFile), match[1] + '.onnx'), PATHS.MODELS));
-        }
-      }
+      // Each engine's build record and the ONNX it came from (its record's
+      // source, else name pairing: modelname.onnx -> modelname_fp16_1080p.engine).
+      const sources = await pairEnginesWithSources(PATHS.MODELS, files);
+      const onnxWithEngines = new Set([...sources.values()].flatMap(entry => entry.source ? [entry.source] : []));
+
+      const precisionLabel = (precision: string | undefined) => precision?.toUpperCase();
 
       // Include both .engine files (for TensorRT) and .onnx files (for DirectML)
+      const engines = await Promise.all(engineFiles.map(async file => {
+        const metadataId = modelMetadataKey(file, PATHS.MODELS);
+        const id = `${metadataId}::engine`;
+        const metadata = configManager.getModelMetadata(metadataId);
+        const enginePath = path.join(PATHS.MODELS, file);
+        const { source, manifest } = sources.get(file) ?? { manifest: null };
+        const stat = await fs.stat(enginePath).catch(() => null);
+        const named = parseEngineName(path.basename(file, '.engine'));
+        const precision = precisionFromManifest(manifest) ?? (metadata ? precisionOf(metadata.useFp32, metadata.useBf16) : named.precision);
+        const engine: EngineDetails = {
+          precision,
+          size: sizeFromManifest(manifest) ?? (named.sizeTag ? sizeFromTag(named.sizeTag) : null),
+          fileSize: stat?.size ?? 0,
+          builtAt: stat?.mtimeMs ?? 0,
+          ...(source ? { sourceOnnxPath: path.join(PATHS.MODELS, source) } : {}),
+          hasBuildRecord: manifest !== null,
+        };
+        return {
+          id,
+          metadataId,
+          name: path.basename(file, path.extname(file)),
+          path: enginePath,
+          // The build record says what the engine is; the settings only what was asked for.
+          precision: precisionLabel(precision) ?? 'FP16',
+          backend: 'tensorrt' as const,
+          modelType: metadata?.modelType || 'image',
+          displayTag: metadata?.displayTag,
+          description: metadata?.description,
+          category: metadata?.category,
+          engine,
+        };
+      }));
       const models = [
-        ...engineFiles.map(file => {
-          const metadataId = modelMetadataKey(file, PATHS.MODELS);
-          const id = `${metadataId}::engine`;
-          const metadata = configManager.getModelMetadata(metadataId);
-          return {
-            id,
-            metadataId,
-            name: path.basename(file, path.extname(file)),
-            path: path.join(PATHS.MODELS, file),
-            precision: metadata?.useFp32 ? 'FP32' : metadata?.useBf16 ? 'BF16' : 'FP16',
-            backend: 'tensorrt' as const,
-            modelType: metadata?.modelType || 'image',
-            displayTag: metadata?.displayTag,
-            description: metadata?.description,
-            category: metadata?.category
-          };
-        }),
+        ...engines,
         ...onnxFiles.map(file => {
           const metadataId = modelMetadataKey(file, PATHS.MODELS);
           const id = `${metadataId}::onnx`;
           const metadata = configManager.getModelMetadata(metadataId);
-          const hasEngine = onnxBasenamesWithEngines.has(metadataId);
+          const hasEngine = onnxWithEngines.has(file);
           
           return {
             id,
@@ -168,6 +179,34 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
     }
   });
 
+  handleContract('checkEngines', async () => {
+    try {
+      const files = await listModelFiles(PATHS.MODELS).catch(() => [] as string[]);
+      const sources = await pairEnginesWithSources(PATHS.MODELS, files);
+      const recorded = [...sources.entries()].flatMap(([file, entry]) => entry.manifest?.runtime ? [[file, entry.manifest.runtime] as const] : []);
+      if (recorded.length === 0) return {};
+      const pluginPaths = recorded.flatMap(([, runtime]) => {
+        const plugin = (runtime as { plugin?: { path?: unknown } }).plugin;
+        return typeof plugin?.path === 'string' ? [plugin.path] : [];
+      });
+      const current = await currentEngineRuntime({
+        sitePackages: PATHS.SITE_PACKAGES,
+        chosenCudaUuid: getGpuChoice()?.cudaUuid,
+        pluginPaths,
+      });
+      const result: Record<string, ReturnType<typeof engineStaleReasons>> = {};
+      for (const [file, runtime] of recorded) {
+        const reasons = engineStaleReasons(runtime, current);
+        if (reasons.length > 0) result[path.join(PATHS.MODELS, file)] = reasons;
+      }
+      if (Object.keys(result).length > 0) logger.info(`Engines to rebuild on this machine: ${Object.entries(result).map(([file, reasons]) => `${path.basename(file)} (${reasons.join(', ')})`).join('; ')}`);
+      return result;
+    } catch (error) {
+      logger.warn(`Could not check engines: ${error instanceof Error ? error.message : String(error)}`);
+      return {};
+    }
+  });
+
   handleContract('getUninitializedModels', async () => {
     logger.info('Getting uninitialized models');
     try {
@@ -175,11 +214,12 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
       
       const files = await listModelFiles(PATHS.MODELS);
       const onnxFiles = files.filter(f => f.endsWith('.onnx'));
-      const engineFiles = files.filter(f => f.endsWith('.engine'));
+      const sources = await pairEnginesWithSources(PATHS.MODELS, files);
+      const built = new Set([...sources.values()].flatMap(entry => entry.source ? [entry.source] : []));
       
-      // Find ONNX models without corresponding engine files
+      // Find ONNX models without an engine built from them
       const uninitializedModels = onnxFiles
-        .filter(onnxFile => !hasBuiltEngine(onnxFile, engineFiles))
+        .filter(onnxFile => !built.has(onnxFile))
         .map(file => {
           const modelName = path.basename(file, '.onnx');
           const metadata = configManager.getModelMetadata(modelMetadataKey(file, PATHS.MODELS));
@@ -231,12 +271,13 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
         describeModel(inspected, { modelType: params.modelType, temporalFrames: params.temporalFrames });
         sendProgress('converting', 0, 'Starting TensorRT engine conversion...');
 
-        // Add precision suffix to model name, unless it already declares one
-        const modelNameWithPrecision = withPrecisionSuffix(
-          params.modelName,
-          precisionOf(params.useFp32, params.useBf16)
-        );
-        const enginePath = path.join(path.dirname(params.onnxPath), `${modelNameWithPrecision}.engine`);
+        // A rebuild replaces the engine it was asked for, under its own name.
+        // A new engine is named for its precision and size, so builds of one
+        // model for other sizes or precisions sit beside each other.
+        const enginePath = params.targetEnginePath
+          ? await assertFileInsideDir(PATHS.MODELS, params.targetEnginePath, ['.engine'], { label: 'engine' })
+          : engineTargetPath(params.onnxPath, params.modelName, params);
+        logger.model(`Engine: ${enginePath}`);
 
         const built = await buildModelEngine(
           mainWindow,
@@ -265,16 +306,19 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
         const builtManifest = await fs.readJson(enginePath + '.json').catch(() => null);
         if (builtManifest?.precision) { params.useFp32 = builtManifest.precision === 'fp32'; params.useBf16 = builtManifest.precision === 'bf16'; }
         
-        // Save model metadata including type and display tag
-        await configManager.setModelMetadata(
-          modelMetadataKey(enginePath, PATHS.MODELS),
-          params.useFp32,
-          (params.modelType as 'vsr' | 'image') || 'image',
-          params.displayTag,
-          undefined,
-          params.useBf16,
-          params.modelType === 'vsr' ? params.temporalFrames : undefined
-        );
+        // Save model metadata including type and display tag. A rebuilt
+        // engine keeps its description and categories.
+        const engineKey = modelMetadataKey(enginePath, PATHS.MODELS);
+        const modelType = (params.modelType as 'vsr' | 'image') || 'image';
+        const temporalFrames = params.modelType === 'vsr' ? params.temporalFrames : undefined;
+        if (configManager.getModelMetadata(engineKey)) {
+          await configManager.updateModelMetadata(engineKey, {
+            useFp32: params.useFp32, useBf16: params.useBf16, modelType, temporalFrames,
+            ...(params.displayTag ? { displayTag: params.displayTag } : {}),
+          });
+        } else {
+          await configManager.setModelMetadata(engineKey, params.useFp32, modelType, params.displayTag, undefined, params.useBf16, temporalFrames);
+        }
 
         // Complete
         sendProgress('complete', 100, 'Model initialized successfully!', enginePath);
@@ -402,7 +446,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
         // Build the backend-specific engine (TensorRT)
         sendModelImportProgress(mainWindow, 'converting', 30, `Converting to TensorRT engine (${params.useFp32 ? 'FP32' : params.useBf16 ? 'BF16' : 'FP16'})...`);
 
-        const enginePath = path.join(path.dirname(targetOnnxPath), `${modelNameWithPrecision}.engine`);
+        const enginePath = engineTargetPath(targetOnnxPath, modelNameWithPrecision, params);
 
         const built = await buildModelEngine(
           mainWindow,
@@ -507,9 +551,11 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
         mustBeExistingFile: true,
         label: 'model',
       });
-      // Delete only the validated regular model file (never recursive fs.remove).
-      await fs.unlink(safePath);
-      logger.info(`Deleted file: ${safePath}`);
+      // The validated model file, never recursively: an engine with the
+      // sidecars it owns (its build record), an ONNX with its contract, and
+      // an imported package's folder once its last model is gone.
+      const { removedPackage } = await deleteModelFile(PATHS.MODELS, safePath);
+      logger.info(`Deleted file: ${safePath}${removedPackage ? ` and its package ${path.dirname(safePath)}` : ''}`);
 
       // Delete metadata only for this specific model ID
       await configManager.deleteModelMetadata(modelMetadataKey(safePath, PATHS.MODELS));
@@ -547,7 +593,7 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
 
       // Rename the file
       await fs.rename(safeSource, newPath);
-      for (const suffix of ['.json', '.contract.json']) {
+      for (const suffix of ['.json', '.contract.json', '.validation-report.json']) {
         if (await fs.pathExists(safeSource + suffix)) await fs.rename(safeSource + suffix, newPath + suffix);
       }
       logger.info(`Renamed file: ${safeSource} -> ${newPath}`);

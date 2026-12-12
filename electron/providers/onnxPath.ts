@@ -7,15 +7,16 @@
 import * as fs from 'fs-extra';
 import * as path from 'path';
 import { logger } from '../logger';
+import { onnxStemCandidates } from '../engineCatalog';
 
 /**
  * Maps a model path to the ONNX file to load.
  *
- * Engine files exist under two naming conventions: the same base name as the
- * ONNX (model_fp16.engine) and a doubled precision suffix from custom builds
- * (model_fp16_fp16.engine, where the second suffix is the build precision).
- * A plain .engine → .onnx rename breaks the doubled form, so try both
- * candidates and pick the one that exists on disk.
+ * An engine's build record names its source. Engines without one pair by
+ * name (engineCatalog.ts onnxStemCandidates): the same base name as the ONNX
+ * (model_fp16.engine), the build precision added (model_fp16.engine from
+ * model.onnx), or the precision and size added (model_fp16_1080p.engine).
+ * The first candidate that exists on disk wins.
  */
 export function resolveOnnxPath(modelPath: string): string {
   if (!/\.engine$/i.test(modelPath)) {
@@ -29,10 +30,10 @@ export function resolveOnnxPath(modelPath: string): string {
       if (fs.existsSync(source)) return source;
     }
   } catch { /* Legacy engines use filename pairing. */ }
-  const candidates = [
-    modelPath.replace(/\.engine$/i, '.onnx'),
-    modelPath.replace(/_(fp16|fp32|bf16)\.engine$/i, '.onnx'),
-  ];
+  // String slicing, not path.join: a Windows path stays one on any host.
+  const dir = modelPath.slice(0, Math.max(modelPath.lastIndexOf('/'), modelPath.lastIndexOf('\\')) + 1);
+  const candidates = onnxStemCandidates(modelPath.slice(dir.length).replace(/\.engine$/i, ''))
+    .map(stem => `${dir}${stem}.onnx`);
 
   for (const candidate of candidates) {
     if (candidate !== modelPath && fs.existsSync(candidate)) {
