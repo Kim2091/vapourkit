@@ -4,7 +4,7 @@ import * as path from 'path';
 import { createHash } from 'crypto';
 const state = vi.hoisted(() => {
   const p = require('path'); const o = require('os');
-  return { root: p.join(o.tmpdir(),'vk-shipped-models-' + process.pid), download: vi.fn(), metadata: new Map(), disk: vi.fn() };
+  return { root: p.join(o.tmpdir(),'vk-shipped-models-' + process.pid), download: vi.fn(), metadata: new Map(), disk: vi.fn(), vendor: 'nvidia' };
 });
 vi.mock('electron', () => ({ app: { getVersion: () => 'test-release' } }));
 vi.mock('./constants', () => ({ PATHS: { APP_DATA: path.join(state.root,'data'), CONFIG: path.join(state.root,'data/config'), MODELS: path.join(state.root,'data/models') } }));
@@ -13,10 +13,11 @@ vi.mock('./logger', () => ({ logger: { info: vi.fn(), warn: vi.fn(), error: vi.f
 vi.mock('./download', () => ({ downloadToFile: state.download }));
 vi.mock('fs/promises', async original => ({ ...await original<typeof import('fs/promises')>(), statfs: state.disk }));
 vi.mock('./configManager', () => ({ configManager: {
-  getPluginsGpuVendor: () => 'nvidia', getModelMetadata: (key: string) => state.metadata.get(key),
+  getPluginsGpuVendor: () => state.vendor, getModelMetadata: (key: string) => state.metadata.get(key),
   setModelMetadata: vi.fn(async (key: string) => { state.metadata.set(key,{}); }), deleteModelMetadata: vi.fn(async (key: string) => { state.metadata.delete(key); }),
 } }));
 import { listCatalogModels, installCatalogModel } from './modelCatalogInstaller';
+import { deleteDiffusionModel, listDiffusionModels } from './diffusionInstaller';
 import * as ledger from './installLedger';
 import { catalogSchema } from './componentCatalog';
 const varint = (n: number): Buffer => { const b: number[] = []; do { b.push((n & 127) | (n > 127 ? 128 : 0)); n = Math.floor(n / 128); } while (n); return Buffer.from(b); };
@@ -30,7 +31,7 @@ const model = { id:'example',version:'1',name:'Example model',author:'Fixture cr
 const catalogFile = path.join(state.root,'bundle/include/component-catalog.json');
 async function writeCatalog(entry: unknown = model) { await fs.outputJson(catalogFile,{schema:1,client:1,revision:1,components:[entry]}); }
 beforeEach(async () => {
-  vi.restoreAllMocks(); await fs.remove(state.root); state.metadata.clear();
+  state.vendor = 'nvidia'; vi.restoreAllMocks(); await fs.remove(state.root); state.metadata.clear();
   state.disk.mockReset().mockResolvedValue({ bavail: 10_000_000, bsize:4096 });
   state.download.mockReset().mockImplementation(async (_url,file) => { await fs.outputFile(file,content); });
   await writeCatalog();
@@ -88,5 +89,56 @@ describe('models-only shipped catalog', () => {
     for (const kind of ['runtime','ffmpeg','filters']) expect(catalogSchema.safeParse(wrap({...model,kind})).success).toBe(false);
     for (const key of ['author','source','licenseUrl']) expect(catalogSchema.safeParse(wrap({...model,[key]:undefined})).success).toBe(false);
     expect(catalogSchema.safeParse(wrap({...model,files:[{...model.files[0],path:'python.exe'}]})).success).toBe(false);
+  });
+
+  describe('diffusion models', () => {
+    const { model: _model, ...shared } = model;
+    const diffusion = { ...shared, id: 'diff', name: 'Diff', kind: 'diffusion', files: [{ ...model.files[0], path: 'net.safetensors', url: `https://huggingface.co/a/b/resolve/${'0'.repeat(40)}/net.safetensors` }], diffusion: { runner: 'vosr2', weights: { net: 'net.safetensors' } } };
+    const folder = path.join(state.root,'data/models/diffusion/diff-1');
+    beforeEach(() => writeCatalog(diffusion));
+
+    it('puts the weights and a manifest in their own folder, and lists and deletes it', async () => {
+      await installCatalogModel('diff','1',false,true);
+      expect((await fs.readdir(folder)).sort()).toEqual(['Diff.vkmodel','net.safetensors']);
+      expect(await fs.readJson(path.join(folder,'Diff.vkmodel'))).toMatchObject({ schema: 1, id: 'diff', runner: 'vosr2', weights: { net: 'net.safetensors' } });
+      expect((await listCatalogModels()).installed).toEqual({ 'diff@1': '1' });
+      const models = path.join(state.root,'data/models');
+      expect(await listDiffusionModels(models)).toEqual([path.join(folder,'Diff.vkmodel')]);
+      await expect(deleteDiffusionModel(path.join(models,'Diff.vkmodel'),models)).rejects.toThrow('Not an installed');
+      await deleteDiffusionModel(path.join(folder,'Diff.vkmodel'),models);
+      expect(await fs.pathExists(folder)).toBe(false);
+      expect((await listCatalogModels()).installed).toEqual({});
+    });
+    it('keeps a broken-off download, does not list it, and goes on with it', async () => {
+      state.download.mockImplementationOnce(async (_url,file) => { await fs.outputFile(`${file}.part`,content.subarray(0,10)); throw new Error('Connection lost'); });
+      await expect(installCatalogModel('diff','1',false,true)).rejects.toThrow('Connection lost');
+      expect(await fs.pathExists(`${folder}.staging-download/net.safetensors.part`)).toBe(true);
+      expect(await listDiffusionModels(path.join(state.root,'data/models'))).toEqual([]);
+      state.download.mockImplementationOnce(async (_url,file) => { await fs.move(`${file}.part`,file); await fs.outputFile(file,content); });
+      await installCatalogModel('diff','1',false,true);
+      expect(state.download.mock.calls[1][2]).toMatchObject({ resume: true, expectedSha256: sha });
+      expect(await fs.pathExists(folder)).toBe(true);
+    });
+    it('is listed with the reason, and refused, without an NVIDIA GPU', async () => {
+      state.vendor = 'amd';
+      const snapshot = await listCatalogModels();
+      expect(snapshot.catalog.components).toHaveLength(1);
+      expect(snapshot.unavailable).toEqual({ 'diff@1': 'Needs an NVIDIA GPU' });
+      await expect(installCatalogModel('diff','1',false,true)).rejects.toThrow('not offered');
+      await writeCatalog();
+      expect((await listCatalogModels()).catalog.components).toEqual([]);
+    });
+    it('says how much space is missing', async () => {
+      state.disk.mockResolvedValue({ bavail: 0, bsize: 4096 });
+      await expect(installCatalogModel('diff','1',false,true)).rejects.toThrow('Not enough free space');
+      expect(state.download).not.toHaveBeenCalled();
+    });
+    it('takes only safetensors from a fixed commit', () => {
+      const parse = (entry: unknown) => catalogSchema.safeParse({ schema:1, client:1, revision:1, components:[entry] }).success;
+      expect(parse(diffusion)).toBe(true);
+      expect(parse({ ...diffusion, files: [{ ...diffusion.files[0], url: 'https://huggingface.co/a/b/resolve/main/net.safetensors' }] })).toBe(false);
+      expect(parse({ ...diffusion, files: [{ ...diffusion.files[0], path: 'net.pth' }], diffusion: { runner: 'vosr2', weights: { net: 'net.pth' } } })).toBe(false);
+      expect(parse({ ...diffusion, model: model.model })).toBe(false);
+    });
   });
 });

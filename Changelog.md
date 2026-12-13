@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### VOSR2: a diffusion upscaler that rebuilds fine detail (NVIDIA only, experimental)
+- [VOSR2](https://huggingface.co/CSWRY/VOSR) is the first diffusion model in Vapourkit. It invents believable detail where the source has little, such as hair, skin and fabric in low-quality video. Install it from the model catalog in Settings with **Show experimental models** on. The download is 7.0 GB from Hugging Face, and setting it up needs about 14 GB of free disk space.
+- It is much slower than the other models: about 2 to 3 frames per second for 480p at 2x on an RTX 5080, and it uses about 5 GB of graphics memory.
+- The first preview or render with it prepares the model for your GPU, once, which takes a minute or two. After that it runs on any video size without building anything again.
+- Its step has its own settings: **Output size** (same size, 2x, 3x or 4x), **Colors** (keep the source's, or use the model's) and **Detail variation**.
+- Without an NVIDIA GPU it is listed with the reason and can't be installed.
+- A large download that breaks off, or that you stop, goes on from where it was the next time.
+
 ### TensorRT engines: build the size you need and switch in one click
 - **Build new engine**, on a model in the model picker, opens the build page for a model you already have, without importing it again. Pick the precision and the video size: **Up to 1080p** (the default, as before), **Up to 4K**, **Only this video's size**, or **Custom**. Larger ranges take longer to build and use more video memory. The trtexec command is still there under **Advanced**.
 - The build page offers only the precisions a model's export can be built at: an FP16 export builds only at FP16, and the page says so beside the choices.

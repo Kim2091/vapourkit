@@ -11,4 +11,9 @@ describe('per-install model consent', () => {
     for (const text of [entry.name,entry.author,entry.source,entry.license,entry.licenseUrl,entry.files[0].sha256,'12,345','Accept and install','Cancel']) expect(html).toContain(text);
     expect(accept).not.toHaveBeenCalled();
   });
+  it('shows how far a diffusion model download is and lets it be stopped', () => {
+    const entry = componentEntrySchema.parse({ id:'d',version:'1',name:'D',author:'A',source:'https://huggingface.co/a/b',license:'Apache 2.0',licenseUrl:'https://www.apache.org/licenses/LICENSE-2.0',kind:'diffusion',platforms:['linux'],vendors:['nvidia'],channel:'experimental',notes:'',files:[{path:'n.safetensors',url:`https://huggingface.co/a/b/resolve/${'0'.repeat(40)}/n.safetensors`,sha256:'a'.repeat(64),bytes:7e9}],diffusion:{runner:'vosr2',weights:{n:'n.safetensors'}} });
+    const html = renderToStaticMarkup(createElement(ModelInstallConsent, { entry, busy: true, message: '', progress: { id: 'd', received: 3.5e9, total: 7e9 }, onClose: () => {}, onAccept: () => {} }));
+    for (const text of ['Downloaded 3.5 GB of 7.0 GB', 'width:50%', 'Stop download', 'about 14 GB of free disk space']) expect(html).toContain(text);
+  });
 });

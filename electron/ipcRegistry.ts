@@ -36,7 +36,7 @@ export function registerAllIpcHandlers(
   registerDialogHandlers();
   registerFilterRepositoryHandlers();
   registerAvsPluginHandlers();
-  registerModelCatalogHandlers();
+  registerModelCatalogHandlers(mainWindow);
   registerModelHandlers(mainWindow);
   registerVideoHandlers(mainWindow, scriptGenerator, dependencyManager);
   registerConfigHandlers(mainWindow);

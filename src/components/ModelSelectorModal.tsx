@@ -91,6 +91,9 @@ export function preferredEngine(group: ModelGroup, currentSelection: string, sta
     ?? group.engines[0];
 }
 
+/** A model that can be used as it is: one with an engine, or a diffusion model, which prepares its own. */
+const isReady = (group: ModelGroup) => group.engines.length > 0 || groupModel(group).backend === 'diffusion';
+
 /** Whether a group is the one the step uses: its ONNX, or one of its engines. */
 function groupHolds(group: ModelGroup, modelPath: string): boolean {
   if (!modelPath) return false;
@@ -183,13 +186,13 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
 
   const statusCounts = useMemo(() => ({
     all: allGroups.length,
-    built: allGroups.filter(group => group.engines.length > 0).length,
-    unbuilt: allGroups.filter(group => group.engines.length === 0).length,
+    built: allGroups.filter(isReady).length,
+    unbuilt: allGroups.filter(group => !isReady(group)).length,
   }), [allGroups]);
 
   const statusFilteredGroups = useMemo(() => {
     if (!buildsEngines || selectedStatus === 'all') return allGroups;
-    return allGroups.filter(group => (selectedStatus === 'built') === (group.engines.length > 0));
+    return allGroups.filter(group => (selectedStatus === 'built') === isReady(group));
   }, [allGroups, buildsEngines, selectedStatus]);
 
   // Models by model type (Image / Video)
@@ -321,7 +324,8 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
   const handleDeleteGroup = async (group: ModelGroup) => {
     const model = groupModel(group);
     const engines = group.onnx ? group.engines : [];
-    const also = engines.length === 1 ? '\n\nThis also deletes its engine.' : engines.length > 1 ? `\n\nThis also deletes its ${engines.length} engines.` : '';
+    const diffusion = model.backend === 'diffusion' ? '\n\nThis frees several GB. Using it again means downloading it again.' : '';
+    const also = diffusion || (engines.length === 1 ? '\n\nThis also deletes its engine.' : engines.length > 1 ? `\n\nThis also deletes its ${engines.length} engines.` : '');
     if (!(await ask({
       title: 'Delete model',
       message: `Delete model "${modelDisplayName(model)}"?${also}\n\nThis cannot be undone.`,
@@ -348,7 +352,7 @@ export const ModelSelectorModal = memo<ModelSelectorModalProps>(({
       onToggleFavorite={() => toggleFavoriteGroup(group)}
       onSelect={() => handleSelectGroup(group)}
       onUseEngine={engine => handleSelectModel(engine.path)}
-      onBuild={canBuild && group.onnx ? rebuild => handleBuild(group, rebuild) : undefined}
+      onBuild={canBuild && group.onnx && group.onnx.backend === 'onnx' ? rebuild => handleBuild(group, rebuild) : undefined}
       onDeleteEngine={engine => { void handleDeleteEngine(engine); }}
       onDelete={() => { void handleDeleteGroup(group); }}
       onEdit={() => (onEditModel || setEditingModel)(groupModel(group))}
@@ -525,7 +529,8 @@ const ModelItem = memo<ModelItemProps>(({
 }) => {
   const model = groupModel(group);
   const userCategoryBadges = filterCategoryBadges(model.category);
-  const showEngines = buildsEngines && group.onnx !== null;
+  const isDiffusion = model.backend === 'diffusion';
+  const showEngines = buildsEngines && group.onnx !== null && !isDiffusion;
   const notBuilt = showEngines && group.engines.length === 0;
 
   return (
@@ -543,11 +548,14 @@ const ModelItem = memo<ModelItemProps>(({
               Engine only · {engineSummary(model)}
             </span>
           )}
+          {isDiffusion && (
+            <PickerChip className="text-ink-300">Diffusion · NVIDIA only</PickerChip>
+          )}
           {model.modelType && (
             <PickerChip className="text-ink-300">{getModelType(model)}</PickerChip>
           )}
           {/* A backend that runs the ONNX directly runs it at this precision. */}
-          {!buildsEngines && (
+          {!buildsEngines && !isDiffusion && (
             <PickerChip className="text-ink-400">{model.precision}</PickerChip>
           )}
           {userCategoryBadges.map((cat, index) => (

@@ -175,7 +175,8 @@ export interface ModelFile {
   name: string;
   path: string;
   precision: string;
-  backend: 'tensorrt' | 'onnx';
+  /** The kind of file: a built engine, an ONNX, or a diffusion model's manifest (diffusionModels.ts). */
+  backend: 'tensorrt' | 'onnx' | 'diffusion';
   hasEngine?: boolean;
   modelType?: 'vsr' | 'image';
   displayTag?: string;

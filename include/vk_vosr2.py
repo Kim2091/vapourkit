@@ -8,6 +8,7 @@ The structure follows github.com/cswry/VOSR and facebookresearch/dinov2, both
 Apache-2.0 (https://www.apache.org/licenses/LICENSE-2.0). RMS below is our own:
 the file upstream has for it is under another licence and is not used.
 """
+import logging
 import math
 from pathlib import Path
 
@@ -292,6 +293,8 @@ def export(part, weights, folder):
         module = _Call(vae.to(half), 'encode' if part == 'encoder' else 'decode')
         args = (torch.zeros(1, 3, TILE, TILE, dtype=half) if part == 'encoder' else torch.zeros(1, 16, cells, cells, dtype=half),)
     target = Path(folder) / f'{part}.onnx'
+    # It reports every constant it folds, which would fill the render log.
+    for name in ('onnxscript', 'onnx_ir'): logging.getLogger(name).setLevel(logging.WARNING)
     with torch.no_grad():
         torch.onnx.export(module.eval(), args, str(target), input_names=['x', 'tokens'][:len(args)], output_names=['out'],
                           opset_version=20, dynamo=True, external_data=True, optimize=True, verbose=False)

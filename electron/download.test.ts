@@ -219,6 +219,69 @@ describe('downloadToFile', () => {
     expect(await listDir()).toEqual(['good']);
   });
 
+  describe('resume', () => {
+    const body = Buffer.from(Array.from({ length: 200_000 }, (_, i) => i * 7 % 251));
+    const sha = createHash('sha256').update(body).digest('hex');
+    /** Serves ranges, and breaks the connection off after `cut` bytes on the first hit. */
+    const ranged = (cut: number, seen: Array<string | undefined>, honours = true): Handler => (req, res, hit) => {
+      seen.push(req.headers.range);
+      const from = honours && req.headers.range ? Number(/bytes=(\d+)-/.exec(req.headers.range)![1]) : 0;
+      res.writeHead(from ? 206 : 200, { 'Content-Length': body.length - from });
+      if (hit === 1) res.write(body.subarray(0, cut), () => setTimeout(() => res.destroy(), 30));
+      else res.end(body.subarray(from));
+    };
+
+    it('goes on from what arrived, and checks the whole file', async () => {
+      const seen: Array<string | undefined> = [];
+      const progress: DownloadProgress[] = [];
+      const dest = path.join(dir, 'big.bin');
+      await downloadToFile(route('/big', ranged(120_000, seen)), dest, { resume: true, expectedSha256: sha, onProgress: p => progress.push(p) });
+      expect(seen).toEqual([undefined, 'bytes=120000-']);
+      expect(await fs.readFile(dest)).toEqual(body);
+      expect(progress.at(-1)).toEqual({ received: body.length, total: body.length });
+    });
+
+    it('keeps the part for a later call, and leaves none without resume', async () => {
+      const seen: Array<string | undefined> = [];
+      const dest = path.join(dir, 'big.bin');
+      const url = route('/later', ranged(50_000, seen));
+      await expect(downloadToFile(url, dest, { resume: true, expectedSha256: sha, retries: 0 })).rejects.toThrow();
+      expect(await listDir()).toEqual(['big.bin.part']);
+      await downloadToFile(url, dest, { resume: true, expectedSha256: sha });
+      expect(seen[1]).toBe('bytes=50000-');
+      expect(await listDir()).toEqual(['big.bin']);
+    });
+
+    it('starts over when the server ignores the range', async () => {
+      const dest = path.join(dir, 'big.bin');
+      await downloadToFile(route('/whole', ranged(50_000, [], false)), dest, { resume: true, expectedSha256: sha });
+      expect(await fs.readFile(dest)).toEqual(body);
+    });
+
+    it('throws away a part that does not belong to the file', async () => {
+      const dest = path.join(dir, 'big.bin');
+      await fs.writeFile(`${dest}.part`, Buffer.alloc(1000, 1));
+      const url = route('/mixed', (req, res) => {
+        const from = Number(/bytes=(\d+)-/.exec(req.headers.range ?? 'bytes=0-')![1]);
+        res.writeHead(from ? 206 : 200, { 'Content-Length': body.length - from });
+        res.end(body.subarray(from));
+      });
+      await expect(downloadToFile(url, dest, { resume: true, expectedSha256: sha })).rejects.toMatchObject({ kind: 'checksum' });
+      expect(await listDir()).toEqual([]);
+    });
+
+    it('starts over when the part is already as long as the file', async () => {
+      const dest = path.join(dir, 'big.bin');
+      await fs.writeFile(`${dest}.part`, Buffer.alloc(body.length, 1));
+      const url = route('/full', (req, res) => {
+        if (req.headers.range) { res.writeHead(416); res.end(); return; }
+        sendBody(res, body);
+      });
+      await downloadToFile(url, dest, { resume: true, expectedSha256: sha });
+      expect(await fs.readFile(dest)).toEqual(body);
+    });
+  });
+
   it('stops on an external abort without retrying', async () => {
     const url = route('/slow', (_req, res) => {
       res.writeHead(200, { 'Content-Length': BODY.length });

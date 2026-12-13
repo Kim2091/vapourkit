@@ -318,3 +318,21 @@ describe('engineStartProblem', () => {
     expect(engineTakesSize({ kind: 'static', width: 1920, height: 1088 }, { width: 1280, height: 720 })).toBe(false);
   });
 });
+
+describe('diffusion models', () => {
+  const diffusion: ModelFile = { id: 'd', name: 'VOSR2', path: '/m/diffusion/vosr2-1/VOSR2.vkmodel', precision: 'FP16', backend: 'diffusion' };
+
+  it('are offered whatever backend is picked, as a model without engines', () => {
+    expect(filterModels([diffusion], 'tensorrt')).toEqual([diffusion]);
+    expect(filterModels([diffusion], 'directml')).toEqual([diffusion]);
+    expect(groupModels([diffusion])).toEqual([{ key: diffusion.path, onnx: diffusion, engines: [] }]);
+  });
+
+  it('never ask for an engine build and go by their name in profiles', () => {
+    expect(modelNeedsBuild(diffusion, 'tensorrt')).toBe(false);
+    expect(hasUnbuiltEngineModel([{ enabled: true, filterType: 'aiModel', modelPath: diffusion.path }], 'tensorrt')).toBe(false);
+    expect(getPortableModelName(diffusion.path)).toBe('VOSR2');
+    expect(resolvePortableModelName('VOSR2', [diffusion])).toBe(diffusion.path);
+    expect(stepModelText(diffusion.path, [diffusion])).toEqual({ name: 'VOSR2', missing: false });
+  });
+});
