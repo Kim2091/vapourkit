@@ -27,6 +27,12 @@ interface ActionBarProps {
   isStartDisabled: boolean;
   /** Why the button is off, shown on hover. Undefined when it is not. */
   startDisabledReason?: string;
+  /**
+   * A reason Start is off that the bar shows in place of the last run's
+   * status (a step's engine is missing or can't take the video), since the
+   * last run's "completed" no longer says anything useful.
+   */
+  startBlockedNotice?: string | null;
 
   // Validation state
   isValidating: boolean;
@@ -104,6 +110,7 @@ export const ActionBar = memo(function ActionBar({
   isStopping,
   isStartDisabled,
   startDisabledReason,
+  startBlockedNotice = null,
   isValidating,
   validationStatus,
   validationError,
@@ -139,6 +146,8 @@ export const ActionBar = memo(function ActionBar({
   const partialUnfiltered = !noEnabledFilters && unfilteredClipCount > 0;
   const showNoFiltersWarning = (noEnabledFilters || partialUnfiltered) && !isProcessing && !showQueue;
   const isStuck = !isProcessing && !isQueueStarted && upscaleProgress?.type === 'progress';
+  // Shown instead of the last run's status while it keeps Start off.
+  const blocked = !isProcessing && !isStopping && isStartDisabled ? startBlockedNotice : null;
 
   const state: { label: string; tone: string } = isStopping
     ? { label: 'Stopping', tone: 'border-warn-500/40 bg-warn-500/12 text-warn-400' }
@@ -161,25 +170,36 @@ export const ActionBar = memo(function ActionBar({
         />
       )}
 
-      <span className={`inline-flex items-center gap-2 h-[26px] px-2.5 rounded-md border text-[12px] font-medium min-w-[70px] max-w-[180px] lg:max-w-[240px] xl:max-w-[280px] ${state.tone}`} title={state.label}>
-        {isProcessing && !isStopping && <Play className="w-3.5 h-3.5 flex-shrink-0" />}
-        {isStopping && <Loader2 className="w-3.5 h-3.5 flex-shrink-0 animate-spin" />}
-        <span className="truncate">{state.label}</span>
-      </span>
+      {blocked ? (
+        <span
+          className="inline-flex items-center gap-2 h-[26px] px-2.5 rounded-md border border-warn-500/40 bg-warn-500/12 text-warn-400 text-[12px] font-medium min-w-0"
+          title={blocked}
+          role="status"
+        >
+          <AlertTriangle className="w-3.5 h-3.5 flex-shrink-0" />
+          <span className="truncate">{blocked}</span>
+        </span>
+      ) : (
+        <span className={`inline-flex items-center gap-2 h-[26px] px-2.5 rounded-md border text-[12px] font-medium min-w-[70px] max-w-[180px] lg:max-w-[240px] xl:max-w-[280px] ${state.tone}`} title={state.label}>
+          {isProcessing && !isStopping && <Play className="w-3.5 h-3.5 flex-shrink-0" />}
+          {isStopping && <Loader2 className="w-3.5 h-3.5 flex-shrink-0 animate-spin" />}
+          <span className="truncate">{state.label}</span>
+        </span>
+      )}
 
-      {percent !== undefined && (
+      {!blocked && percent !== undefined && (
         <>
           <Stat value={`${percent}%`} />
           <Divider />
         </>
       )}
-      {upscaleProgress?.fps && (
+      {!blocked && upscaleProgress?.fps && (
         <>
           <Stat label="Speed" value={`${upscaleProgress.fps} FPS`} />
           <Divider />
         </>
       )}
-      {upscaleProgress?.eta != null && upscaleProgress.eta > 0 && (
+      {!blocked && upscaleProgress?.eta != null && upscaleProgress.eta > 0 && (
         <Stat label="ETA" value={formatEta(upscaleProgress.eta)} />
       )}
 

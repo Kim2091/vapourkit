@@ -1,8 +1,9 @@
 // src/components/AppModals.tsx - Extracted modal renderings from App.tsx
 
-import { memo } from 'react';
+import { memo, type Dispatch, type SetStateAction } from 'react';
+import type { ModelImportProgress } from '../electron.d';
+import type { CustomSize, ImportForm, SizeChoice } from '../utils/engineBuildForm';
 import { ImportModelModal } from './ImportModelModal';
-import { AutoBuildModal } from './AutoBuildModal';
 import { SettingsModal } from './SettingsModal';
 import { AboutModal } from './AboutModal';
 import { PluginsModal } from './PluginsModal';
@@ -18,26 +19,19 @@ interface AppModalsProps {
   showImportModal: boolean;
   onCloseImportModal: () => void;
   isImporting: boolean;
-  importForm: any;
-  setImportForm: (form: any) => void;
+  importForm: ImportForm;
+  setImportForm: Dispatch<SetStateAction<ImportForm>>;
   handleSelectOnnxFile: () => void;
   handleImportModel: () => void;
   handleCancelBuild: () => void;
-  handleModelTypeChange: (type: any) => void;
-  handleShapeModeChange: (mode: any) => void;
-  handleFp32Change: (fp32: boolean) => void;
-  handlePrecisionChange: (precision: any) => void;
+  handleModelTypeChange: (type: 'vsr' | 'image') => void;
+  handlePrecisionChange: (precision: 'fp16' | 'bf16' | 'fp32') => void;
   handleTemporalFramesChange: (frames: number) => void;
-  importProgress: any;
+  handleSizeChoiceChange: (choice: SizeChoice) => void;
+  handleCustomSizeChange: (size: CustomSize) => void;
+  importProgress: ModelImportProgress | null;
   modalMode: 'import' | 'build';
   defaultBackend: BackendId;
-
-  // Auto Build
-  showAutoBuildModal: boolean;
-  autoBuildModelName: string;
-  autoBuildModelType: 'vsr' | 'image';
-  autoBuildIsStatic: boolean;
-  autoBuildStaticShape: any;
 
   // Settings
   showSettings: boolean;
@@ -108,21 +102,12 @@ export const AppModals = memo(function AppModals(props: AppModalsProps) {
         handleImportModel={props.handleImportModel}
         handleCancelBuild={props.handleCancelBuild}
         handleModelTypeChange={props.handleModelTypeChange}
-        handleShapeModeChange={props.handleShapeModeChange}
-        handleFp32Change={props.handleFp32Change}
         handlePrecisionChange={props.handlePrecisionChange}
         handleTemporalFramesChange={props.handleTemporalFramesChange}
+        handleSizeChoiceChange={props.handleSizeChoiceChange}
+        handleCustomSizeChange={props.handleCustomSizeChange}
         importProgress={props.importProgress}
         mode={props.modalMode}
-      />
-
-      <AutoBuildModal
-        show={props.showAutoBuildModal}
-        modelName={props.autoBuildModelName}
-        modelType={props.autoBuildModelType}
-        progress={props.importProgress}
-        isStatic={props.autoBuildIsStatic}
-        staticShape={props.autoBuildStaticShape}
       />
 
       <SettingsModal

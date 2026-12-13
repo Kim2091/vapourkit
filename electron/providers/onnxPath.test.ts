@@ -19,5 +19,9 @@ describe('resolveOnnxPath', () => {
     expect(resolveOnnxPath(path.join(dir, 'celformer_fp32_fp16.engine'))).toBe(path.join(dir, 'celformer_fp32.onnx'));
     expect(resolveOnnxPath(path.join(dir, 'celformer_fp32.engine'))).toBe(path.join(dir, 'celformer_fp32.onnx'));
     expect(resolveOnnxPath(path.join(dir, 'model_bf16.engine'))).toBe(path.join(dir, 'model.onnx'));
+    // Engines named for their size range as well.
+    expect(resolveOnnxPath(path.join(dir, 'model_fp16_1080p.engine'))).toBe(path.join(dir, 'model.onnx'));
+    expect(resolveOnnxPath(path.join(dir, 'celformer_fp32_fp16_720p-static.engine'))).toBe(path.join(dir, 'celformer_fp32.onnx'));
+    expect(resolveOnnxPath(path.join(dir, 'celformer_fp32_4k.engine'))).toBe(path.join(dir, 'celformer_fp32.onnx'));
   });
 });

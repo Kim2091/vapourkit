@@ -349,9 +349,14 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
   // Clear all engine files
   handleContract('clearEngineFiles', async () => {
     try {
-      const deletedCount = await deleteEngineFiles(PATHS.MODELS, file => logger.info(`Deleted engine file: ${file}`));
+      const deleted: string[] = [];
+      const deletedCount = await deleteEngineFiles(PATHS.MODELS, file => {
+        deleted.push(path.join(PATHS.MODELS, file));
+        logger.info(`Deleted engine file: ${file}`);
+      });
       logger.info(`Cleared ${deletedCount} engine files`);
-      return { success: true, deletedCount };
+      // The renderer remembers these, to say why a step's engine is gone.
+      return { success: true, deletedCount, deleted };
     } catch (error) {
       logger.error('Error clearing engine files:', error);
       const errorMsg = error instanceof Error ? error.message : 'Unknown error';

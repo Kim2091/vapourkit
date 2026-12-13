@@ -1,6 +1,7 @@
 import { memo, useState, useEffect } from 'react';
 import { AlertTriangle, X, RefreshCw, Loader2, ChevronDown, ChevronUp, Download, Check } from 'lucide-react';
 import type { VsMlrtVersionInfo } from '../electron';
+import { rememberEnginesRemovedByUpdate } from '../utils/removedEngines';
 
 interface VsMlrtUpdateModalProps {
   versionInfo: VsMlrtVersionInfo;
@@ -55,6 +56,9 @@ export const VsMlrtUpdateModal = memo<VsMlrtUpdateModalProps>(({
         return;
       }
       
+      // Steps that used these engines can say why they are gone, and offer a rebuild.
+      if (clearResult.deleted) rememberEnginesRemovedByUpdate(clearResult.deleted);
+
       // Update the stored version
       await window.electronAPI.updateVsMlrtVersion();
       

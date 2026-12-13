@@ -27,7 +27,38 @@ export class EngineBuildError extends Error {
 /** What the builder prints when no engine was there before, or when one was and it was kept. */
 const KEPT_ENGINE = 'the engine that was already there was kept';
 
-const causes: { test: RegExp; summary: (match: RegExpMatchArray) => string }[] = [
+/** What is known about the build that failed, for causes that depend on it. */
+export interface EngineBuildContext {
+  /** The largest frame it was built for, as people say it: "up to 4K", "720p only". */
+  sizePhrase?: string;
+}
+
+const PRECISION_NAMES: Record<string, string> = { FLOAT16: 'FP16', BFLOAT16: 'BF16' };
+
+const causes: { test: RegExp; summary: (match: RegExpMatchArray, context: EngineBuildContext) => string }[] = [
+  {
+    // TensorRT wanted more video memory than the GPU has for some step, and
+    // with no other way to run that step the build stopped.
+    test: /insufficient memory on requested size of (\d+)[\s\S]*(?:Could not find any implementation|failing node)|cudaErrorMemoryAllocation|CUDA_ERROR_OUT_OF_MEMORY/,
+    summary: (match, context) => {
+      const bytes = Number(match[1]);
+      const needed = Number.isFinite(bytes) && bytes > 0 ? ` (TensorRT asked for about ${Math.round(bytes / 1e9)} GB)` : '';
+      const building = context.sizePhrase ? ` building for ${context.sizePhrase}` : ' building this engine';
+      return `Your GPU ran out of video memory${building}${needed}. Try Up to 1080p, or a smaller custom size.`;
+    },
+  },
+  {
+    // build_trt_engine.py: an FP16 or BF16 export builds only at its own precision.
+    test: /--(fp16|bf16) was requested, but the ONNX is already typed as ([A-Z0-9, ]+?)\./,
+    summary: match => {
+      const types = match[2].split(/,\s*/).map(type => PRECISION_NAMES[type] ?? type);
+      return `This model was exported at ${types.join(' and ')}, so it can only be built at ${types.join(' or ')}, not ${match[1].toUpperCase()}.`;
+    },
+  },
+  {
+    test: /This export already contains low-precision tensors/,
+    summary: () => 'This model was exported at FP16 or BF16, so it can\'t be built at FP32. Build it at the precision it was exported at.',
+  },
   {
     // TensorRT's tensors have at most 8 dimensions (Dims::MAX_DIMS).
     test: /must have num dims <= Dims::MAX_DIMS\. Num dims: (\d+)/,
@@ -49,13 +80,13 @@ const causes: { test: RegExp; summary: (match: RegExpMatchArray) => string }[] =
  * goes first when there is one. Whether an earlier engine was kept is said
  * only when the builder says it was.
  */
-export function describeEngineBuildFailure(output: string, hint: string | null = null): EngineBuildFailure {
+export function describeEngineBuildFailure(output: string, hint: string | null = null, context: EngineBuildContext = {}): EngineBuildFailure {
   const details = output.trim();
   let summary = 'The TensorRT engine build failed.';
   for (const cause of causes) {
     const match = details.match(cause.test);
     if (match) {
-      summary = cause.summary(match);
+      summary = cause.summary(match, context);
       break;
     }
   }

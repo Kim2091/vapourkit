@@ -3,6 +3,7 @@ import type { BackendId, ModelFile, ColorimetrySettings, FilterTemplate, VideoIn
 import { DynamicFilterPanel, type LutPanelActions } from './DynamicFilterPanel';
 import { ColorimetryPanel } from './ColorimetryPanel';
 import type { WorkflowScopeInfo } from './ClipWorkflowSwitch';
+import type { EngineBuildRequest } from '../hooks/useBackendOperations';
 
 interface ModelSelectionPanelProps {
   availableModels: ModelFile[];
@@ -15,6 +16,8 @@ interface ModelSelectionPanelProps {
   filterTemplates: FilterTemplate[];
   filters: Filter[];
   onImportClick: () => void;
+  /** Opens the build page for a model's engine, for the step that asked. */
+  onBuildEngine?: (request: EngineBuildRequest, stepId?: string) => void;
   onModelsUpdated?: () => Promise<void>;
   onColorimetryChange: (settings: ColorimetrySettings) => void;
   onFiltersChange: (filters: Filter[]) => void;
@@ -49,6 +52,7 @@ export const ModelSelectionPanel = memo<ModelSelectionPanelProps>(({
   onRestoreTemplates,
   onRefreshTemplates,
   onImportClick,
+  onBuildEngine,
   onModelsUpdated,
   onOpenFilterEditor,
   openEditorId,
@@ -83,6 +87,7 @@ export const ModelSelectionPanel = memo<ModelSelectionPanelProps>(({
         onRestoreTemplates={onRestoreTemplates}
         onRefreshTemplates={onRefreshTemplates}
         onImportClick={onImportClick}
+        onBuildEngine={onBuildEngine}
         onModelsUpdated={onModelsUpdated}
         onOpenFilterEditor={onOpenFilterEditor}
         openEditorId={openEditorId}

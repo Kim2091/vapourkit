@@ -99,6 +99,17 @@ describe('applyProfile', () => {
     expect(applyProfile(project, fast, here, ids).patch.filters[0].modelPath).toBe('/models/2x-AnimeSharp_fp16.engine');
   });
 
+  it('finds a BF16 or size-tagged engine for a profile that saved an older engine name', () => {
+    const bf16: ModelFile[] = [
+      { id: 'b', name: '2x-AnimeSharp_bf16_1080p', path: '/other/2x-AnimeSharp_bf16_1080p.engine', precision: 'BF16', backend: 'tensorrt' },
+      { id: 'o', name: '2x-AnimeSharp', path: '/other/2x-AnimeSharp.onnx', precision: 'FP16', backend: 'onnx' },
+    ];
+    const old = { ...fast, filters: [model('m1', '2x-AnimeSharp_bf16')] };
+    expect(applyProfile(project, old, bf16, ids).patch.filters[0].modelPath).toBe('/other/2x-AnimeSharp_bf16_1080p.engine');
+    const path = { ...fast, filters: [model('m1', '/gone/2x-AnimeSharp_fp16.engine')] };
+    expect(applyProfile(project, path, bf16, ids)).toMatchObject({ missingModels: [] });
+  });
+
   it('lists the models it cannot find and leaves their steps in place', () => {
     const { patch, missingModels } = applyProfile(project, fast, [], ids);
     expect(missingModels).toEqual(['2x-AnimeSharp']);
@@ -129,7 +140,20 @@ describe('matchingProfile', () => {
     expect(matchingProfile(changed, [fast])?.name).toBe('Fast');
   });
 
-  it('does not match once a filter setting, the codec or the backend changes', () => {
+  it('no longer matches once a step is switched to another installed engine of its model', () => {
+    const fast = saved('Fast');
+    const here: ModelFile[] = [
+      { id: 'a', name: '2x-AnimeSharp', path: '/models/2x-AnimeSharp_fp16.engine', precision: 'FP16', backend: 'tensorrt' },
+      { id: 'b', name: '2x-AnimeSharp', path: '/models/2x-AnimeSharp_fp16_4k.engine', precision: 'FP16', backend: 'tensorrt' },
+    ];
+    expect(matchingProfile(project, [fast], here)?.name).toBe('Fast');
+    const switched = { ...project, filters: [model('m1', '/models/2x-AnimeSharp_fp16_4k.engine'), loadVideo, fromStep] };
+    expect(matchingProfile(switched, [fast], here)).toBeNull();
+    // Without the saved engine here, the nearest one still counts as the profile.
+    expect(matchingProfile(switched, [fast], here.slice(1))?.name).toBe('Fast');
+  });
+
+    it('does not match once a filter setting, the codec or the backend changes', () => {
     const fast = saved('Fast');
     const filters = structuredClone(project.filters);
     filters[2].parameters!.strength = 4;

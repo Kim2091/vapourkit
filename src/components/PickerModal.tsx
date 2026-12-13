@@ -74,6 +74,10 @@ interface PickerRowProps {
   actions?: ReactNode;
   onEdit?: () => void;
   onDelete?: () => void;
+  /** Puts the details under the whole row, buttons column included, so they can line up with it. */
+  fullWidthDetails?: boolean;
+  /** Shows a check mark on the selected row (default); off when the details already mark it. */
+  showSelectedMark?: boolean;
 }
 
 /** One item in a picker list, with its edit, delete and favourite buttons. */
@@ -90,16 +94,11 @@ export function PickerRow({
   onEdit,
   onDelete,
   actions,
+  fullWidthDetails = false,
+  showSelectedMark = true,
 }: PickerRowProps) {
-  return (
-    <div
-      className={`group relative flex items-start gap-2.5 px-3 py-1.5 border-b border-ink-900 cursor-pointer transition-colors ${
-        isSelected
-          ? 'bg-accent-500/15 ring-1 ring-inset ring-accent-500/50'
-          : 'hover:bg-ink-900'
-      }`}
-      onClick={onSelect}
-    >
+  const header = (
+    <>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5 flex-wrap min-h-[20px]">
           <h4 className={`text-[12.5px] font-medium min-w-0 break-words mr-1 ${
@@ -114,11 +113,11 @@ export function PickerRow({
             {description}
           </p>
         )}
-        {details}
+        {!fullWidthDetails && details}
       </div>
 
       <div className="flex items-center gap-0.5 flex-shrink-0">
-        {isSelected && (
+        {isSelected && showSelectedMark && (
           <span className="w-5 h-5 rounded-full bg-accent-500 text-accent-ink grid place-items-center flex-shrink-0" aria-hidden="true"><Check className="w-3.5 h-3.5" strokeWidth={3} /></span>
         )}
         {onEdit && (
@@ -164,6 +163,23 @@ export function PickerRow({
           <Star className={`w-3.5 h-3.5 ${isFavorite ? 'fill-warn-400' : ''}`} />
         </button>}
       </div>
+    </>
+  );
+  return (
+    <div
+      className={`group relative ${fullWidthDetails ? '' : 'flex items-start gap-2.5 '}px-3 py-1.5 border-b border-ink-900 cursor-pointer transition-colors ${
+        isSelected
+          ? 'bg-accent-500/15 ring-1 ring-inset ring-accent-500/50'
+          : 'hover:bg-ink-900'
+      }`}
+      onClick={onSelect}
+    >
+      {fullWidthDetails ? (
+        <>
+          <div className="flex items-start gap-2.5">{header}</div>
+          {details}
+        </>
+      ) : header}
     </div>
   );
 }

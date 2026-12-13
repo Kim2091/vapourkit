@@ -39,3 +39,28 @@ describe('a failed engine build, in a sentence', () => {
     expect(describeEngineBuildFailure('Could not find any implementation for node', 'Build it as FP16.').summary).toBe('Build it as FP16.');
   });
 });
+
+// Lines from the Windows laptop test of 2026-12-11 (RTX 5080 Laptop, 16 GB).
+describe('builds that fail for a reason people can act on', () => {
+  it('says the GPU ran out of video memory, for which size, and what to try', () => {
+    const output = [
+      '[TRT] [W] UNSUPPORTED_STATE: Skipping tactic 0 due to insufficient memory on requested size of 17074024558 detected for tactic 0x0000000000000000.',
+      '[TRT] [E] IBuilder::buildSerializedNetwork: Error Code 10: Internal Error (Could not find any implementation for node {ForeignNode[/Pad_50.../Slice_2]}.)',
+      'Error: TensorRT engine build failed: TensorRT named multiple equally likely failing nodes; refusing to guess an FP32 fallback island automatically.',
+    ].join('\n');
+    expect(describeEngineBuildFailure(output, null, { sizePhrase: 'up to 4K' }).summary).toBe(
+      'Your GPU ran out of video memory building for up to 4K (TensorRT asked for about 17 GB). Try Up to 1080p, or a smaller custom size.');
+  });
+
+  it('does not call a skipped tactic out of memory when the build failed for another reason', () => {
+    const output = 'Skipping tactic 3 due to insufficient memory on requested size of 900000000\nONNX parse error: In node 12 (parseNode): INVALID_NODE';
+    expect(describeEngineBuildFailure(output).summary).toMatch(/^TensorRT could not read this ONNX file/);
+  });
+
+  it('says an FP16 export builds only at FP16', () => {
+    const bf16 = 'Error: TensorRT engine build failed: --bf16 was requested, but the ONNX is already typed as FLOAT16. Use an ONNX with the requested precision or select matching build precision.';
+    expect(describeEngineBuildFailure(bf16).summary).toBe('This model was exported at FP16, so it can only be built at FP16, not BF16.');
+    const fp32 = 'Error: TensorRT engine build failed: This export already contains low-precision tensors. Select the matching precision or import an original FP32 export for FP32 execution.';
+    expect(describeEngineBuildFailure(fp32).summary).toMatch(/^This model was exported at FP16 or BF16, so it can't be built at FP32/);
+  });
+});
