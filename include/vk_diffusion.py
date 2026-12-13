@@ -29,6 +29,10 @@ RUNNERS = {'vosr2': 'vk_vosr2'}
 COLOR_MATCH = ('detail', 'off')
 # What a run needs beside its engines: the frame, its latents and TensorRT's own memory.
 SPARE_VRAM = 1024 ** 3
+# Loaded engines by manifest, so two steps with the same model hold it once,
+# and the lock every step in this process runs its frames under.
+_LOADED = {}
+_GPU = threading.Lock()
 
 
 def load_manifest(file):
@@ -44,7 +48,7 @@ def load_manifest(file):
         if file.parent not in target.parents or target.suffix != '.safetensors': raise RuntimeError(f'{file} names a weight file outside its folder: {relative}')
         if not target.is_file(): raise RuntimeError(f'A weight file of {data.get("name", file.parent.name)} is missing: {target}. Install the model again.')
         weights[name] = target
-    return {**data, 'folder': file.parent, 'weights': weights}
+    return {**data, 'file': file, 'folder': file.parent, 'weights': weights}
 
 
 # ---------------------------------------------------------------- tiles and colour
@@ -254,18 +258,20 @@ def upscale(clip, model, scale=2, seed=42, color_match='detail'):
     size = dict(width=clip.width * scale, height=clip.height * scale)
     source = core.resize.Bicubic(clip, format=vs.RGBS, filter_param_a=0, filter_param_b=0.5, **size)
     source = core.std.Expr(source, 'x 0 max 1 min')
-    lock, state = threading.Lock(), {}
+    state = {}
 
     def start():
         import torch
         if not torch.cuda.is_available(): raise RuntimeError(f"{manifest['name']} needs an NVIDIA GPU.")
         runner = importlib.import_module(RUNNERS[manifest['runner']])
-        state['runner'] = runner.Runner(load_engines(prepare_engines(manifest, runner), manifest['name']), seed)
+        file = manifest['file']
+        if file not in _LOADED: _LOADED[file] = load_engines(prepare_engines(manifest, runner), manifest['name'])
+        state['runner'] = runner.Runner(_LOADED[file], seed)
 
     def restore(n, f):
         import numpy as np
         import torch
-        with lock, torch.inference_mode():
+        with _GPU, torch.inference_mode():
             # A failed start is not tried again for every frame that follows.
             if 'error' in state: raise RuntimeError(state['error'])
             if 'runner' not in state:
