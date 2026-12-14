@@ -60,6 +60,10 @@ export function useVideoProcessing({
 
   // Refs to avoid re-subscribing to the progress listener when these values change
   const isProcessingRef = useRef(isProcessing);
+  // Set by Stop and Force stop until the next render starts. The main
+  // process's "Stopping processing..." message can arrive after the stop has
+  // already finished; without this it put the bar back on "Stopping" for good.
+  const stopRequestedRef = useRef(false);
   const benchmarkModeRef = useRef(false);
   // The file the running render writes, fixed when it starts.
   const renderOutputRef = useRef<string | null>(null);
@@ -156,6 +160,7 @@ export function useVideoProcessing({
           });
         }
       } else {
+        if (progress.isStopping && stopRequestedRef.current) return;
         setUpscaleProgress(progress);
         onLog(`[Upscale] ${progress.message}`);
 
@@ -292,6 +297,7 @@ export function useVideoProcessing({
     const request = ++renderRequestRef.current;
     errorNotifiedForRunRef.current = false;
     renderOutputRef.current = benchmarkMode ? null : outputPath;
+    stopRequestedRef.current = false;
     setIsProcessing(true);
     setIsStopping(false);
     setUpscaleProgress(null);
@@ -360,6 +366,7 @@ export function useVideoProcessing({
   const handleCancelUpscale = async (): Promise<void> => {
     renderRequestRef.current++;
     onLog('Canceling upscale...');
+    stopRequestedRef.current = true;
     setIsStopping(true);
     await window.electronAPI.cancelUpscale();
     setIsProcessing(false);
@@ -396,6 +403,7 @@ export function useVideoProcessing({
   const handleForceStop = async (): Promise<void> => {
     renderRequestRef.current++;
     onLog('Force stopping upscale process...');
+    stopRequestedRef.current = true;
     setIsStopping(true);
     await window.electronAPI.killUpscale();
     renderOutputRef.current = null;

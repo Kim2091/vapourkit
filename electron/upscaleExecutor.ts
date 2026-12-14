@@ -555,7 +555,7 @@ export class UpscaleExecutor {
     const report = () => {
           currentFrame = Math.max(encodedFrames, madeFrames);
           const seconds = (Date.now() - this.runStartedAt) / 1000;
-          currentFPS = encoderFps > 0 ? encoderFps : (madeFrames > 0 && seconds > 0 ? madeFrames / seconds : 0);
+          currentFPS = encoderFps > 0 ? encoderFps : (madeFrames > 0 && seconds > 0 ? Math.round(madeFrames / seconds * 10) / 10 : 0);
           if (this.isStopped) return;
 
           const percentage = totalFrames > 0 ? Math.round((currentFrame / totalFrames) * 100) : 0;
