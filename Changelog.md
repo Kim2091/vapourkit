@@ -9,6 +9,8 @@
 - Its step has its own settings: **Output size** (same size, 2x, 3x or 4x), **Colors** (keep the source's, or use the model's) and **Detail variation**.
 - Without an NVIDIA GPU it is listed with the reason and can't be installed.
 - A large download that breaks off, or that you stop, goes on from where it was the next time.
+- If you stop the app while it prepares VOSR2, the half-finished files (several GB) are removed the next time it prepares.
+- **Fixed:** with a slow model, the render progress sat at 0% for the first 40 to 60 frames, because it counted only frames the encoder had written. It now also counts the frames the model has finished.
 
 ### TensorRT engines: build the size you need and switch in one click
 - **Build new engine**, on a model in the model picker, opens the build page for a model you already have, without importing it again. Pick the precision and the video size: **Up to 1080p** (the default, as before), **Up to 4K**, **Only this video's size**, or **Custom**. Larger ranges take longer to build and use more video memory. The trtexec command is still there under **Advanced**.

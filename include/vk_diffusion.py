@@ -181,6 +181,9 @@ def prepare_engines(manifest, runner):
     engines = {part: folder / f'{part}.engine' for part in runner.PARTS}
     if all(engine_ready(engine, identity) for engine in engines.values()): return engines
     with engine_build_lock(folder / 'all'):
+        # A run stopped halfway leaves its export here, several GB of it. The lock means nobody is using it.
+        for stale in [*folder.glob('export-*'), *folder.glob('*.part')]:
+            shutil.rmtree(stale, ignore_errors=True) if stale.is_dir() else stale.unlink(missing_ok=True)
         # Another process may have built them while this one waited.
         missing = [part for part, engine in engines.items() if not engine_ready(engine, identity)]
         largest = max(file.stat().st_size for file in manifest['weights'].values())

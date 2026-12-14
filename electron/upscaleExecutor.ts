@@ -1,7 +1,7 @@
 import { sendEvent } from './ipc/send';
 import { FpsEstimator, JpegFrameSplitter } from './pipelineMonitor';
 import { MatroskaPipe } from './matroskaPipe';
-import { FFmpegProgress } from './ffmpegProgress';
+import { FFmpegProgress, vspipeProgress } from './ffmpegProgress';
 import { isPreviewEnabled } from './previewSettings';
 // electron/upscaleExecutor.ts
 import { spawn, ChildProcess } from 'child_process';
@@ -534,7 +534,10 @@ export class UpscaleExecutor {
       vspipe.stderr.on('data', (data: Buffer) => {
         // ONNX Runtime writes UTF-16 on Windows, a NUL after every character,
         // and colours its warnings.
-        const output = cleanConsoleText(data.toString());
+        const counted = vspipeProgress(cleanConsoleText(data.toString()));
+        if (counted.frame !== null && counted.frame > madeFrames) { madeFrames = counted.frame; report(); }
+        const output = counted.rest;
+        if (!output.trim()) return;
         // The error is at the end, so the buffer keeps the newest output.
         vspipeStderrBuffer = (vspipeStderrBuffer + output).slice(-MAX_STDERR_BUFFER_SIZE);
         buildTracker.push(output);
@@ -543,12 +546,17 @@ export class UpscaleExecutor {
       });
     }
 
-    const progress = new FFmpegProgress(({ frame, fps }) => {
-          currentFrame = frame;
-          hasFrameCount = true;
-          currentFPS = fps;
+    // The encoder holds back dozens of frames before writing any, so with a
+    // slow model its count sits at 0 for a long time. vspipe's own count of
+    // the frames it has made keeps the bar moving; the larger of the two wins.
+    let encodedFrames = 0;
+    let encoderFps = 0;
+    let madeFrames = 0;
+    const report = () => {
+          currentFrame = Math.max(encodedFrames, madeFrames);
+          const seconds = (Date.now() - this.runStartedAt) / 1000;
+          currentFPS = encoderFps > 0 ? encoderFps : (madeFrames > 0 && seconds > 0 ? madeFrames / seconds : 0);
           if (this.isStopped) return;
-          if (firstProgress) { firstProgress = false; logger.upscale(`[pipeline] First encoded progress: ${Date.now() - this.runStartedAt} ms`); }
 
           const percentage = totalFrames > 0 ? Math.round((currentFrame / totalFrames) * 100) : 0;
           const eta = fpsEstimator.update(currentFrame, currentFPS, totalFrames);
@@ -569,6 +577,13 @@ export class UpscaleExecutor {
             eta,
             ...this.latestGpuStats
           });
+    };
+    const progress = new FFmpegProgress(({ frame, fps }) => {
+          encodedFrames = frame;
+          encoderFps = fps;
+          hasFrameCount = true;
+          if (firstProgress && !this.isStopped) { firstProgress = false; logger.upscale(`[pipeline] First encoded progress: ${Date.now() - this.runStartedAt} ms`); }
+          report();
     });
     ffmpeg.stderr?.on('data', (data: Buffer) => {
       const output = data.toString();

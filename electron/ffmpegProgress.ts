@@ -17,3 +17,14 @@ export class FFmpegProgress {
   push(text: string): void { this.lines.push(text); }
   flush(): void { this.lines.flush(); }
 }
+
+/**
+ * vspipe -p writes "Frame: 12/72" (or "Frame: 12") about twice a second, ended by a carriage
+ * return. Returns the last count in this chunk, and the chunk without those
+ * lines, so they never fill the log.
+ */
+export function vspipeProgress(text: string): { frame: number | null; rest: string } {
+  let frame: number | null = null;
+  const rest = text.replace(/Frame: (\d+)(?:\/\d+)?(?: \([^)\r\n]*\))?\r?/g, (_, n: string) => { frame = Number(n); return ''; });
+  return { frame, rest };
+}
