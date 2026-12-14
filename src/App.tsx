@@ -29,7 +29,7 @@ import { addClip, EMPTY_TIMELINE, itemLength, placedAt, placedById, setClipWorkf
 import { timelineTrackRows } from './utils/timelineTracks';
 import { getBackendDescriptor, normalizeBackendForCurrentPlatform } from './utils/backends';
 import { takeWithdrawnBackendNotice } from './utils/workflowStores';
-import { engineStartProblem, hasUnbuiltEngineModel } from './utils/modelUtils';
+import { diffusionModelIn, engineStartProblem, hasUnbuiltEngineModel } from './utils/modelUtils';
 import { AppRail } from './components/AppRail';
 import { TitleStrip } from './components/TitleStrip';
 import { ModelBuildNotification } from './components/ModelBuildNotification';
@@ -533,6 +533,8 @@ function App() {
   });
 
   // Queue processing effects
+  // Set further down, once the preview exists: closes it before a render that needs the card.
+  const releasePreviewRef = useRef<(renderChains: Filter[][]) => Promise<void>>(async () => {});
   useQueueProcessing({
     queue,
     runStatus: queueStore.runStatus,
@@ -541,7 +543,14 @@ function App() {
     setRunningItemId: queueStore.setRunningItemId,
     upscaleProgress,
     updateQueueItem,
-    beginItemRender: workflow.beginItemRender,
+    beginItemRender: async itemWorkflow => {
+      // Before the item's render loads its models, not beside it.
+      await releasePreviewRef.current([
+        itemWorkflow.filters,
+        ...(itemWorkflow.timeline?.items ?? []).flatMap(clip => (clip.workflow ? [clip.workflow as Filter[]] : [])),
+      ]);
+      await workflow.beginItemRender(itemWorkflow);
+    },
     endItemRender: workflow.endItemRender,
     onLog: addConsoleLog,
   });
@@ -1041,6 +1050,31 @@ function App() {
     isOpening: isOpeningChainPreview,
   } = chainPreview;
 
+  // A diffusion model fills most of a graphics card by itself, so the preview
+  // and a render never hold one each at the same time: a render that needs
+  // the card closes the preview first, and the preview waits for the render.
+  // What the running render uses is noted when it starts.
+  const renderChainsRef = useRef<Filter[][]>([]);
+  const releasePreview = useCallback(async (renderChains: Filter[][]) => {
+    renderChainsRef.current = renderChains;
+    if (!chainPreviewOpen && !isOpeningChainPreview) return;
+    const name = diffusionModelIn([...renderChains, workflowFilters]);
+    if (!name) return;
+    addConsoleLog(`Closed the preview so ${name} has the graphics card's memory for the render`);
+    notify.info('Preview closed for the render', `${name} needs most of the graphics card's memory. Open the preview again when the render has finished.`);
+    await (isOpeningChainPreview ? cancelChainPreview() : closeChainPreview());
+  }, [chainPreviewOpen, isOpeningChainPreview, workflowFilters, addConsoleLog, cancelChainPreview, closeChainPreview]);
+  releasePreviewRef.current = releasePreview;
+
+  /** Says why the preview can't open during this render, and returns true; false when it can. */
+  const previewWaitsForRender = useCallback((): boolean => {
+    if (!isProcessing) return false;
+    const name = diffusionModelIn([...renderChainsRef.current, workflowFilters]);
+    if (!name) return false;
+    notify.info('The preview opens after the render', `${name} needs most of the graphics card's memory while it renders.`);
+    return true;
+  }, [isProcessing, workflowFilters]);
+
   useEffect(() => {
     void window.electronAPI.setPreviewEnabled(showPreview).catch(error => addConsoleLog(`Preview setting: ${error}`));
     if (!showPreview) {
@@ -1063,10 +1097,11 @@ function App() {
       void closeChainPreview();
       return;
     }
+    if (previewWaitsForRender()) return;
     addConsoleLog('Opening the chain preview...');
     void openChainPreview();
   }, [isOpeningChainPreview, chainPreviewOpen, openChainPreview, closeChainPreview,
-      cancelChainPreview, addConsoleLog]);
+      cancelChainPreview, addConsoleLog, previewWaitsForRender]);
 
   /**
    * Play, opening the session first if there is not one.
@@ -1089,10 +1124,11 @@ function App() {
       return;
     }
     if (isOpeningChainPreview) return;
+    if (previewWaitsForRender()) return;
     addConsoleLog('Opening the chain preview to play...');
     void openChainPreview().then(() => chainPreview.playback.play());
   }, [chainPreview.playback, chainPreviewOpen, isOpeningChainPreview,
-      openChainPreview, addConsoleLog]);
+      openChainPreview, addConsoleLog, previewWaitsForRender]);
 
   /**
    * Put one frame of a file in the preview, as ffmpeg decodes it. One decode
@@ -1662,8 +1698,13 @@ function App() {
       : null;
 
   /** Start a run: of the timeline while one is being edited, of the loaded video otherwise. */
-  const handleStart = (model: string, backend: BackendId, steps: Filter[], streams: number, selection: SegmentSelection, benchmark: boolean) =>
-    handleUpscale(model, backend, steps, streams, selection, benchmark, timelinePlan);
+  const handleStart = async (model: string, backend: BackendId, steps: Filter[], streams: number, selection: SegmentSelection, benchmark: boolean) => {
+    await releasePreview([
+      steps,
+      ...(timelinePlan?.items ?? []).flatMap(clip => (clip.workflow ? [clip.workflow as Filter[]] : [])),
+    ]);
+    return handleUpscale(model, backend, steps, streams, selection, benchmark, timelinePlan);
+  };
 
   // The track whose settings are open from its name in the track editor.
   const [trackPopover, setTrackPopover] = useState<TrackPopoverTarget | null>(null);

@@ -9,6 +9,7 @@
 - Its step has its own settings: **Output size** (same size, 2x, 3x or 4x), **Colors** (keep the source's, or use the model's) and **Detail variation**.
 - Without an NVIDIA GPU it is listed with the reason and can't be installed.
 - If you delete VOSR2 while a step still uses it, **Start processing** stays off and says how to get it back.
+- The preview and a render never hold VOSR2 at the same time, so it fits on cards with less graphics memory. Starting a render closes an open preview that uses it, and you can open the preview again once the render has finished.
 - A large download that breaks off, or that you stop, goes on from where it was the next time.
 - If you stop the app while it prepares VOSR2, the half-finished files (several GB) are removed the next time it prepares.
 - **Fixed:** with a slow model, the render progress sat at 0% for the first 40 to 60 frames, because it counted only frames the encoder had written. It now also counts the frames the model has finished.

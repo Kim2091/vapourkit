@@ -389,3 +389,19 @@ export function engineStartProblem(
   if (!model || !size || engineTakesSize(size, videoSize)) return null;
   return `The step's ${engineSummary(model)} engine can't take ${videoSize.width}x${videoSize.height} video. Pick or build an engine that covers it.`;
 }
+
+/**
+ * The name of the first enabled diffusion model in these chains, or null.
+ *
+ * A diffusion model fills most of a graphics card on its own, so the preview
+ * and a render must not each hold a copy at the same time.
+ */
+export function diffusionModelIn(
+  chains: ReadonlyArray<ReadonlyArray<{ enabled: boolean; filterType: string; modelPath?: string }>>,
+): string | null {
+  for (const chain of chains) {
+    const step = chain.find(filter => filter.enabled && filter.filterType === 'aiModel' && isDiffusionModel(filter.modelPath));
+    if (step) return getPortableModelName(step.modelPath!);
+  }
+  return null;
+}

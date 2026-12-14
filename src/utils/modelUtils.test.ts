@@ -14,6 +14,7 @@ import {
   engineStartProblem,
   engineTakesSize,
   stepModelText,
+  diffusionModelIn,
 } from './modelUtils';
 import type { ModelFile } from '../electron.d';
 
@@ -341,5 +342,13 @@ describe('diffusion models', () => {
     expect(getPortableModelName(diffusion.path)).toBe('VOSR2');
     expect(resolvePortableModelName('VOSR2', [diffusion])).toBe(diffusion.path);
     expect(stepModelText(diffusion.path, [diffusion])).toEqual({ name: 'VOSR2', missing: false });
+  });
+
+  it('are found in any chain, enabled steps only', () => {
+    const vosr = { enabled: true, filterType: 'aiModel', modelPath: diffusion.path };
+    const esrgan = { enabled: true, filterType: 'aiModel', modelPath: '/m/esrgan.onnx' };
+    expect(diffusionModelIn([[esrgan], [esrgan, vosr]])).toBe('VOSR2');
+    expect(diffusionModelIn([[esrgan], [{ ...vosr, enabled: false }]])).toBeNull();
+    expect(diffusionModelIn([])).toBeNull();
   });
 });
