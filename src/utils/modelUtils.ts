@@ -369,6 +369,10 @@ export function engineStartProblem(
   defaultBackend: BackendId,
   videoSize: Dims | null,
 ): string | null {
+  // A diffusion model deleted while a step still uses it: say so before the render fails on it.
+  const gone = filters.find(filter => filter.enabled && filter.filterType === 'aiModel' && filter.modelPath
+    && isDiffusionModel(filter.modelPath) && !models.some(model => samePath(model.path, filter.modelPath!)));
+  if (gone) return `${getPortableModelName(gone.modelPath!)} is no longer installed. Install it again in Settings, Models, or pick another model for this step.`;
   const missing = findMissingEngineStep(filters, models, defaultBackend);
   if (missing) {
     const source = missing.onnx;

@@ -297,6 +297,13 @@ describe('engineStartProblem', () => {
       .toBe('The engine for cel is missing. Use Rebuild engine at the top of the window.');
   });
 
+  it('blocks a deleted diffusion model by name, and passes it while installed', () => {
+    const vosr = makeModel({ path: '/models/diffusion/vosr2-1/VOSR2.vkmodel', name: 'VOSR2', backend: 'diffusion' as never });
+    expect(engineStartProblem([step(vosr.path)], [onnx], 'tensorrt', hd))
+      .toBe('VOSR2 is no longer installed. Install it again in Settings, Models, or pick another model for this step.');
+    expect(engineStartProblem([step(vosr.path)], [onnx, vosr], 'tensorrt', hd)).toBeNull();
+  });
+
   it('blocks a first-step engine whose recorded sizes leave the video out', () => {
     expect(engineStartProblem([step(static720.path)], [onnx, static720], 'tensorrt', hd))
       .toBe('The step\'s FP16 · 720p only engine can\'t take 1920x1080 video. Pick or build an engine that covers it.');
