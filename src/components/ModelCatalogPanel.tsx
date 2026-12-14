@@ -29,7 +29,7 @@ export function ModelCatalogPanel({ onInstalled }: { onInstalled?: () => Promise
       await onInstalled?.();
       setMessage(result.message);
       setSelected(null);
-    } catch (error) { setMessage(String(error)); }
+    } catch (error) { setMessage(installMessage(error)); }
     finally { setBusy(false); setProgress(null); }
   };
 
@@ -141,6 +141,12 @@ export function ModelCatalogPanel({ onInstalled }: { onInstalled?: () => Promise
       )}
     </div>
   );
+}
+
+/** What to say when an install ended early: a plain line when you stopped it yourself, the bare reason otherwise. */
+export function installMessage(error: unknown): string {
+  const text = String(error).replace(/^Error: /, '').replace(/^Error invoking remote method '[^']*': /, '').replace(/^\w*Error: /, '');
+  return /was cancelled\.?$/.test(text) ? 'Download stopped. Accept and install goes on from where it stopped.' : text;
 }
 
 const bytesOf = (entry: ComponentEntry) => entry.files.reduce((sum, file) => sum + file.bytes, 0);
