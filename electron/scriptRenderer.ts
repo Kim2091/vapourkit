@@ -5,6 +5,7 @@
 // preview outputs. No I/O and no app state - everything it needs comes in
 // through RenderDeps - so it is the part the golden tests pin down, for
 // either platform on any host. scriptGenerator.ts writes what it returns.
+import { diffusionValues, isDiffusionModel } from './diffusionModels';
 import * as path from 'path';
 import type { Paths } from './platform/paths';
 import { BACKENDS, normalizeBackendForPlatform, resolveFilterBackend, type BackendId, type FilterBackend } from './providers/descriptors';
@@ -70,7 +71,7 @@ export function modelFeedsModel(filter: StepLike, next: StepLike | undefined): b
 }
 
 /** The shared runtime every generated script imports (include/, copied to data/config/). */
-export const RUNTIME_FILES = ['vk_runtime.py', 'vk_gpus.py'];
+export const RUNTIME_FILES = ['vk_runtime.py', 'vk_gpus.py', 'vk_diffusion.py', 'vk_vosr2.py'];
 
 /** The helpers a generated script imports from it. */
 const RUNTIME_HELPERS = [
@@ -605,7 +606,13 @@ export class ScriptRenderer {
       let stageLabel: string | null = null;
       const staysRgb = modelFeedsModel(filter, next);
 
-      if (filter.filterType === 'aiModel' && filter.modelPath) {
+      if (filter.filterType === 'aiModel' && isDiffusionModel(filter.modelPath)) {
+        // No backend of its own to pick: vk_diffusion runs it, one frame at a time.
+        const modelLabel = this.basename(filter.modelPath!).replace(/\.vkmodel$/i, '');
+        filterCode += this.generateDiffusionCode(filter, defaultMatrix, defaultPrimaries, defaultTransfer, !staysRgb,
+          part => mark(part, modelLabel, filter.id, part === 'model' ? 1 : undefined));
+        stageLabel = modelLabel;
+      } else if (filter.filterType === 'aiModel' && filter.modelPath) {
         // Generate AI model upscaling code with this filter's effective backend
         // Check precision and model type for THIS specific model from config, not filter state
         const filterBackend = normalizeBackendForPlatform(
@@ -820,14 +827,7 @@ export class ScriptRenderer {
 
     // Add RGB conversion before model processing and clamp to 0-1 range
     // Use RGBS (float32) for fp32 models, RGBH (float16) for fp16 models
-    const rgbFormat = useFp32 ? 'vs.RGBS' : 'vs.RGBH';
-    code += '# Convert to RGB format for upscaling\n';
-    code += `if ${CLIP}.format.id != ${rgbFormat}:\n`;
-    code += `    if ${CLIP}.format.color_family == vs.RGB:\n`;
-    code += `        ${CLIP} = core.resize.Point(${CLIP}, format=${rgbFormat})\n`;
-    code += '    else:\n';
-    code += `        ${CLIP} = core.resize.Bilinear(${CLIP}, format=${rgbFormat}, matrix_in_s=${pyString(defaultMatrix)}, primaries_in_s=${pyString(defaultPrimaries)}, transfer_in_s=${pyString(defaultTransfer)})\n`;
-    code += `${CLIP} = core.std.Expr(${CLIP}, expr=['x 0 max 1 min'])\n`;
+    code += this.modelInputCode(useFp32 ? 'vs.RGBS' : 'vs.RGBH', defaultMatrix, defaultPrimaries, defaultTransfer);
     code += mark('to-rgb');
 
     // Determine num_streams value (default 1: a second stream can fill VRAM and run slower)
@@ -853,16 +853,36 @@ export class ScriptRenderer {
       code += '\n';
     }
 
-    if (toYuv) {
-      code += '# Convert to YUV for filter compatibility\n';
-      code += `${CLIP} = ${MODEL_OUTPUT_YUV}\n`;
-      code += mark('to-yuv');
-      code += '\n';
-    } else {
-      code += '# Left in RGB: the next step is a model too\n\n';
-    }
+    return code + this.modelOutputCode(toYuv, mark);
+  }
 
-    return code;
+  /** The clip as the RGB a model takes, within 0 to 1. */
+  private modelInputCode(rgbFormat: 'vs.RGBS' | 'vs.RGBH', matrix: string, primaries: string, transfer: string): string {
+    return '# Convert to RGB format for upscaling\n'
+      + `if clip.format.id != ${rgbFormat}:\n`
+      + '    if clip.format.color_family == vs.RGB:\n'
+      + `        clip = core.resize.Point(clip, format=${rgbFormat})\n`
+      + '    else:\n'
+      + `        clip = core.resize.Bilinear(clip, format=${rgbFormat}, matrix_in_s=${pyString(matrix)}, primaries_in_s=${pyString(primaries)}, transfer_in_s=${pyString(transfer)})\n`
+      + "clip = core.std.Expr(clip, expr=['x 0 max 1 min'])\n";
+  }
+
+  /** A model's RGB picture as the step after it takes it. */
+  private modelOutputCode(toYuv: boolean, mark: (part: 'to-yuv') => string): string {
+    if (!toYuv) return '# Left in RGB: the next step is a model too\n\n';
+    return `# Convert to YUV for filter compatibility\nclip = ${MODEL_OUTPUT_YUV}\n${mark('to-yuv')}\n`;
+  }
+
+  /** A diffusion model's step: the same conversions around vk_diffusion's call. */
+  private generateDiffusionCode(filter: Filter, matrix: string, primaries: string, transfer: string, toYuv: boolean, mark: (part: 'to-rgb' | 'model' | 'to-yuv') => string): string {
+    const { scale, seed, color_match } = diffusionValues(filter.parameters);
+    return '# Diffusion Model\n'
+      + this.modelInputCode('vs.RGBS', matrix, primaries, transfer)
+      + mark('to-rgb')
+      + 'import vk_diffusion as _vk_diffusion\n'
+      + `clip = _vk_diffusion.upscale(clip, ${pyPath(filter.modelPath!, this.platform)}, scale=${scale}, seed=${seed}, color_match=${pyString(color_match)})\n`
+      + mark('model') + '\n'
+      + this.modelOutputCode(toYuv, mark);
   }
 
 }

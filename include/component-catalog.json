@@ -78,6 +78,53 @@
       "author": "the-database (AnimeJaNai)",
       "source": "https://github.com/the-database/mpv-AnimeJaNai",
       "licenseUrl": "https://creativecommons.org/licenses/by-nc-sa/4.0/"
+    },
+    {
+      "id": "vosr2",
+      "version": "1",
+      "name": "VOSR2",
+      "kind": "diffusion",
+      "platforms": [
+        "win32",
+        "linux"
+      ],
+      "vendors": [
+        "nvidia"
+      ],
+      "channel": "experimental",
+      "notes": "Diffusion upscaler that rebuilds fine detail in low-quality video. Much slower than the other models: about 2 to 3 frames per second for 480p at 2x on an RTX 5080. Uses about 5 GB of graphics memory.",
+      "license": "Apache 2.0",
+      "files": [
+        {
+          "path": "transformer.safetensors",
+          "url": "https://huggingface.co/CSWRY/VOSR/resolve/f24b3061b7f350b81e1907bdcfc27f71fb4ff3f3/VOSR2/checkpoints/ema_model.safetensors",
+          "sha256": "bdcaa81e4c675b6074de643e27daafe73eb8125d4d0264d1bf30a004e9644b71",
+          "bytes": 5576385424
+        },
+        {
+          "path": "vision.safetensors",
+          "url": "https://huggingface.co/facebook/dinov2-large/resolve/47b73eefe95e8d44ec3623f8890bd894b6ea2d6c/model.safetensors",
+          "sha256": "399fba97a95f22c36834418bc69373364a99af3a1153da1c0fb31db567c92e23",
+          "bytes": 1217522888
+        },
+        {
+          "path": "vae.safetensors",
+          "url": "https://huggingface.co/CSWRY/VOSR/resolve/f24b3061b7f350b81e1907bdcfc27f71fb4ff3f3/Qwen-Image-vae-2d/diffusion_pytorch_model.safetensors",
+          "sha256": "1dd2c67f3f29734d48709513ed181d4f351966d76ba95f77a5cff8e1daf547fa",
+          "bytes": 178418892
+        }
+      ],
+      "diffusion": {
+        "runner": "vosr2",
+        "weights": {
+          "transformer": "transformer.safetensors",
+          "vision": "vision.safetensors",
+          "vae": "vae.safetensors"
+        }
+      },
+      "author": "CSWRY (VOSR2), Meta (DINOv2), Qwen team (VAE)",
+      "source": "https://huggingface.co/CSWRY/VOSR",
+      "licenseUrl": "https://www.apache.org/licenses/LICENSE-2.0"
     }
   ]
 }

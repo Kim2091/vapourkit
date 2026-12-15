@@ -3,6 +3,7 @@ import { GripVertical, X, ChevronDown, ChevronUp, Save, Trash2, Download, Filter
 import type { BackendId, FilterBackend, Filter, FilterTemplate, FilterVariable, FilterVariableOption, ModelFile } from '../electron.d';
 import { BACKENDS, getBackendDescriptor, WITHDRAWN_BACKENDS } from '../utils/backends';
 import { stepModelText } from '../utils/modelUtils';
+import { DIFFUSION_SETTINGS, diffusionValues, isDiffusionModel } from '../../electron/diffusionModels';
 import { PythonCodeEditor } from './PythonCodeEditor';
 import { CreateLutCard, LoadLutCard } from './LutStepCards';
 import { StageSourceCard } from './StageSourceCard';
@@ -346,6 +347,8 @@ export function StepCard({
   } = context;
   const selectedTemplate = filterTemplates.find(t => t.name === filter.preset);
   const isAIModel = filter.filterType === 'aiModel';
+  // Has settings of its own, and no backend or streams to pick.
+  const isDiffusion = isAIModel && isDiffusionModel(filter.modelPath);
   const interactiveEditor = filter.editor ?? selectedTemplate?.editor;
   const declaredVariables = filter.variables ?? selectedTemplate?.variables;
   // A step keeps its own copy of its template, so a template fixed since
@@ -443,7 +446,7 @@ export function StepCard({
               }
             </span>
             {/* Backend override badge - only when this filter deviates from the app default */}
-            {isAIModel && filter.backend && filter.backend !== 'auto' && (
+            {isAIModel && !isDiffusion && filter.backend && filter.backend !== 'auto' && (
               <span
                 className="flex-shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-accent-500/20 border border-accent-500/40 text-accent-300"
                 title={`Backend override: ${getBackendDescriptor(filter.backend).label}`}
@@ -452,7 +455,7 @@ export function StepCard({
               </span>
             )}
             {/* Streams override badge */}
-            {isAIModel && filter.numStreams != null && (
+            {isAIModel && !isDiffusion && filter.numStreams != null && (
               <span
                 className="flex-shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-accent-500/20 border border-accent-500/40 text-accent-300 tabular-nums"
                 title={`num_streams override: ${filter.numStreams}`}
@@ -548,7 +551,26 @@ export function StepCard({
                   {/* Backend override - 'auto' inherits the app default.
                       Hidden unless enabled in Settings, but always shown
                       when an override is active so it stays clearable. */}
-                  {(showBackendOverrides || (filter.backend && filter.backend !== 'auto') || filter.numStreams != null) && (
+                  {isDiffusion && (
+                    <>
+                      <div className="grid grid-cols-2 gap-x-2 gap-y-1.5">
+                        {(Object.keys(DIFFUSION_SETTINGS) as Array<keyof typeof DIFFUSION_SETTINGS>).map(name => (
+                          <VariableControl
+                            key={name}
+                            name={name}
+                            variable={DIFFUSION_SETTINGS[name]}
+                            value={diffusionValues(filter.parameters)[name]}
+                            disabled={isProcessing}
+                            onChange={value => actions.setParameter(filter.id, name, value)}
+                          />
+                        ))}
+                      </div>
+                      <p className="text-[11px] text-ink-500">
+                        Much slower than other models, so try it on a short part first. The first run prepares the model for your GPU, which takes a minute or two.
+                      </p>
+                    </>
+                  )}
+                  {!isDiffusion && (showBackendOverrides || (filter.backend && filter.backend !== 'auto') || filter.numStreams != null) && (
                   <div className="flex items-center gap-2">
                     <label className="text-[10px] font-display font-semibold uppercase tracking-[0.09em] text-ink-500 flex-shrink-0">Backend</label>
                     <select

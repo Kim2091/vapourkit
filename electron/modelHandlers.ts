@@ -1,4 +1,6 @@
 import { sendEvent } from './ipc/send';
+import { deleteDiffusionModel, listDiffusionModels } from './diffusionInstaller';
+import { DIFFUSION_EXTENSION, isDiffusionModel } from './diffusionModels';
 import { modelMetadataKey } from './modelIdentity';
 import { ENGINE_SIDECARS, deleteModelFile, importModelPackage, listModelFiles, pairEnginesWithSources, removeImportedPackage, undoImport, type ImportedModel } from './modelPackage';
 import { describeModel, parseModelDescriptor } from './modelContract';
@@ -147,8 +149,25 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
           engine,
         };
       }));
+      const diffusion = (await listDiffusionModels(PATHS.MODELS)).map(file => {
+        const metadataId = modelMetadataKey(file, PATHS.MODELS);
+        const metadata = configManager.getModelMetadata(metadataId);
+        return {
+          id: `${metadataId}::diffusion`,
+          metadataId,
+          name: path.basename(file, DIFFUSION_EXTENSION),
+          path: file,
+          precision: 'FP16',
+          backend: 'diffusion' as const,
+          modelType: 'image' as const,
+          displayTag: metadata?.displayTag,
+          description: metadata?.description,
+          category: metadata?.category,
+        };
+      });
       const models = [
         ...engines,
+        ...diffusion,
         ...onnxFiles.map(file => {
           const metadataId = modelMetadataKey(file, PATHS.MODELS);
           const id = `${metadataId}::onnx`;
@@ -547,10 +566,16 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
   handleContract('deleteModel', async ([modelPath, modelId]) => {
     logger.info(`Deleting model: ${modelPath} (id: ${modelId})`);
     try {
-      const safePath = await assertFileInsideDir(PATHS.MODELS, modelPath, ['.onnx', '.engine'], {
+      const safePath = await assertFileInsideDir(PATHS.MODELS, modelPath, ['.onnx', '.engine', DIFFUSION_EXTENSION], {
         mustBeExistingFile: true,
         label: 'model',
       });
+      if (isDiffusionModel(safePath)) {
+        await deleteDiffusionModel(safePath, PATHS.MODELS);
+        await configManager.deleteModelMetadata(modelMetadataKey(safePath, PATHS.MODELS));
+        logger.info(`Deleted diffusion model: ${path.dirname(safePath)}`);
+        return { success: true };
+      }
       // The validated model file, never recursively: an engine with the
       // sidecars it owns (its build record), an ONNX with its contract, and
       // an imported package's folder once its last model is gone.

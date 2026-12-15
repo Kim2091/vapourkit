@@ -26,7 +26,8 @@ import { pictureBurnInGraph, takeVideoFilter, textBurnInGraph, type BurnIn } fro
  * accepts every format the app outputs, float RGB included.
  */
 export function vspipeArgs(scriptPath: string): string[] {
-  return ['-c', 'mkv', '--outputindex', '0', scriptPath, '-'];
+  // -p: vspipe counts the frames it has made (vspipeProgress in ffmpegProgress.ts).
+  return ['-p', '-c', 'mkv', '--outputindex', '0', scriptPath, '-'];
 }
 
 /** The output frames a profile run renders, first and last. */

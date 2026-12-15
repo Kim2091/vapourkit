@@ -14,6 +14,7 @@ import {
   engineStartProblem,
   engineTakesSize,
   stepModelText,
+  diffusionModelIn,
 } from './modelUtils';
 import type { ModelFile } from '../electron.d';
 
@@ -297,6 +298,13 @@ describe('engineStartProblem', () => {
       .toBe('The engine for cel is missing. Use Rebuild engine at the top of the window.');
   });
 
+  it('blocks a deleted diffusion model by name, and passes it while installed', () => {
+    const vosr = makeModel({ path: '/models/diffusion/vosr2-1/VOSR2.vkmodel', name: 'VOSR2', backend: 'diffusion' as never });
+    expect(engineStartProblem([step(vosr.path)], [onnx], 'tensorrt', hd))
+      .toBe('VOSR2 is no longer installed. Install it again in Settings, Models, or pick another model for this step.');
+    expect(engineStartProblem([step(vosr.path)], [onnx, vosr], 'tensorrt', hd)).toBeNull();
+  });
+
   it('blocks a first-step engine whose recorded sizes leave the video out', () => {
     expect(engineStartProblem([step(static720.path)], [onnx, static720], 'tensorrt', hd))
       .toBe('The step\'s FP16 · 720p only engine can\'t take 1920x1080 video. Pick or build an engine that covers it.');
@@ -316,5 +324,31 @@ describe('engineStartProblem', () => {
   it('allows a static engine the padding made a little larger', () => {
     expect(engineTakesSize({ kind: 'static', width: 1920, height: 1088 }, hd)).toBe(true);
     expect(engineTakesSize({ kind: 'static', width: 1920, height: 1088 }, { width: 1280, height: 720 })).toBe(false);
+  });
+});
+
+describe('diffusion models', () => {
+  const diffusion: ModelFile = { id: 'd', name: 'VOSR2', path: '/m/diffusion/vosr2-1/VOSR2.vkmodel', precision: 'FP16', backend: 'diffusion' };
+
+  it('are offered whatever backend is picked, as a model without engines', () => {
+    expect(filterModels([diffusion], 'tensorrt')).toEqual([diffusion]);
+    expect(filterModels([diffusion], 'directml')).toEqual([diffusion]);
+    expect(groupModels([diffusion])).toEqual([{ key: diffusion.path, onnx: diffusion, engines: [] }]);
+  });
+
+  it('never ask for an engine build and go by their name in profiles', () => {
+    expect(modelNeedsBuild(diffusion, 'tensorrt')).toBe(false);
+    expect(hasUnbuiltEngineModel([{ enabled: true, filterType: 'aiModel', modelPath: diffusion.path }], 'tensorrt')).toBe(false);
+    expect(getPortableModelName(diffusion.path)).toBe('VOSR2');
+    expect(resolvePortableModelName('VOSR2', [diffusion])).toBe(diffusion.path);
+    expect(stepModelText(diffusion.path, [diffusion])).toEqual({ name: 'VOSR2', missing: false });
+  });
+
+  it('are found in any chain, enabled steps only', () => {
+    const vosr = { enabled: true, filterType: 'aiModel', modelPath: diffusion.path };
+    const esrgan = { enabled: true, filterType: 'aiModel', modelPath: '/m/esrgan.onnx' };
+    expect(diffusionModelIn([[esrgan], [esrgan, vosr]])).toBe('VOSR2');
+    expect(diffusionModelIn([[esrgan], [{ ...vosr, enabled: false }]])).toBeNull();
+    expect(diffusionModelIn([])).toBeNull();
   });
 });

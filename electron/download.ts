@@ -16,6 +16,7 @@
 
 import * as path from 'path';
 import * as fs from 'fs/promises';
+import { createReadStream } from 'fs';
 import { createHash } from 'crypto';
 import { logger } from './logger';
 
@@ -33,6 +34,12 @@ export interface DownloadOptions {
   /** Reject a body smaller than this (an error page saved under an archive name). */
   minBytes?: number;
   expectedSha256?: string;
+  /**
+   * Keep what arrived when a download breaks off, and go on from there next
+   * time, in this call or a later one. For large files with a pinned
+   * `expectedSha256`, which is what proves the joined parts are one file.
+   */
+  resume?: boolean;
   /** Short name for messages/logs, e.g. "FFmpeg" */
   label?: string;
 }
@@ -56,7 +63,7 @@ export class DownloadError extends Error {
 }
 
 /** The slice of fetch this module uses; Electron's net.fetch and Node's fetch both fit it. */
-export type FetchLike = (url: string, init: { signal: AbortSignal; redirect: 'follow' }) => Promise<Response>;
+export type FetchLike = (url: string, init: { signal: AbortSignal; redirect: 'follow'; headers?: Record<string, string> }) => Promise<Response>;
 
 const DEFAULT_CONNECT_TIMEOUT_MS = 30_000;
 const DEFAULT_STALL_TIMEOUT_MS = 60_000;
@@ -133,7 +140,8 @@ class AttemptFailed extends Error {
  * Resolves only once the file is fully written, closed and renamed into place
  * at `dest`. Network, HTTP, size and checksum failures reject with a
  * DownloadError; a filesystem failure (disk full, dest locked) rejects with the
- * filesystem's own error. Either way no .part file is left behind.
+ * filesystem's own error. No .part file is left behind, unless `resume` asks
+ * for it to be kept.
  */
 export async function downloadToFile(url: string, dest: string, options: DownloadOptions = {}): Promise<void> {
   const host = hostOf(url);
@@ -157,7 +165,9 @@ export async function downloadToFile(url: string, dest: string, options: Downloa
       logger.info(`Downloaded ${label} to ${dest}`);
       return;
     } catch (error) {
-      await fs.rm(partPath, { force: true }).catch(() => undefined);
+      // A part that failed its checksum, or that the server has no more of, is no use to go on from.
+      const keep = options.resume && !(error instanceof AttemptFailed && (error.failure.kind === 'checksum' || error.failure.status === 416));
+      if (!keep) await fs.rm(partPath, { force: true }).catch(() => undefined);
       if (!(error instanceof AttemptFailed)) {
         throw error;
       }
@@ -234,10 +244,14 @@ async function attemptOnce(
   const progress = progressReporter(options.onProgress);
 
   try {
+    const have = options.resume && hash ? (await fs.stat(partPath).catch(() => null))?.size ?? 0 : 0;
     arm('connect', connectTimeoutMs);
     let response: Response;
     try {
-      response = await fetchImpl(url, { signal: controller.signal, redirect: 'follow' });
+      response = await fetchImpl(url, {
+        signal: controller.signal, redirect: 'follow',
+        ...(have > 0 ? { headers: { Range: `bytes=${have}-` } } : {}),
+      });
     } catch (error) {
       throw classify(error, 0, null);
     }
@@ -247,13 +261,20 @@ async function attemptOnce(
       // Drain nothing we will not use; cancelling releases the connection.
       await response.body?.cancel().catch(() => undefined);
       const status = response.status;
-      throw new AttemptFailed({ kind: 'http', status, transient: status >= 500 || status === 429, detail: `HTTP ${status}` });
+      throw new AttemptFailed({ kind: 'http', status, transient: status >= 500 || status === 429 || (status === 416 && have > 0), detail: `HTTP ${status}` });
     }
 
-    total = contentLength(response);
-    progress.report({ received: 0, total }, true);
+    // 206 continues the part on disk; a server that ignores Range sends 200 and the whole file.
+    const continues = have > 0 && response.status === 206;
+    const length = contentLength(response);
+    if (continues && hash) {
+      for await (const chunk of createReadStream(partPath)) hash.update(chunk as Buffer);
+      received = have;
+    }
+    total = length === null ? null : length + received;
+    progress.report({ received, total }, true);
 
-    handle = await fs.open(partPath, 'w');
+    handle = await fs.open(partPath, continues ? 'a' : 'w');
     if (response.body) {
       const reader = response.body.getReader();
       for (;;) {

@@ -35,8 +35,8 @@ export const EngineBuildBanner = memo(function EngineBuildBanner({ engineBuild }
           {engineBuild.percent !== undefined && ` — ${engineBuild.percent}%`}
         </p>
         <p className="text-[12px] text-ink-400">
-          First run at this resolution; this can take several minutes. Don't close the app — an
-          interrupted build has to start over.
+          Only needed the first time. This can take several minutes; don't close the app, or the build
+          has to start over.
         </p>
       </div>
     </div>

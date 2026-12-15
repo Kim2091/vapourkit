@@ -23,7 +23,7 @@ const valueOf = (args: string[], flag: string) => {
 
 describe('the vspipe side', () => {
   it('writes the first output as Matroska, which carries per-frame timestamps', () => {
-    expect(vspipeArgs('C:/s.vpy')).toEqual(['-c', 'mkv', '--outputindex', '0', 'C:/s.vpy', '-']);
+    expect(vspipeArgs('C:/s.vpy')).toEqual(['-p', '-c', 'mkv', '--outputindex', '0', 'C:/s.vpy', '-']);
   });
 });
 

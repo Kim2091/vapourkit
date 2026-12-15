@@ -91,7 +91,7 @@ beforeAll(async () => {
   // The bundled runtime sits under the app path, which generateScript copies
   // it into config/ from
   await fs.copy(RUNTIME_SRC, path.join(testRoot, 'include', 'vk_runtime.py'));
-  await fs.copy(path.join(path.dirname(RUNTIME_SRC), 'vk_gpus.py'), path.join(testRoot, 'include', 'vk_gpus.py'));
+  for (const file of ['vk_gpus.py', 'vk_diffusion.py', 'vk_vosr2.py']) await fs.copy(path.join(path.dirname(RUNTIME_SRC), file), path.join(testRoot, 'include', file));
 });
 
 afterAll(async () => {
