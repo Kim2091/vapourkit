@@ -1084,14 +1084,17 @@ function App() {
       void chainPreview.playback.pause();
       return;
     }
-    if (chainPreviewOpen) {
+    // An out-of-date session (a new video, a changed chain) is reopened
+    // first: playing it would serve frames from a script that no longer
+    // matches what is shown, so the hook refuses, and Play did nothing.
+    if (chainPreviewOpen && !chainPreview.isStale) {
       chainPreview.playback.play();
       return;
     }
     if (isOpeningChainPreview) return;
-    addConsoleLog('Opening the chain preview to play...');
+    addConsoleLog(chainPreviewOpen ? 'Reloading the chain preview to play...' : 'Opening the chain preview to play...');
     void openChainPreview().then(() => chainPreview.playback.play());
-  }, [chainPreview.playback, chainPreviewOpen, isOpeningChainPreview,
+  }, [chainPreview.playback, chainPreview.isStale, chainPreviewOpen, isOpeningChainPreview,
       openChainPreview, addConsoleLog]);
 
   /**

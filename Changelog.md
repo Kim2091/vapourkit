@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Playback and scrubbing
+- **Fixed:** after loading another video or changing a step while the preview was open, **Play** did nothing. It now reloads the preview and plays.
+
 ### TensorRT engines: build the size you need and switch in one click
 - **Build new engine**, on a model in the model picker, opens the build page for a model you already have, without importing it again. Pick the precision and the video size: **Up to 1080p** (the default, as before), **Up to 4K**, **Only this video's size**, or **Custom**. Larger ranges take longer to build and use more video memory. The trtexec command is still there under **Advanced**.
 - The build page offers only the precisions a model's export can be built at: an FP16 export builds only at FP16, and the page says so beside the choices.
