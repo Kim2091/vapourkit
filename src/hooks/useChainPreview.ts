@@ -28,6 +28,8 @@ import { previewPorts } from '../utils/previewPort';
 import { warnApi3Plugins } from '../utils/api3Warning';
 import { PlaybackPacer, type PlaybackStats } from '../utils/previewPlayback';
 import { canOpenAhead } from '../utils/previewAhead';
+import { scrubPictureFrame } from '../utils/scrubPictures';
+import { SCRUB_QUIET_MS } from '../utils/sourceFrameLoader';
 
 /** What the session was doing when it failed. */
 export type ChainPreviewErrorPhase = 'open' | 'render' | 'select';
@@ -332,7 +334,15 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
   // than a chain renders, and the last one asked for is the only one worth
   // painting.
   const inFlight = useRef(false);
-  const queued = useRef<{ n: number; index: number } | null>(null);
+  const queued = useRef<{ n: number; index: number; seq: number } | null>(null);
+  /**
+   * Requests are numbered so a picture never replaces a newer one: a drag
+   * paints cached pictures straight away (scrubPictures.ts) while an exact
+   * frame asked for earlier may still be rendering.
+   */
+  const requestSeq = useRef(0);
+  const paintedSeq = useRef(0);
+  const lastRequestAt = useRef(0);
   /** Source-space frame, the same space the scrubber and the segment use. */
   const playhead = useRef(0);
 
@@ -449,7 +459,8 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
         frameFor(next.index, next.n),
         previewWidth,
       );
-      if (result.success && result.data) {
+      if (result.success && result.data && next.seq >= paintedSeq.current) {
+        paintedSeq.current = next.seq;
         setFrame({
           pixels: result.data,
           width: result.width!,
@@ -517,11 +528,47 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
     }
   }, [previewWidth, fail, frameFor]);
 
-  const request = useCallback((n: number, index: number) => {
-    playhead.current = n;
-    queued.current = { n, index };
+  const queueExact = useCallback((n: number, index: number) => {
+    queued.current = { n, index, seq: ++requestSeq.current };
     void pump();
   }, [pump]);
+
+  /**
+   * Show frame `n` of step `index`.
+   *
+   * The step's exact frame is always asked for; the session works through
+   * them one at a time, newest first, as before. Requests closer together
+   * than SCRUB_QUIET_MS are a drag, and a drag also paints the cached small
+   * picture of the source straight away (scrubPictures.ts): a jump renders
+   * from the last keyframe through the whole chain, 100 ms to seconds, so a
+   * drag otherwise showed a few frames a second. A rendered frame older than
+   * the picture on screen is not painted, and the one for where the drag
+   * stops is. Not on an edited timeline, whose frames are not the source's.
+   */
+  const request = useCallback((n: number, index: number) => {
+    playhead.current = n;
+    const now = performance.now();
+    const dragging = now - lastRequestAt.current < SCRUB_QUIET_MS;
+    lastRequestAt.current = now;
+    const sourcePath = videoInfo?.path;
+    if (dragging && sourcePath && !options.timeline) {
+      const seq = ++requestSeq.current;
+      void scrubPictureFrame(sourcePath, n).then(picture => {
+        if (!picture || seq <= paintedSeq.current || isStaleRef.current) return;
+        paintedSeq.current = seq;
+        setFrame({
+          pixels: picture.pixels,
+          width: picture.width,
+          height: picture.height,
+          n: frameFor(index, picture.n),
+          output: index,
+          levels: null,
+          source: null,
+        });
+      });
+    }
+    queueExact(n, index);
+  }, [queueExact, videoInfo?.path, options.timeline, frameFor]);
 
 
   // -- playback ----------------------------------------------------------

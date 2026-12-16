@@ -13,7 +13,7 @@ import { registerVideoInfoHandlers } from './videoInfoHandlers';
 import { registerUpscaleHandlers } from './upscaleHandlers';
 import { registerProfileHandlers } from './profileHandlers';
 import { cancelFrameCountProcesses } from './videoUtils';
-import { closePreview, closeWarmPreview, registerPreviewHandlers } from './previewHandlers';
+import { closePreview, closeWarmPreview, registerPreviewHandlers, stopScrubCache } from './previewHandlers';
 
 export { isRenderActive } from './videoJobs';
 
@@ -29,6 +29,7 @@ export function cancelAllVideoProcessing(): void {
   cancelFrameCountProcesses();
   closePreview();
   closeWarmPreview();
+  stopScrubCache();
 }
 
 /**

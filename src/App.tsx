@@ -8,6 +8,7 @@ import { ask } from './utils/dialogs';
 import { notify } from './utils/notifications';
 import { cutAudioFor, outputProblemsFor } from './utils/trackStudio';
 import { createSourceFrameLoader, draftFrameWidth } from './utils/sourceFrameLoader';
+import { scrubPictureUrl } from './utils/scrubPictures';
 import { shouldShowFrameUnderPlayhead } from './utils/stageFrame';
 import { fromTemplate, prepareForEditor } from './utils/stepFromTemplate';
 import { isMainChainStep } from '../electron/chainGraph';
@@ -1108,13 +1109,28 @@ function App() {
   const updatePreviewFrameRef = useRef(updatePreviewFrame);
   updatePreviewFrameRef.current = updatePreviewFrame;
   const sourceFrames = useMemo(() => createSourceFrameLoader({
-    decode: (request, quality) => window.electronAPI.getVideoFrameAt(
-      request.path, request.frame, request.fps || 24,
-      { lane: 'stage', ...(quality === 'draft' ? { draftWidth: draftFrameWidth() } : {}) },
-    ),
+    decode: async (request, quality) => {
+      // A drag shows the cached small picture when there is one: a file
+      // read instead of a decode from the last keyframe.
+      if (quality === 'draft') {
+        const cached = await scrubPictureUrl(request.path, request.frame);
+        if (cached) return cached;
+      }
+      return window.electronAPI.getVideoFrameAt(
+        request.path, request.frame, request.fps || 24,
+        { lane: 'stage', ...(quality === 'draft' ? { draftWidth: draftFrameWidth() } : {}) },
+      );
+    },
     paint: image => updatePreviewFrameRef.current(image),
   }), []);
   useEffect(() => () => sourceFrames.cancel(), [sourceFrames]);
+
+  // The pictures a drag shows, made in the background once per video
+  // (electron/scrubCache.ts).
+  useEffect(() => {
+    if (!stageVideo?.path || !stageVideo.frameCount) return;
+    void window.electronAPI.scrubPrepare(stageVideo.path, stageVideo.frameCount).catch(() => {});
+  }, [stageVideo?.path, stageVideo?.frameCount]);
   const showSourceFrame = useCallback((path: string, frame: number, fps: number) => {
     sourceFrames.request({ path, frame, fps: fps || 24 });
   }, [sourceFrames]);

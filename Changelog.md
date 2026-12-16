@@ -6,6 +6,7 @@
 - **Fixed:** the first time you pressed **Play** after starting Vapourkit, it waited 5 seconds and then showed a single frame instead of playing.
 - **Fixed:** after loading another video or changing a step while the preview was open, **Play** did nothing. It now reloads the preview and plays.
 - **Play** starts about a second sooner: while the preview is closed, Vapourkit gets it ready in the background after a video loads. This is skipped for steps that use the graphics card (AI models), so no graphics memory is taken before you press **Play**.
+- Dragging the scrubber is much smoother: about 30 to 38 pictures a second instead of 4 to 9 (4K, measured). After a video loads, Vapourkit makes small pictures of it in the background, and a drag shows those at once; the exact frame still replaces them where you stop. They are kept in `data/cache/scrub` (at most 1 GB; the oldest go first) so a video opened again starts with them.
 
 ### TensorRT engines: build the size you need and switch in one click
 - **Build new engine**, on a model in the model picker, opens the build page for a model you already have, without importing it again. Pick the precision and the video size: **Up to 1080p** (the default, as before), **Up to 4K**, **Only this video's size**, or **Custom**. Larger ranges take longer to build and use more video memory. The trtexec command is still there under **Advanced**.

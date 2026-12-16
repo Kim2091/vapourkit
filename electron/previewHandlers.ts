@@ -23,6 +23,8 @@ import { frameSeekTimeFor } from './videoUtils';
 import { createDecodeLanes, frameDecodeArgs, frameDecodeMime } from './frameDecodeArgs';
 import { VsViewManager } from './vsViewManager';
 import { PreviewSession, type PreviewOutput } from './previewSession';
+import { ScrubCache } from './scrubCache';
+import { PATHS } from './constants';
 import { api3PluginCanBeTheCause, describeApi3PluginError } from './vapoursynthCore';
 import { parseApi3PluginUses } from './api3UseWarning';
 import { backendLabelsInUse, describeNativeExitCode } from './nativeExitCodes';
@@ -66,6 +68,17 @@ interface WarmPreview {
 let warmPreview: WarmPreview | null = null;
 let warmPreviewToken = 0;
 const warmPreviewJob = new JobSlot<PreviewJob>(stopPreviewJob);
+
+/** Small pictures of the loaded video for scrubbing (scrubCache.ts). */
+const scrubCache = new ScrubCache(
+  () => path.join(PATHS.APP_DATA, 'cache', 'scrub'),
+  () => FFmpegManager.getFFmpegPath(),
+);
+
+/** Stops making scrub pictures. */
+export function stopScrubCache(): void {
+  scrubCache.stop();
+}
 
 /** Ends the session opened ahead, if any, and any still opening. */
 export function closeWarmPreview(): void {
@@ -355,6 +368,21 @@ export function registerPreviewHandlers(
       logger.info(`Preview: could not open a session ahead of Play: ${errorMsg.split('\n')[0]}`);
       return { success: false, error: errorMsg };
     }
+  });
+
+  handleContract('scrubPrepare', async ([videoPath, frameCount]) => {
+    try {
+      await scrubCache.prepare(videoPath, frameCount);
+      return { success: true };
+    } catch (error) {
+      logger.info(`Scrub pictures: ${error instanceof Error ? error.message : String(error)}`);
+      return { success: false };
+    }
+  });
+
+  handleContract('scrubPicture', async ([videoPath, n]) => {
+    const picture = await scrubCache.picture(videoPath, n).catch(() => null);
+    return picture ? { data: new Uint8Array(picture.data.buffer, picture.data.byteOffset, picture.data.byteLength), n: picture.n } : null;
   });
 
   handleContract('previewUnwarm', async () => {
