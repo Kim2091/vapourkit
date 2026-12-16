@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Playback and scrubbing
+- **Fixed:** the first time you pressed **Play** after starting Vapourkit, it waited 5 seconds and then showed a single frame instead of playing.
 - **Fixed:** after loading another video or changing a step while the preview was open, **Play** did nothing. It now reloads the preview and plays.
 - **Play** starts about a second sooner: while the preview is closed, Vapourkit gets it ready in the background after a video loads. This is skipped for steps that use the graphics card (AI models), so no graphics memory is taken before you press **Play**.
 

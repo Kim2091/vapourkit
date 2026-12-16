@@ -108,7 +108,7 @@ export function createPreviewPortRegistry(
 
 let shared: PreviewPortRegistry | null = null;
 
-/** The renderer's one registry, created on first use. */
+/** The renderer's one registry. main.tsx creates it at startup, before any preview opens. */
 export function previewPorts(): PreviewPortRegistry {
   if (!shared) shared = createPreviewPortRegistry(window, window);
   return shared;
