@@ -4,6 +4,7 @@
 
 ### Playback and scrubbing
 - **Fixed:** after loading another video or changing a step while the preview was open, **Play** did nothing. It now reloads the preview and plays.
+- **Play** starts about a second sooner: while the preview is closed, Vapourkit gets it ready in the background after a video loads. This is skipped for steps that use the graphics card (AI models), so no graphics memory is taken before you press **Play**.
 
 ### TensorRT engines: build the size you need and switch in one click
 - **Build new engine**, on a model in the model picker, opens the build page for a model you already have, without importing it again. Pick the precision and the video size: **Up to 1080p** (the default, as before), **Up to 4K**, **Only this video's size**, or **Custom**. Larger ranges take longer to build and use more video memory. The trtexec command is still there under **Advanced**.

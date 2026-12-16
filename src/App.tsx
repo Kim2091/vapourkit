@@ -1019,6 +1019,7 @@ function App() {
     timeline: previewPlan,
     previewWidth: 1280,
     liveParameterFilterId: activeFilterEditorId,
+    openAhead: showPreview && !isProcessing,
     onError: (message, phase) => {
       addConsoleLog(`Preview: ${message}`);
       if (phase === 'open') {

@@ -432,6 +432,16 @@ export const ipcContract = {
     /** Bridged API 3 plugins the script used. */
     api3Plugins?: Api3PluginUse[];
   }>(),
+  /**
+   * Opens a session in the background on what previewOpen would open with
+   * these arguments, for previewOpen to take over; nothing is shown from it.
+   */
+  previewWarm: def('preview-warm', z.tuple([
+    workflowArgs.videoPath, workflowArgs.modelPath, workflowArgs.defaultBackend, workflowArgs.upscalingEnabled,
+    workflowArgs.filters, workflowArgs.numStreams, workflowArgs.segment, timelinePlan,
+  ]))<{ success: boolean; error?: string; cancelled?: boolean }>(),
+  /** Ends the session opened ahead, if any. */
+  previewUnwarm: def('preview-unwarm', none)<{ success: boolean }>(),
   /** Stops an open in flight, including a preflight sitting in an engine build. */
   previewCancel: def('preview-cancel', none)<{ success: boolean; cancelled: boolean }>(),
   previewClose: def('preview-close', none)<{ success: boolean }>(),

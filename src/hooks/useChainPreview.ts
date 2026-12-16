@@ -27,6 +27,7 @@ import { toOutputFrame, toSourceFrame, outputFps } from '../utils/previewFrameMa
 import { previewPorts } from '../utils/previewPort';
 import { warnApi3Plugins } from '../utils/api3Warning';
 import { PlaybackPacer, type PlaybackStats } from '../utils/previewPlayback';
+import { canOpenAhead } from '../utils/previewAhead';
 
 /** What the session was doing when it failed. */
 export type ChainPreviewErrorPhase = 'open' | 'render' | 'select';
@@ -104,6 +105,12 @@ interface UseChainPreviewOptions {
    * ask for the reload that makes it real.
    */
   liveParameterFilterId?: string | null;
+  /**
+   * Open the session in the background while the preview is closed, so Play
+   * and the first frame do not wait for it (previewAhead.ts says for which
+   * chains). Off while a render runs.
+   */
+  openAhead?: boolean;
   /**
    * `phase` is what the failure was in the middle of. Opening is the one the
    * user is waiting on with nothing on screen yet, so it is the one that has
@@ -952,6 +959,33 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
     teardownPlayback();
     void window.electronAPI.previewClose().catch(() => {});
   }, [key, isOpen, teardownPlayback]);
+
+  // A session opened ahead of Play, for previewOpen to take over (see
+  // previewWarm in previewHandlers.ts). Asked for once the chain has been
+  // still for a moment, so typing in a step does not start one per key.
+  const openAhead = !!options.openAhead && !!videoInfo && (!isOpen || isStale) && !isOpening && canOpenAhead(filters);
+  useEffect(() => {
+    if (!openAhead || !videoInfo) return;
+    const timer = setTimeout(() => {
+      void window.electronAPI.previewWarm(
+        videoInfo.path,
+        options.selectedModel,
+        options.defaultBackend,
+        true,
+        filters,
+        options.numStreams,
+        options.segment,
+        options.timeline ?? undefined,
+      ).catch(() => {});
+    }, 600);
+    return () => clearTimeout(timer);
+    // `key` stands for the chain and its options.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openAhead, key]);
+  const wantedAhead = !!options.openAhead;
+  useEffect(() => {
+    if (!wantedAhead) void window.electronAPI.previewUnwarm().catch(() => {});
+  }, [wantedAhead]);
 
   // A session holds a decoder and its cache. Never leave one behind.
   useEffect(() => () => {
