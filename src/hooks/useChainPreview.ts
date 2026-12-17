@@ -57,6 +57,8 @@ export interface ChainPreviewPlayback {
    * instead.
    */
   subscribe: (listener: (frame: ChainPreviewFrame) => void) => () => void;
+  /** Where the picture on screen is, in source frames (fractional when a step changes the rate). */
+  position: () => number;
 }
 
 export interface ChainPreviewStep extends PreviewOutput {
@@ -126,6 +128,12 @@ interface UseChainPreviewOptions {
    * marker, and React does not need to hear about all sixty.
    */
   onPlayhead?: (sourceFrame: number) => void;
+  /**
+   * Where the window's playhead is. A session opens there: scrubbing while
+   * the preview is closed moves only the window's playhead, and the session
+   * used to open (and play) from wherever it was last.
+   */
+  playheadFrame?: number | null;
 }
 
 /** One frame number, as the two steps of a pair render it. */
@@ -378,6 +386,8 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
    * across a bob deinterlacer would drift backwards a frame at a time.
    */
   const timeline = useRef(0);
+  const playheadOption = useRef(options.playheadFrame);
+  playheadOption.current = options.playheadFrame;
   const frameListeners = useRef(new Set<(frame: ChainPreviewFrame) => void>());
   /** Shape of the last painted frame, so a resize reaches React exactly once. */
   const lastShape = useRef<string | null>(null);
@@ -705,6 +715,8 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
     else play();
   }, [pause, play]);
 
+  const readPosition = useCallback(() => timeline.current, []);
+
   const subscribeFrames = useCallback((listener: (frame: ChainPreviewFrame) => void) => {
     frameListeners.current.add(listener);
     return () => { frameListeners.current.delete(listener); };
@@ -815,6 +827,11 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
       await window.electronAPI.previewSelect(last.index);
       if (token !== openToken.current) return;
       serverSelectedRef.current = last.index;
+      const start = playheadOption.current;
+      if (typeof start === 'number' && Number.isFinite(start) && start >= 0) {
+        playhead.current = start;
+        timeline.current = start;
+      }
       request(playhead.current, last.index);
     } catch (caught) {
       if (token === openToken.current) {
@@ -1072,6 +1089,7 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
       pause,
       toggle: togglePlayback,
       subscribe: subscribeFrames,
+      position: readPosition,
     },
   };
 }

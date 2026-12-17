@@ -24,6 +24,7 @@ import { createDecodeLanes, frameDecodeArgs, frameDecodeMime } from './frameDeco
 import { VsViewManager } from './vsViewManager';
 import { PreviewSession, type PreviewOutput } from './previewSession';
 import { ScrubCache } from './scrubCache';
+import { PreviewAudioCache } from './audioPreview';
 import { PATHS } from './constants';
 import { api3PluginCanBeTheCause, describeApi3PluginError } from './vapoursynthCore';
 import { parseApi3PluginUses } from './api3UseWarning';
@@ -75,9 +76,17 @@ const scrubCache = new ScrubCache(
   () => FFmpegManager.getFFmpegPath(),
 );
 
-/** Stops making scrub pictures. */
+/** The preview's sound (audioPreview.ts). */
+const previewAudio = new PreviewAudioCache(
+  () => path.join(PATHS.APP_DATA, 'cache', 'audio'),
+  () => FFmpegManager.getFFmpegPath(),
+  () => FFmpegManager.getFFprobePath(),
+);
+
+/** Stops making scrub pictures and preview audio. */
 export function stopScrubCache(): void {
   scrubCache.stop();
+  previewAudio.stop();
 }
 
 /** Ends the session opened ahead, if any, and any still opening. */
@@ -377,6 +386,15 @@ export function registerPreviewHandlers(
     } catch (error) {
       logger.info(`Scrub pictures: ${error instanceof Error ? error.message : String(error)}`);
       return { success: false };
+    }
+  });
+
+  handleContract('previewAudio', async ([videoPath]) => {
+    try {
+      return await previewAudio.prepare(videoPath);
+    } catch (error) {
+      logger.info(`Preview audio: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
     }
   });
 

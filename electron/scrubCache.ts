@@ -113,7 +113,7 @@ interface Entry {
 }
 
 /** Names a video by path, size and modification time, so an edited file is made again. */
-async function videoKey(videoPath: string): Promise<string> {
+export async function videoKey(videoPath: string): Promise<string> {
   const stat = await fs.stat(videoPath);
   return createHash('sha1').update(`${path.resolve(videoPath)}\n${stat.size}\n${stat.mtimeMs}`).digest('hex').slice(0, 20);
 }

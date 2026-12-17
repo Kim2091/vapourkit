@@ -477,6 +477,12 @@ export const ipcContract = {
   scrubPrepare: def('scrub-prepare', z.tuple([z.string().min(1), frameIndex]))<{ success: boolean }>(),
   /** The cached picture nearest to a source frame, as JPEG bytes, if it has been made. */
   scrubPicture: def('scrub-picture', z.tuple([z.string().min(1), frameIndex]))<{ data: Uint8Array; n: number } | null>(),
+  /**
+   * The sound the preview plays with the picture: a video: URL of a small
+   * Opus copy of the first audio track, and where it starts on the picture's
+   * clock. Null when the video has no audio or it could not be copied.
+   */
+  previewAudio: def('preview-audio', z.tuple([z.string().min(1)]))<{ url: string; offset: number } | null>(),
   /** Normalized 0..1 peak amplitudes across a source's audio track for timeline waveforms. */
   getAudioWaveform: def('get-audio-waveform', z.tuple([z.string().min(1), z.number().int().nonnegative().optional()]))<number[] | null>(),
 

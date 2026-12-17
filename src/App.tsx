@@ -25,6 +25,7 @@ import { TrackPopover, type TrackPopoverTarget } from './components/TrackPopover
 import { timelineSourceOf, useTimeline } from './hooks/useTimeline';
 import { useTimelineShortcuts, type TimelineKeyAction } from './hooks/useTimelineShortcuts';
 import { useUndoRedoShortcuts } from './hooks/useUndoRedoShortcuts';
+import { usePreviewAudio } from './hooks/usePreviewAudio';
 import type { TimelinePlan } from '../electron/ipc/types';
 import { addClip, EMPTY_TIMELINE, itemLength, placedAt, placedById, setClipWorkflow, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, videoToRestore, type Timeline } from './utils/timeline';
 import { timelineTrackRows } from './utils/timelineTracks';
@@ -1032,6 +1033,7 @@ function App() {
     // Throttled inside the hook, so this is a few updates a second rather
     // than one per frame.
     onPlayhead: setPlayheadFrame,
+    playheadFrame,
   });
 
   const {
@@ -1069,6 +1071,16 @@ function App() {
     void openChainPreview();
   }, [isOpeningChainPreview, chainPreviewOpen, openChainPreview, closeChainPreview,
       cancelChainPreview, addConsoleLog]);
+
+  // The sound with the picture (usePreviewAudio.ts). Not on an edited
+  // timeline yet: its sound would have to follow the cuts.
+  const previewAudio = usePreviewAudio({
+    videoPath: showPreview && !timelineActive ? stageVideo?.path ?? null : null,
+    fps: stageVideo?.fps ?? 0,
+    isPlaying: chainPreview.playback.isPlaying,
+    behind: chainPreview.playback.behind,
+    position: chainPreview.playback.position,
+  });
 
   /**
    * Play, opening the session first if there is not one.
@@ -1983,6 +1995,12 @@ function App() {
                       onPause: () => { void chainPreview.playback.pause(); },
                       loop: chainPreview.playback.loop,
                       onLoopChange: chainPreview.playback.setLoop,
+                      audio: previewAudio.available ? {
+                        muted: previewAudio.muted,
+                        onMutedChange: previewAudio.setMuted,
+                        volume: previewAudio.volume,
+                        onVolumeChange: previewAudio.setVolume,
+                      } : null,
                     }}
                   />}
 
