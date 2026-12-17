@@ -34,6 +34,16 @@ export const NUDGE_LARGE = 0.08;
 export const LARGE_S = 0.12;
 /** How many sync ticks the drift is averaged over: the picture moves in whole frames. */
 export const DRIFT_SAMPLES = 5;
+/**
+ * Picture speed, measured over each second, under which the sound goes quiet:
+ * it cannot follow a picture this slow without stretching audibly or skipping.
+ * The pacer's own "behind" averages only a few frames and flickers on a chain
+ * that runs at 80 to 95% of the step's rate.
+ */
+export const QUIET_BELOW = 0.9;
+/** Picture speed at which the sound comes back. */
+export const SOUND_AGAIN_AT = 0.95;
+
 /** After a move or a start, how long the drift is left alone while the element gets going, in ms. */
 export const RESTART_MS = 400;
 
@@ -99,12 +109,23 @@ export function usePreviewAudio({ videoPath, fps, isPlaying, behind, position }:
     };
   }, [track]);
 
+  // Quiet when the picture is too slow to follow: the pacer says so, or the
+  // sync loop measured it (slow, set from there).
+  const quiet = useRef({ muted, behind, slow: false });
+  quiet.current.muted = muted;
+  quiet.current.behind = behind;
+  const applyQuiet = useCallback(() => {
+    const audio = element.current;
+    if (!audio) return;
+    const q = quiet.current;
+    audio.muted = q.muted || q.behind || q.slow;
+  }, []);
   useEffect(() => {
     const audio = element.current;
     if (!audio) return;
     audio.volume = volume;
-    audio.muted = muted || behind;
-  }, [track, muted, volume, behind]);
+    applyQuiet();
+  }, [track, muted, volume, behind, applyQuiet]);
 
   const setMuted = useCallback((next: boolean) => {
     setMutedState(next);
@@ -130,6 +151,7 @@ export function usePreviewAudio({ videoPath, fps, isPlaying, behind, position }:
     let settleUntil = 0;
     let log = { at: 0, picture: 0, sound: 0 };
     let drifts: number[] = [];
+    let pace = { at: 0, target: 0 };
     const debug = localStorage.getItem(DEBUG_KEY) === '1';
     const moveTo = (target: number) => {
       audio.currentTime = target;
@@ -155,7 +177,15 @@ export function usePreviewAudio({ videoPath, fps, isPlaying, behind, position }:
         moveTo(target);
         return;
       }
-      if (performance.now() < settleUntil) return;
+      const nowMs = performance.now();
+      if (!pace.at || nowMs < settleUntil) pace = { at: nowMs, target };
+      else if (nowMs - pace.at >= 1000) {
+        const speed = (target - pace.target) / ((nowMs - pace.at) / 1000);
+        const slow = speed < QUIET_BELOW || (quiet.current.slow && speed < SOUND_AGAIN_AT);
+        if (slow !== quiet.current.slow) { quiet.current.slow = slow; applyQuiet(); }
+        pace = { at: nowMs, target };
+      }
+      if (nowMs < settleUntil) return;
       drifts = [...drifts.slice(1 - DRIFT_SAMPLES), audio.currentTime - target];
       const drift = drifts.reduce((sum, d) => sum + d, 0) / drifts.length;
       // A real gap shows in one sample; a nudge waits for a full average.
@@ -165,7 +195,7 @@ export function usePreviewAudio({ videoPath, fps, isPlaying, behind, position }:
         if (t - log.at >= 1000) {
           if (log.at) {
             const s = (t - log.at) / 1000;
-            console.debug(`[preview audio] drift ${(drift * 1000).toFixed(0)} ms, rate ${rate.toFixed(3)}${seek ? ', moved' : ''}; picture ${((target - log.picture) / s).toFixed(3)}x, sound ${((audio.currentTime - log.sound) / s).toFixed(3)}x`);
+            console.debug(`[preview audio] drift ${(drift * 1000).toFixed(0)} ms, rate ${rate.toFixed(3)}${seek ? ', moved' : ''}; picture ${((target - log.picture) / s).toFixed(3)}x, sound ${((audio.currentTime - log.sound) / s).toFixed(3)}x${audio.muted ? ', quiet' : ''}`);
           }
           log = { at: t, picture: target, sound: audio.currentTime };
         }
@@ -178,8 +208,10 @@ export function usePreviewAudio({ videoPath, fps, isPlaying, behind, position }:
       clearInterval(timer);
       audio.pause();
       audio.playbackRate = 1;
+      quiet.current.slow = false;
+      applyQuiet();
     };
-  }, [track, isPlaying, fps, position]);
+  }, [track, isPlaying, fps, position, applyQuiet]);
 
   return { available: track !== null, muted, setMuted, volume, setVolume };
 }
