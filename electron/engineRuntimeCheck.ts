@@ -74,7 +74,7 @@ export function engineRuntimeChangeText(change: EngineRuntimeChange, engineCount
     case 'vsmlrt':
       return `The TensorRT plugin (vs-mlrt) was updated from ${change.from} to ${change.to}, so ${engines} rebuilding.`;
     case 'tensorrt':
-      return `TensorRT was updated from ${shortVersion(change.from)} to ${shortVersion(change.to)}, so ${engines} rebuilding. They won't load until they are.`;
+      return `TensorRT was updated from ${shortVersion(change.from)} to ${shortVersion(change.to)}, so ${engines} rebuilding. ${engineCount === 1 ? "It won't load until it is." : "They won't load until they are."}`;
     case 'unrecorded': {
       const which = change.count === 1 ? '1 of your engines was' : `${change.count} of your engines were`;
       return `${which} built by an older Vapourkit, and TensorRT has most likely been updated since${change.to ? ` (it is ${shortVersion(change.to)} now)` : ''}. `
