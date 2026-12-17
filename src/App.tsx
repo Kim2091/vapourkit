@@ -8,6 +8,7 @@ import { ask } from './utils/dialogs';
 import { notify } from './utils/notifications';
 import { cutAudioFor, outputProblemsFor } from './utils/trackStudio';
 import { createSourceFrameLoader, draftFrameWidth } from './utils/sourceFrameLoader';
+import { scrubPictureUrl } from './utils/scrubPictures';
 import { shouldShowFrameUnderPlayhead } from './utils/stageFrame';
 import { fromTemplate, prepareForEditor } from './utils/stepFromTemplate';
 import { isMainChainStep } from '../electron/chainGraph';
@@ -24,6 +25,7 @@ import { TrackPopover, type TrackPopoverTarget } from './components/TrackPopover
 import { timelineSourceOf, useTimeline } from './hooks/useTimeline';
 import { useTimelineShortcuts, type TimelineKeyAction } from './hooks/useTimelineShortcuts';
 import { useUndoRedoShortcuts } from './hooks/useUndoRedoShortcuts';
+import { usePreviewAudio } from './hooks/usePreviewAudio';
 import type { TimelinePlan } from '../electron/ipc/types';
 import { addClip, EMPTY_TIMELINE, itemLength, placedAt, placedById, setClipWorkflow, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, videoToRestore, type Timeline } from './utils/timeline';
 import { timelineTrackRows } from './utils/timelineTracks';
@@ -1019,6 +1021,7 @@ function App() {
     timeline: previewPlan,
     previewWidth: 1280,
     liveParameterFilterId: activeFilterEditorId,
+    openAhead: showPreview && !isProcessing,
     onError: (message, phase) => {
       addConsoleLog(`Preview: ${message}`);
       if (phase === 'open') {
@@ -1030,6 +1033,7 @@ function App() {
     // Throttled inside the hook, so this is a few updates a second rather
     // than one per frame.
     onPlayhead: setPlayheadFrame,
+    playheadFrame,
   });
 
   const {
@@ -1068,6 +1072,16 @@ function App() {
   }, [isOpeningChainPreview, chainPreviewOpen, openChainPreview, closeChainPreview,
       cancelChainPreview, addConsoleLog]);
 
+  // The sound with the picture (usePreviewAudio.ts). Not on an edited
+  // timeline yet: its sound would have to follow the cuts.
+  const previewAudio = usePreviewAudio({
+    videoPath: showPreview && !timelineActive ? stageVideo?.path ?? null : null,
+    fps: stageVideo?.fps ?? 0,
+    isPlaying: chainPreview.playback.isPlaying,
+    behind: chainPreview.playback.behind,
+    position: chainPreview.playback.position,
+  });
+
   /**
    * Play, opening the session first if there is not one.
    *
@@ -1084,14 +1098,17 @@ function App() {
       void chainPreview.playback.pause();
       return;
     }
-    if (chainPreviewOpen) {
+    // An out-of-date session (a new video, a changed chain) is reopened
+    // first: playing it would serve frames from a script that no longer
+    // matches what is shown, so the hook refuses, and Play did nothing.
+    if (chainPreviewOpen && !chainPreview.isStale) {
       chainPreview.playback.play();
       return;
     }
     if (isOpeningChainPreview) return;
-    addConsoleLog('Opening the chain preview to play...');
+    addConsoleLog(chainPreviewOpen ? 'Reloading the chain preview to play...' : 'Opening the chain preview to play...');
     void openChainPreview().then(() => chainPreview.playback.play());
-  }, [chainPreview.playback, chainPreviewOpen, isOpeningChainPreview,
+  }, [chainPreview.playback, chainPreview.isStale, chainPreviewOpen, isOpeningChainPreview,
       openChainPreview, addConsoleLog]);
 
   /**
@@ -1104,13 +1121,28 @@ function App() {
   const updatePreviewFrameRef = useRef(updatePreviewFrame);
   updatePreviewFrameRef.current = updatePreviewFrame;
   const sourceFrames = useMemo(() => createSourceFrameLoader({
-    decode: (request, quality) => window.electronAPI.getVideoFrameAt(
-      request.path, request.frame, request.fps || 24,
-      { lane: 'stage', ...(quality === 'draft' ? { draftWidth: draftFrameWidth() } : {}) },
-    ),
+    decode: async (request, quality) => {
+      // A drag shows the cached small picture when there is one: a file
+      // read instead of a decode from the last keyframe.
+      if (quality === 'draft') {
+        const cached = await scrubPictureUrl(request.path, request.frame);
+        if (cached) return cached;
+      }
+      return window.electronAPI.getVideoFrameAt(
+        request.path, request.frame, request.fps || 24,
+        { lane: 'stage', ...(quality === 'draft' ? { draftWidth: draftFrameWidth() } : {}) },
+      );
+    },
     paint: image => updatePreviewFrameRef.current(image),
   }), []);
   useEffect(() => () => sourceFrames.cancel(), [sourceFrames]);
+
+  // The pictures a drag shows, made in the background once per video
+  // (electron/scrubCache.ts).
+  useEffect(() => {
+    if (!stageVideo?.path || !stageVideo.frameCount) return;
+    void window.electronAPI.scrubPrepare(stageVideo.path, stageVideo.frameCount).catch(() => {});
+  }, [stageVideo?.path, stageVideo?.frameCount]);
   const showSourceFrame = useCallback((path: string, frame: number, fps: number) => {
     sourceFrames.request({ path, frame, fps: fps || 24 });
   }, [sourceFrames]);
@@ -1963,6 +1995,12 @@ function App() {
                       onPause: () => { void chainPreview.playback.pause(); },
                       loop: chainPreview.playback.loop,
                       onLoopChange: chainPreview.playback.setLoop,
+                      audio: previewAudio.available ? {
+                        muted: previewAudio.muted,
+                        onMutedChange: previewAudio.setMuted,
+                        volume: previewAudio.volume,
+                        onVolumeChange: previewAudio.setVolume,
+                      } : null,
                     }}
                   />}
 

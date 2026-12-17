@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Playback and scrubbing
+- **Fixed:** the first time you pressed **Play** after starting Vapourkit, it waited 5 seconds and then showed a single frame instead of playing.
+- **Fixed:** after loading another video or changing a step while the preview was open, **Play** did nothing. It now reloads the preview and plays.
+- **Play** starts in about a tenth of a second instead of one to two seconds (measured on Windows and Linux): while the preview is closed, Vapourkit gets it ready in the background after a video loads, and reads ahead to wherever the playhead stops. This is skipped for steps that use the graphics card (AI models), so no graphics memory is taken before you press **Play**.
+- Dragging the scrubber is much smoother: about 30 to 38 pictures a second instead of 4 to 9 (4K, measured). After a video loads, Vapourkit makes small pictures of it in the background, and a drag shows those at once (with the preview closed, or open on the source); the exact frame still replaces them where you stop. On a later step the drag shows only that step's real frames, so a picture under a step's name is always that step's output. They are kept in `data/cache/scrub` (at most 1 GB; the oldest go first) so a video opened again starts with them.
+- The preview now plays the video's sound. The first time a video plays, Vapourkit makes a small copy of its sound track in the background (kept in `data/cache/audio`, at most 1 GB; the oldest go first). The sound follows the picture: if they drift apart it plays a little faster or slower to catch up, and it goes quiet while the chain is too slow to keep up. A mute button and a volume slider sit beside **Play**; both are remembered. Edited timelines play without sound for now.
+- **Fixed:** after you scrubbed with the preview closed, **Play** started from where you had been before, not from where you had scrubbed to.
+
 ### TensorRT engines: build the size you need and switch in one click
 - **Build new engine**, on a model in the model picker, opens the build page for a model you already have, without importing it again. Pick the precision and the video size: **Up to 1080p** (the default, as before), **Up to 4K**, **Only this video's size**, or **Custom**. Larger ranges take longer to build and use more video memory. The trtexec command is still there under **Advanced**.
 - The build page offers only the precisions a model's export can be built at: an FP16 export builds only at FP16, and the page says so beside the choices.

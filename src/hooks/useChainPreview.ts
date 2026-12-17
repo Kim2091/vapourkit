@@ -27,6 +27,9 @@ import { toOutputFrame, toSourceFrame, outputFps } from '../utils/previewFrameMa
 import { previewPorts } from '../utils/previewPort';
 import { warnApi3Plugins } from '../utils/api3Warning';
 import { PlaybackPacer, type PlaybackStats } from '../utils/previewPlayback';
+import { canOpenAhead } from '../utils/previewAhead';
+import { scrubPictureFrame } from '../utils/scrubPictures';
+import { SCRUB_QUIET_MS } from '../utils/sourceFrameLoader';
 
 /** What the session was doing when it failed. */
 export type ChainPreviewErrorPhase = 'open' | 'render' | 'select';
@@ -54,6 +57,8 @@ export interface ChainPreviewPlayback {
    * instead.
    */
   subscribe: (listener: (frame: ChainPreviewFrame) => void) => () => void;
+  /** Where the picture on screen is, in source frames (fractional when a step changes the rate). */
+  position: () => number;
 }
 
 export interface ChainPreviewStep extends PreviewOutput {
@@ -105,6 +110,12 @@ interface UseChainPreviewOptions {
    */
   liveParameterFilterId?: string | null;
   /**
+   * Open the session in the background while the preview is closed, so Play
+   * and the first frame do not wait for it (previewAhead.ts says for which
+   * chains). Off while a render runs.
+   */
+  openAhead?: boolean;
+  /**
    * `phase` is what the failure was in the middle of. Opening is the one the
    * user is waiting on with nothing on screen yet, so it is the one that has
    * earned an interruption; a frame that fails mid-session already has the
@@ -117,6 +128,12 @@ interface UseChainPreviewOptions {
    * marker, and React does not need to hear about all sixty.
    */
   onPlayhead?: (sourceFrame: number) => void;
+  /**
+   * Where the window's playhead is. A session opens there: scrubbing while
+   * the preview is closed moves only the window's playhead, and the session
+   * used to open (and play) from wherever it was last.
+   */
+  playheadFrame?: number | null;
 }
 
 /** One frame number, as the two steps of a pair render it. */
@@ -325,7 +342,15 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
   // than a chain renders, and the last one asked for is the only one worth
   // painting.
   const inFlight = useRef(false);
-  const queued = useRef<{ n: number; index: number } | null>(null);
+  const queued = useRef<{ n: number; index: number; seq: number } | null>(null);
+  /**
+   * Requests are numbered so a picture never replaces a newer one: a drag
+   * paints cached pictures straight away (scrubPictures.ts) while an exact
+   * frame asked for earlier may still be rendering.
+   */
+  const requestSeq = useRef(0);
+  const paintedSeq = useRef(0);
+  const lastRequestAt = useRef(0);
   /** Source-space frame, the same space the scrubber and the segment use. */
   const playhead = useRef(0);
 
@@ -361,6 +386,8 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
    * across a bob deinterlacer would drift backwards a frame at a time.
    */
   const timeline = useRef(0);
+  const playheadOption = useRef(options.playheadFrame);
+  playheadOption.current = options.playheadFrame;
   const frameListeners = useRef(new Set<(frame: ChainPreviewFrame) => void>());
   /** Shape of the last painted frame, so a resize reaches React exactly once. */
   const lastShape = useRef<string | null>(null);
@@ -442,7 +469,8 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
         frameFor(next.index, next.n),
         previewWidth,
       );
-      if (result.success && result.data) {
+      if (result.success && result.data && next.seq >= paintedSeq.current) {
+        paintedSeq.current = next.seq;
         setFrame({
           pixels: result.data,
           width: result.width!,
@@ -510,11 +538,49 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
     }
   }, [previewWidth, fail, frameFor]);
 
-  const request = useCallback((n: number, index: number) => {
-    playhead.current = n;
-    queued.current = { n, index };
+  const queueExact = useCallback((n: number, index: number) => {
+    queued.current = { n, index, seq: ++requestSeq.current };
     void pump();
   }, [pump]);
+
+  /**
+   * Show frame `n` of step `index`.
+   *
+   * The step's exact frame is always asked for; the session works through
+   * them one at a time, newest first, as before. Requests closer together
+   * than SCRUB_QUIET_MS are a drag, and a drag also paints the cached small
+   * picture of the source straight away (scrubPictures.ts): a jump renders
+   * from the last keyframe through the whole chain, 100 ms to seconds, so a
+   * drag otherwise showed a few frames a second. A rendered frame older than
+   * the picture on screen is not painted, and the one for where the drag
+   * stops is. Only while the source itself is shown: on a later step the
+   * source picture would pass for that step's output, which it is not. Not
+   * on an edited timeline, whose frames are not the source's.
+   */
+  const request = useCallback((n: number, index: number) => {
+    playhead.current = n;
+    const now = performance.now();
+    const dragging = now - lastRequestAt.current < SCRUB_QUIET_MS;
+    lastRequestAt.current = now;
+    const sourcePath = videoInfo?.path;
+    if (dragging && sourcePath && !options.timeline && index === 0) {
+      const seq = ++requestSeq.current;
+      void scrubPictureFrame(sourcePath, n).then(picture => {
+        if (!picture || seq <= paintedSeq.current || isStaleRef.current) return;
+        paintedSeq.current = seq;
+        setFrame({
+          pixels: picture.pixels,
+          width: picture.width,
+          height: picture.height,
+          n: frameFor(index, picture.n),
+          output: index,
+          levels: null,
+          source: null,
+        });
+      });
+    }
+    queueExact(n, index);
+  }, [queueExact, videoInfo?.path, options.timeline, frameFor]);
 
 
   // -- playback ----------------------------------------------------------
@@ -651,6 +717,8 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
     else play();
   }, [pause, play]);
 
+  const readPosition = useCallback(() => timeline.current, []);
+
   const subscribeFrames = useCallback((listener: (frame: ChainPreviewFrame) => void) => {
     frameListeners.current.add(listener);
     return () => { frameListeners.current.delete(listener); };
@@ -761,6 +829,11 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
       await window.electronAPI.previewSelect(last.index);
       if (token !== openToken.current) return;
       serverSelectedRef.current = last.index;
+      const start = playheadOption.current;
+      if (typeof start === 'number' && Number.isFinite(start) && start >= 0) {
+        playhead.current = start;
+        timeline.current = start;
+      }
       request(playhead.current, last.index);
     } catch (caught) {
       if (token === openToken.current) {
@@ -953,6 +1026,37 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
     void window.electronAPI.previewClose().catch(() => {});
   }, [key, isOpen, teardownPlayback]);
 
+  // A session opened ahead of Play, for previewOpen to take over (see
+  // previewWarm in previewHandlers.ts). Asked for once the chain has been
+  // still for a moment, so typing in a step does not start one per key.
+  const openAhead = !!options.openAhead && !!videoInfo && (!isOpen || isStale) && !isOpening && canOpenAhead(filters);
+  // Where Play would start, decoded ahead too. Source frames only match the
+  // session's own numbering without a segment or an edited timeline.
+  const aheadFrame = !options.segment?.enabled && !options.timeline && typeof options.playheadFrame === 'number' ? options.playheadFrame : null;
+  useEffect(() => {
+    if (!openAhead || !videoInfo) return;
+    const timer = setTimeout(() => {
+      void window.electronAPI.previewWarm(
+        videoInfo.path,
+        options.selectedModel,
+        options.defaultBackend,
+        true,
+        filters,
+        options.numStreams,
+        options.segment,
+        options.timeline ?? undefined,
+        aheadFrame,
+      ).catch(() => {});
+    }, 600);
+    return () => clearTimeout(timer);
+    // `key` stands for the chain and its options.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openAhead, key, aheadFrame]);
+  const wantedAhead = !!options.openAhead;
+  useEffect(() => {
+    if (!wantedAhead) void window.electronAPI.previewUnwarm().catch(() => {});
+  }, [wantedAhead]);
+
   // A session holds a decoder and its cache. Never leave one behind.
   useEffect(() => () => {
     pacerRef.current?.stop();
@@ -991,6 +1095,7 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
       pause,
       toggle: togglePlayback,
       subscribe: subscribeFrames,
+      position: readPosition,
     },
   };
 }

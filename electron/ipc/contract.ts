@@ -432,6 +432,19 @@ export const ipcContract = {
     /** Bridged API 3 plugins the script used. */
     api3Plugins?: Api3PluginUse[];
   }>(),
+  /**
+   * Opens a session in the background on what previewOpen would open with
+   * these arguments, for previewOpen to take over; nothing is shown from it.
+   * Asked again with the same chain, it only decodes the new start frame.
+   */
+  previewWarm: def('preview-warm', z.tuple([
+    workflowArgs.videoPath, workflowArgs.modelPath, workflowArgs.defaultBackend, workflowArgs.upscalingEnabled,
+    workflowArgs.filters, workflowArgs.numStreams, workflowArgs.segment, timelinePlan,
+    /** The source frame Play would start from, decoded ahead so Play starts at once; null for none. */
+    frameIndex.nullable(),
+  ]))<{ success: boolean; error?: string; cancelled?: boolean }>(),
+  /** Ends the session opened ahead, if any. */
+  previewUnwarm: def('preview-unwarm', none)<{ success: boolean }>(),
   /** Stops an open in flight, including a preflight sitting in an engine build. */
   previewCancel: def('preview-cancel', none)<{ success: boolean; cancelled: boolean }>(),
   previewClose: def('preview-close', none)<{ success: boolean }>(),
@@ -463,6 +476,16 @@ export const ipcContract = {
       draftWidth: z.number().int().min(16).max(7680).optional(),
       lane: z.string().min(1).max(32).optional(),
     }).optional()]))<string | null>(),
+  /** Starts making the small pictures shown while the scrubber is dragged (scrubCache.ts). */
+  scrubPrepare: def('scrub-prepare', z.tuple([z.string().min(1), frameIndex]))<{ success: boolean }>(),
+  /** The cached picture nearest to a source frame, as JPEG bytes, if it has been made. */
+  scrubPicture: def('scrub-picture', z.tuple([z.string().min(1), frameIndex]))<{ data: Uint8Array; n: number } | null>(),
+  /**
+   * The sound the preview plays with the picture: a video: URL of a small
+   * Opus copy of the first audio track, and where it starts on the picture's
+   * clock. Null when the video has no audio or it could not be copied.
+   */
+  previewAudio: def('preview-audio', z.tuple([z.string().min(1)]))<{ url: string; offset: number } | null>(),
   /** Normalized 0..1 peak amplitudes across a source's audio track for timeline waveforms. */
   getAudioWaveform: def('get-audio-waveform', z.tuple([z.string().min(1), z.number().int().nonnegative().optional()]))<number[] | null>(),
 

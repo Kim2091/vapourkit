@@ -7,7 +7,7 @@
 // type for precision.
 
 import { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { Scissors, RotateCcw, Crosshair, Play, Pause, Loader2, Repeat, ChevronDown, Palette, Rows3 } from 'lucide-react';
+import { Scissors, RotateCcw, Crosshair, Play, Pause, Loader2, Repeat, ChevronDown, Palette, Rows3, Volume2, VolumeX } from 'lucide-react';
 import type { VideoInfo, SegmentSelection } from '../electron.d';
 
 interface ScrubberProps {
@@ -36,6 +36,13 @@ interface ScrubberProps {
     onPause: () => void;
     loop: boolean;
     onLoopChange: (loop: boolean) => void;
+    /** The sound that plays with the picture; absent when the video has none the preview can play. */
+    audio?: {
+      muted: boolean;
+      onMutedChange: (muted: boolean) => void;
+      volume: number;
+      onVolumeChange: (volume: number) => void;
+    } | null;
   } | null;
   /**
    * Colour grading, a button away. It used to be reachable only through a
@@ -394,6 +401,36 @@ export const Scrubber = memo<ScrubberProps>(({
               ? <Pause className="w-3.5 h-3.5" />
               : <Play className="w-3.5 h-3.5" />}
         </button>
+      )}
+
+      {playback?.audio && (
+        <div className="group flex items-center gap-1 flex-shrink-0">
+          <button
+            type="button"
+            onClick={() => playback.audio!.onMutedChange(!playback.audio!.muted)}
+            disabled={!hasVideo}
+            className="w-[26px] h-[26px] rounded-md grid place-items-center border border-ink-750 bg-ink-850 text-ink-300 hover:text-ink-100 hover:border-ink-700 disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-500"
+            title={playback.audio.muted ? 'Sound is off. Click to hear the video while it plays.' : 'Sound is on while playing. Click to turn it off.'}
+            aria-label={playback.audio.muted ? 'Turn sound on' : 'Turn sound off'}
+            aria-pressed={!playback.audio.muted}
+          >
+            {playback.audio.muted ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+          </button>
+          <input
+            type="range"
+            min={1}
+            max={100}
+            value={Math.round(playback.audio.volume * 100)}
+            onChange={event => {
+              playback.audio!.onVolumeChange(Number(event.target.value) / 100);
+              if (playback.audio!.muted) playback.audio!.onMutedChange(false);
+            }}
+            disabled={!hasVideo}
+            className="w-16 accent-accent-500 hidden group-hover:block group-focus-within:block"
+            title={`Volume ${Math.round(playback.audio.volume * 100)}%`}
+            aria-label="Volume"
+          />
+        </div>
       )}
 
       {/* Where you are. The bar could say where the segment starts and how

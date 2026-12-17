@@ -9,6 +9,7 @@ import { sendEvent } from './ipc/send';
 import { setPreviewEnabled } from './previewSettings';
 import { BrowserWindow, MessageChannelMain, type MessagePortMain } from 'electron';
 import * as path from 'path';
+import { scriptKeyOf } from './previewScriptKey';
 import * as fs from 'fs-extra';
 import * as os from 'os';
 import { randomUUID } from 'crypto';
@@ -22,7 +23,10 @@ import { FFmpegManager } from './ffmpegManager';
 import { frameSeekTimeFor } from './videoUtils';
 import { createDecodeLanes, frameDecodeArgs, frameDecodeMime } from './frameDecodeArgs';
 import { VsViewManager } from './vsViewManager';
-import { PreviewSession } from './previewSession';
+import { PreviewSession, type PreviewOutput } from './previewSession';
+import { ScrubCache } from './scrubCache';
+import { PreviewAudioCache } from './audioPreview';
+import { PATHS } from './constants';
 import { api3PluginCanBeTheCause, describeApi3PluginError } from './vapoursynthCore';
 import { parseApi3PluginUses } from './api3UseWarning';
 import { backendLabelsInUse, describeNativeExitCode } from './nativeExitCodes';
@@ -48,6 +52,86 @@ const previewJob = new JobSlot<PreviewJob>(stopPreviewJob);
  * has opened, so a chain that fails to open leaves the last good preview.
  */
 const openingPreviewJob = new JobSlot<PreviewJob>(stopPreviewJob);
+
+/**
+ * A session opened ahead of Play, on the script Play would open.
+ *
+ * Starting python, VapourSynth and the source takes about a second, which
+ * Play and the first scrub otherwise wait for. The renderer asks for one in
+ * the background when a video loads (only for chains without model steps, so
+ * no graphics memory is taken unasked). previewOpen takes it over when its
+ * script matches; it is never shown or read from before that.
+ */
+interface WarmPreview {
+  key: string;
+  outputs: PreviewOutput[];
+  job: PreviewJob;
+}
+let warmPreview: WarmPreview | null = null;
+let warmPreviewToken = 0;
+const warmPreviewJob = new JobSlot<PreviewJob>(stopPreviewJob);
+
+/** Small pictures of the loaded video for scrubbing (scrubCache.ts). */
+const scrubCache = new ScrubCache(
+  () => path.join(PATHS.APP_DATA, 'cache', 'scrub'),
+  () => FFmpegManager.getFFmpegPath(),
+);
+
+/** The preview's sound (audioPreview.ts). */
+const previewAudio = new PreviewAudioCache(
+  () => path.join(PATHS.APP_DATA, 'cache', 'audio'),
+  () => FFmpegManager.getFFmpegPath(),
+  () => FFmpegManager.getFFprobePath(),
+);
+
+/** Stops making scrub pictures and preview audio. */
+export function stopScrubCache(): void {
+  scrubCache.stop();
+  previewAudio.stop();
+}
+
+/** Ends the session opened ahead, if any, and any still opening. */
+export function closeWarmPreview(): void {
+  warmPreviewToken++;
+  warmPreview = null;
+  warmPreviewJob.stop();
+}
+
+/**
+ * What a generated script says, with its own path taken out: each script is
+ * written under a new name, and names files after itself, so two scripts for
+ * the same chain differ only there.
+ */
+export async function scriptKey(scriptPath: string): Promise<string> {
+  return scriptKeyOf(await fs.readFile(scriptPath, 'utf-8'), scriptPath);
+}
+
+/**
+ * Decodes the frame Play would start from in the session opened ahead, and
+ * throws the picture away: the source decoder is then sitting at that spot,
+ * so Play does not first decode from the keyframe before it, which takes
+ * about a second when keyframes are 10 seconds apart. The source is the
+ * first output; the steps after it are cheap (none uses the graphics card).
+ */
+function decodeAhead(warm: WarmPreview, frame: number): void {
+  const source = warm.outputs[0];
+  if (!source || frame >= source.frames) return;
+  void (async () => {
+    await warm.job.session.select(0);
+    await warm.job.session.frame(frame, 64);
+  })().catch(() => {});
+}
+
+/** Takes over the session opened ahead when it was opened on this script. */
+async function takeWarmPreview(scriptPath: string): Promise<WarmPreview | null> {
+  const warm = warmPreview;
+  if (!warm || !warmPreviewJob.holds(warm.job) || !warm.job.session.isRunning) return null;
+  const key = await scriptKey(scriptPath).catch(() => null);
+  if (key !== warm.key || warmPreview !== warm || !warmPreviewJob.holds(warm.job)) return null;
+  warmPreview = null;
+  warmPreviewJob.release(warm.job);
+  return warm;
+}
 
 function openPreviewSession(): PreviewSession | null {
   return previewJob.current?.session ?? null;
@@ -172,35 +256,48 @@ export function registerPreviewHandlers(
         return { success: false, cancelled: true };
       }
 
-      // The session evaluates the graph when it opens the script, which is
-      // where a TensorRT step with no cached engine builds it; its stderr
-      // feeds the build banner so a minutes-long open explains itself. It
-      // waits in its own slot, so a cancel or the app quitting stops it too.
-      const session = new PreviewSession();
-      session.onBuildStatus = status => sendEvent(mainWindow, 'onEngineBuildProgress', status);
-      openingJob = openingPreviewJob.start({
-        session,
-        removeScript: () => scriptGenerator.cleanupScript(scriptPath),
-      });
-      await session.start();
-      let outputs;
-      try {
-        outputs = await session.open(scriptPath, PREVIEW_CACHE_MB);
-      } catch (error) {
-        // A refused API 3 plugin only says so on stderr; the missing-namespace
-        // traceback it leads to names the wrong cause. With any other error
-        // its notice is noise: the core skipped the plugin and carried on.
-        const errorMsg = error instanceof Error ? error.message : String(error);
-        if (!superseded() && !errorMsg.includes('API 3')
-          && api3PluginCanBeTheCause(`${session.recentStderr}\n${errorMsg}`)) {
-          throw new Error(`${describeApi3PluginError(session.recentStderr)}\n\n${errorMsg}`);
+      // The session opened ahead on this same script, when there is one:
+      // Play and the first frame then skip the second or so of starting it.
+      const warm = await takeWarmPreview(scriptPath);
+      let session: PreviewSession;
+      let outputs: PreviewOutput[];
+      if (warm) {
+        await scriptGenerator.cleanupScript(scriptPath).catch(() => {});
+        session = warm.job.session;
+        session.onBuildStatus = status => sendEvent(mainWindow, 'onEngineBuildProgress', status);
+        openingJob = openingPreviewJob.start(warm.job);
+        outputs = warm.outputs;
+        logger.info('Preview: took over the session opened ahead of Play');
+      } else {
+        // The session evaluates the graph when it opens the script, which is
+        // where a TensorRT step with no cached engine builds it; its stderr
+        // feeds the build banner so a minutes-long open explains itself. It
+        // waits in its own slot, so a cancel or the app quitting stops it too.
+        session = new PreviewSession();
+        session.onBuildStatus = status => sendEvent(mainWindow, 'onEngineBuildProgress', status);
+        openingJob = openingPreviewJob.start({
+          session,
+          removeScript: () => scriptGenerator.cleanupScript(scriptPath),
+        });
+        await session.start();
+        try {
+          outputs = await session.open(scriptPath, PREVIEW_CACHE_MB);
+        } catch (error) {
+          // A refused API 3 plugin only says so on stderr; the missing-namespace
+          // traceback it leads to names the wrong cause. With any other error
+          // its notice is noise: the core skipped the plugin and carried on.
+          const errorMsg = error instanceof Error ? error.message : String(error);
+          if (!superseded() && !errorMsg.includes('API 3')
+            && api3PluginCanBeTheCause(`${session.recentStderr}\n${errorMsg}`)) {
+            throw new Error(`${describeApi3PluginError(session.recentStderr)}\n\n${errorMsg}`);
+          }
+          // A plugin missing a runtime DLL kills the process without a word.
+          const crash = describeNativeExitCode(session.exitCode, backendLabelsInUse(defaultBackend, filters, HOST));
+          if (!superseded() && crash) {
+            throw new Error(`${crash}\n\n${errorMsg}`);
+          }
+          throw error;
         }
-        // A plugin missing a runtime DLL kills the process without a word.
-        const crash = describeNativeExitCode(session.exitCode, backendLabelsInUse(defaultBackend, filters, HOST));
-        if (!superseded() && crash) {
-          throw new Error(`${crash}\n\n${errorMsg}`);
-        }
-        throw error;
       }
 
       // Opening a cold source can take seconds, which is plenty of time for a
@@ -253,6 +350,81 @@ export function registerPreviewHandlers(
       logger.error('Error opening preview session:', error);
       return { success: false, error: errorMsg };
     }
+  });
+
+  handleContract('previewWarm', async ([videoPath, _modelPath, defaultBackend, _upscalingEnabled, stepObjects, numStreams, segment, timeline, startFrame]) => {
+    const filters = stepObjects as any[] | undefined;
+    const token = ++warmPreviewToken;
+    const current = () => token === warmPreviewToken;
+    let job: PreviewJob | null = null;
+    let scriptPath: string | null = null;
+    try {
+      scriptPath = await scriptGenerator.generateScript(buildScriptConfig(
+        { videoPath, defaultBackend, filters, numStreams, segment, timeline },
+        { generatePreviewOutputs: true },
+      ));
+      const script = scriptPath;
+      const key = await scriptKey(script);
+      const removeScript = () => scriptGenerator.cleanupScript(script);
+      // Already open on this chain, or overtaken by a newer request.
+      if (!current() || (warmPreview?.key === key && warmPreviewJob.holds(warmPreview.job) && warmPreview.job.session.isRunning)) {
+        await removeScript().catch(() => {});
+        if (!current()) return { success: false, cancelled: true };
+        if (warmPreview && startFrame !== null) decodeAhead(warmPreview, startFrame);
+        return { success: true };
+      }
+      warmPreview = null;
+      const session = new PreviewSession();
+      job = warmPreviewJob.start({ session, removeScript });
+      scriptPath = null; // the job removes it from here on
+      await session.start();
+      const outputs = await session.open(script, PREVIEW_CACHE_MB);
+      if (!current() || !warmPreviewJob.holds(job)) {
+        if (warmPreviewJob.holds(job)) warmPreviewJob.stop();
+        return { success: false, cancelled: true };
+      }
+      warmPreview = { key, outputs, job };
+      logger.info(`Preview: opened a session ahead of Play (${outputs.length} steps)`);
+      if (startFrame !== null) decodeAhead(warmPreview, startFrame);
+      return { success: true };
+    } catch (error) {
+      if (job && warmPreviewJob.holds(job)) warmPreviewJob.stop();
+      if (scriptPath) await scriptGenerator.cleanupScript(scriptPath).catch(() => {});
+      // Nothing is lost: Play opens the preview the usual way and reports
+      // a real problem there, with its full explanation.
+      const errorMsg = error instanceof Error ? error.message : String(error);
+      logger.info(`Preview: could not open a session ahead of Play: ${errorMsg.split('\n')[0]}`);
+      return { success: false, error: errorMsg };
+    }
+  });
+
+  handleContract('scrubPrepare', async ([videoPath, frameCount]) => {
+    try {
+      await scrubCache.prepare(videoPath, frameCount);
+      return { success: true };
+    } catch (error) {
+      logger.info(`Scrub pictures: ${error instanceof Error ? error.message : String(error)}`);
+      return { success: false };
+    }
+  });
+
+  handleContract('previewAudio', async ([videoPath]) => {
+    try {
+      return await previewAudio.prepare(videoPath);
+    } catch (error) {
+      logger.info(`Preview audio: ${error instanceof Error ? error.message : String(error)}`);
+      return null;
+    }
+  });
+
+  handleContract('scrubPicture', async ([videoPath, n]) => {
+    const picture = await scrubCache.picture(videoPath, n).catch(() => null);
+    return picture ? { data: new Uint8Array(picture.data.buffer, picture.data.byteOffset, picture.data.byteLength), n: picture.n } : null;
+  });
+
+  handleContract('previewUnwarm', async () => {
+    closeWarmPreview();
+    return { success: true };
   });
 
   handleContract('previewCancel', async () => {
