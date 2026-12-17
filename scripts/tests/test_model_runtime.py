@@ -332,6 +332,54 @@ class ModelRuntimeTests(unittest.TestCase):
             output = runtime.load_model(pixel_clip(721, 480), engine, 2)
         self.assertEqual((output.width, output.height), (1442, 960))
 
+    def test_static_engine_for_exactly_this_size_is_not_padded(self):
+        # FDAT needs multiples of 16, but a static 1920x1080 engine was built
+        # at 1080 and takes it; padding to 1088 made it refuse (since 2.2).
+        package = self.root / 'packages' / 'fdat-1-abc'; package.mkdir(parents=True)
+        source = package / 'fdat-1.onnx'; model(source)
+        Path(str(source) + '.contract.json').write_text(json.dumps({'spatialMultiple': 16, 'scale': 2}))
+        static = self.engine('packages/fdat-1-abc/fdat-1_fp16_1920x1080-static.engine', profile=((1080, 1920),) * 3, source='fdat-1.onnx')
+        seen = []
+        def run(clips, engine_path, streams, details):
+            seen.append((clips[0].width, clips[0].height))
+            return PixelClip(np.zeros((clips[0].height * 2, clips[0].width * 2), np.float32))
+        with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}), patch.object(runtime, 'raw_model', side_effect=run):
+            output = runtime.load_model(pixel_clip(1920, 1080), static, 2)
+            self.assertEqual(seen, [(1920, 1080)])
+            self.assertEqual((output.width, output.height), (3840, 2160))
+            # A dynamic engine still gets the padding the model needs.
+            dynamic = self.engine('packages/fdat-1-abc/fdat-1_fp16_1080p.engine', source='fdat-1.onnx',
+                                  profile=((64, 64), (720, 1280), (1088, 1920)))
+            output = runtime.load_model(pixel_clip(1920, 1080), dynamic, 2)
+            self.assertEqual(seen[-1], (1920, 1088))
+            self.assertEqual((output.width, output.height), (3840, 2160))
+        # A static engine larger than the input still says so plainly.
+        with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}), patch.object(runtime, 'raw_model', side_effect=run), \
+                self.assertRaisesRegex(RuntimeError, 'accepts only 1920x1080|accepts 1920x1080'):
+            runtime.load_model(pixel_clip(1280, 720), static, 2)
+
+    def test_static_engine_takes_a_larger_input_in_tiles(self):
+        # Resize to 720x540, Modulus (64) pads to 768x576, then a static
+        # 720x540 engine: vs-mlrt tiles it, as it did before 2.2.
+        engine = self.engine('cellhell_bf16_720x540-static.engine', profile=((540, 720),) * 3)
+        seen = []
+        def run(clips, engine_path, streams, details, **tiling):
+            seen.append((clips[0].width, clips[0].height, tiling))
+            return PixelClip(np.zeros((clips[0].height * 2, clips[0].width * 2), np.float32))
+        with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}), patch.object(runtime, 'raw_model', side_effect=run):
+            output = runtime.load_model(pixel_clip(768, 576), engine, 2)
+            # Tiles of the engine's size that overlap, so they meet without a seam.
+            self.assertEqual(seen, [(768, 576, {'tilesize': [720, 540], 'overlap': [16, 16]})])
+            # Exactly the engine's size is one piece, no tiling.
+            runtime.load_model(pixel_clip(720, 540), engine, 2)
+            self.assertEqual(seen[-1], (720, 540, {}))
+        self.assertEqual((output.width, output.height), (1536, 1152))
+        # Smaller than the engine in either direction can't be tiled.
+        for width, height in ((700, 576), (768, 500)):
+            with self.subTest(size=(width, height)), patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}), \
+                    patch.object(runtime, 'raw_model', side_effect=run), self.assertRaisesRegex(RuntimeError, '720x540'):
+                runtime.load_model(pixel_clip(width, height), engine, 2)
+
     def test_onnx_backends_pad_to_the_multiple_and_crop_the_output(self):
         with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}):
             # FDAT at 1080p: 1920x1080 runs as 1920x1088 and comes back 3840x2160.

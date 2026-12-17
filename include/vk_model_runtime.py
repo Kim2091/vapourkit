@@ -255,20 +255,49 @@ def engine_details(engine_path):
     return {'inputs': inputs, 'outputs': outputs}
 
 
+def fixed_size(binding):
+    """[channels, height, width] of a static engine's input, or None for a dynamic one."""
+    shape = binding['shape']
+    if len(shape) != 4: return None
+    if all(n > 0 for n in shape): return list(shape[1:])
+    profiles = binding.get('profiles') or []
+    if len(profiles) == 1 and profiles[0][0] == profiles[0][2]: return list(profiles[0][0][1:])
+    return None
+
+
+def tiles(binding, shape):
+    """A static engine and a larger input: vs-mlrt's TensorRT plugin cuts the
+    input into tiles of the engine's size and puts the output back together
+    (how a Modulus step padding 720x540 to 768x576 ran on a 720x540 engine
+    before 2.2, when nothing checked sizes first)."""
+    fixed = fixed_size(binding)
+    return fixed is not None and len(shape) == 4 and fixed[0] == shape[1] and shape[2] >= fixed[1] and shape[3] >= fixed[2]
+
+
+def tile_options(binding, shape):
+    """vs-mlrt's tiling for a static engine and a larger input: tiles of the
+    engine's size, overlapping by 16 pixels, whose edges are dropped. Without
+    the overlap the tiles meet in a visible seam (measured: a column and a row
+    up to 0.39 off on a real frame; with 16 pixels, at most 0.009)."""
+    if binding is None or covers(binding, shape) or not tiles(binding, shape): return {}
+    _, height, width = fixed_size(binding)
+    return {'tilesize': [width, height], 'overlap': [min(16, width // 4), min(16, height // 4)]}
+
+
 def covers(binding, shape):
     if len(binding['shape']) != len(shape): return False
     if all(n > 0 for n in binding['shape']): return binding['shape'] == shape
     return any(all(low <= value <= high for low, value, high in zip(profile[0], shape, profile[2])) for profile in binding.get('profiles', []))
 
 
-def raw_model(clips, engine_path, streams, details):
+def raw_model(clips, engine_path, streams, details, **tiling):
     import vapoursynth as vs
     data_type = details['inputs'][0]['dtype'].lower()
     if data_type not in ('datatype.float', 'datatype.half', 'float32', 'float16'):
         raise RuntimeError('The engine I/O type is unsupported by the VapourSynth RGB adapter: ' + data_type)
     fmt = vs.RGBS if data_type in ('datatype.float', 'float32') else vs.RGBH
     clips = [vs.core.resize.Point(clip, format=fmt) for clip in clips]
-    return vs.core.trt.Model(clips, engine_path=str(engine_path), num_streams=streams)
+    return vs.core.trt.Model(clips, engine_path=str(engine_path), num_streams=streams, **tiling)
 
 
 class EngineValidationError(RuntimeError):
@@ -563,7 +592,7 @@ def profile_range(binding):
     return ' or '.join(ranges) if ranges else 'an unknown range'
 
 
-def probed_model(clips, engine_path, streams):
+def probed_model(clips, engine_path, streams, **tiling):
     """Run an engine without a manifest, retrying once in the other float format.
 
     vstrt needs the engine's I/O type, which comes from the ONNX: an FP16
@@ -571,11 +600,11 @@ def probed_model(clips, engine_path, streams):
     """
     import vapoursynth as vs
     try:
-        return vs.core.trt.Model(clips, engine_path=str(engine_path), num_streams=streams)
+        return vs.core.trt.Model(clips, engine_path=str(engine_path), num_streams=streams, **tiling)
     except vs.Error as error:
         if 'bits per sample mismatch' not in str(error): raise
     fmt = vs.RGBS if clips[0].format.bits_per_sample == 16 else vs.RGBH
-    return vs.core.trt.Model([vs.core.resize.Point(c, format=fmt) for c in clips], engine_path=str(engine_path), num_streams=streams)
+    return vs.core.trt.Model([vs.core.resize.Point(c, format=fmt) for c in clips], engine_path=str(engine_path), num_streams=streams, **tiling)
 
 
 def load_model(clips, engine_path, streams, **_unused):
@@ -600,17 +629,23 @@ def load_model(clips, engine_path, streams, **_unused):
     multiple = descriptor.get('spatialMultiple', 1)
     if not isinstance(multiple, int) or not 1 <= multiple <= 256: raise RuntimeError('Invalid model spatial multiple in ' + str(engine_path) + '.')
     original = (first.width, first.height)
-    if first.width % multiple or first.height % multiple:
+    # A static engine built for exactly this size runs at it: TensorRT built
+    # it there, so the model takes that size, and padding would only send a
+    # size it refuses (a 1920x1080 engine sent 1920x1088). That is how a Resize
+    # to the engine's size, with or without Modulus, worked before 2.2.
+    fits_static = binding is not None and fixed_size(binding) == [len(clips) * 3, first.height, first.width]
+    if (first.width % multiple or first.height % multiple) and not fits_static:
         import vapoursynth as vs
         right, bottom = (-first.width) % multiple, (-first.height) % multiple
         clips = [edge_pad(vs.core, c, right, bottom) for c in clips]
     shape = [1, len(clips) * 3, clips[0].height, clips[0].width]
-    if binding is not None and not covers(binding, shape):
+    if binding is not None and not covers(binding, shape) and not tiles(binding, shape):
         if channels != shape[1]: raise RuntimeError('Configured temporal window disagrees with the engine. Reimport the model with automatic detection.')
         raise RuntimeError(f'This TensorRT engine accepts {profile_range(binding)} (width x height), but this stage sends {shape[3]}x{shape[2]}. '
                            'Pick an engine that covers this size in the model picker, build one, or resize before the model.')
+    tiling = tile_options(binding, shape)
     try:
-        output = raw_model(clips, engine_path, streams, manifest['bindings']) if manifest else probed_model(clips, engine_path, streams)
+        output = raw_model(clips, engine_path, streams, manifest['bindings'], **tiling) if manifest else probed_model(clips, engine_path, streams)
     except Exception as error:
         # vstrt: "engine deserialization failed". The app reads this sentence
         # (vapourSynthErrorFormatter.ts ENGINE_LOAD_MARKER) to name the engine

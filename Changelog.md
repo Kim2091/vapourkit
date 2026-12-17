@@ -17,6 +17,7 @@
 - Switching a step to another engine marks the profile as "(changed)".
 - Deleting an engine also removes its build record, checks and checksum cache, never the model it was built from. A model folder goes once its last model file is deleted.
 - The edit dialog shows an engine's precision as it was built. To run at another precision, build a new engine. ONNX models keep the precision choice, limited to what their export can use.
+- **Fixed:** static engines (built for one exact size) refused the frames a step before them prepared, since 2.2: "This TensorRT engine accepts only 720x540, but this stage sends 768x576". A Modulus step pads 720x540 to 768x576 (multiples of 64); before 2.2 the TensorRT plugin cut that into tiles of the engine's size, and it does so again now, with the tiles overlapping so they no longer meet in a visible seam. Models that need multiples of a number (FDAT: 16) were also padded by Vapourkit itself past a static engine's exact size (1920x1080 sent as 1920x1088); a static engine built for exactly the incoming size now gets it unpadded. A static engine larger than the frames it gets still says so plainly.
 - **Fixed:** BF16 engines, and engines with a size in their name, are grouped under their model and found again by profiles and workflows.
 - The separate "Building TensorRT Engine" window is gone: every build goes through the build page.
 
