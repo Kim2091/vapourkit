@@ -609,7 +609,15 @@ def load_model(clips, engine_path, streams, **_unused):
         if channels != shape[1]: raise RuntimeError('Configured temporal window disagrees with the engine. Reimport the model with automatic detection.')
         raise RuntimeError(f'This TensorRT engine accepts {profile_range(binding)} (width x height), but this stage sends {shape[3]}x{shape[2]}. '
                            'Pick an engine that covers this size in the model picker, build one, or resize before the model.')
-    output = raw_model(clips, engine_path, streams, manifest['bindings']) if manifest else probed_model(clips, engine_path, streams)
+    try:
+        output = raw_model(clips, engine_path, streams, manifest['bindings']) if manifest else probed_model(clips, engine_path, streams)
+    except Exception as error:
+        # vstrt: "engine deserialization failed". The app reads this sentence
+        # (vapourSynthErrorFormatter.ts ENGINE_LOAD_MARKER) to name the engine
+        # and offer its rebuild, so keep its wording.
+        if 'deserializ' not in str(error).lower(): raise
+        raise RuntimeError('TensorRT could not load the engine ' + str(engine_path) + '. '
+                           'It was most likely built for another TensorRT version, GPU or driver. Rebuild it.') from error
     expected_scale = descriptor.get('scale')
     if expected_scale and (output.width != clips[0].width * expected_scale or output.height != clips[0].height * expected_scale):
         raise RuntimeError('The model output dimensions disagree with its catalog adapter. Keep the previous model and report this catalog entry.')

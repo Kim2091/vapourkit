@@ -24,6 +24,7 @@ import { TrackPopover, type TrackPopoverTarget } from './components/TrackPopover
 import { timelineSourceOf, useTimeline } from './hooks/useTimeline';
 import { useTimelineShortcuts, type TimelineKeyAction } from './hooks/useTimelineShortcuts';
 import { useUndoRedoShortcuts } from './hooks/useUndoRedoShortcuts';
+import { useStaleEngines } from './hooks/useStaleEngines';
 import type { TimelinePlan } from '../electron/ipc/types';
 import { addClip, EMPTY_TIMELINE, itemLength, placedAt, placedById, setClipWorkflow, liftDelete, neighbouringCut, rippleDelete, sourceFrameAt, splitAt, trimToFrame, videoToRestore, type Timeline } from './utils/timeline';
 import { timelineTrackRows } from './utils/timelineTracks';
@@ -718,6 +719,9 @@ function App() {
     defaultBackend,
     setIsReloading,
   });
+
+  // Engines to build again (failed to load, or built for another TensorRT, GPU or driver).
+  const staleEngines = useStaleEngines(availableModels, isSetupComplete);
 
   /** Opens the build page for a model's engine, for the step that asked (if one did). */
   const handleBuildEngine = useCallback((request: EngineBuildRequest, stepId?: string) => {
@@ -1834,6 +1838,7 @@ function App() {
           availableModels={availableModels}
           uninitializedModels={uninitializedModels}
           filters={filters}
+          staleEngines={staleEngines}
           onBuildEngine={handleBuildEngine}
         />
 

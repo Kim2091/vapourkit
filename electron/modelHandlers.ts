@@ -17,6 +17,8 @@ import { resolveProvider } from './providers/registry';
 import { precisionOf, withPrecisionSuffix } from './modelPrecision';
 import { engineStaleReasons, engineTargetPath, parseEngineName, precisionFromManifest, sizeFromManifest, sizeFromTag } from './engineCatalog';
 import { currentEngineRuntime } from './engineRuntime';
+import { engineFailureKey, failuresStillHolding, withEngineFailure } from './engineLoadFailures';
+import { setEngineLoadFailureListener } from './vapourSynthErrorFormatter';
 import { getGpuChoice } from './gpuSelection';
 import type { EngineDetails } from './ipc/types';
 import { EngineBuildError } from './engineBuildFailure';
@@ -179,12 +181,43 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
     }
   });
 
+  // An engine a render, preview, Measure or Validate could not load is
+  // remembered until its file changes, and the window is told, so the bar
+  // at the top offers its rebuild.
+  setEngineLoadFailureListener(enginePath => {
+    void (async () => {
+      const stat = await fs.stat(enginePath).catch(() => null);
+      if (!stat?.isFile()) return;
+      logger.warn(`Engine failed to load, marked for rebuild: ${enginePath}`);
+      await configManager.setEnginesFailedToLoad(withEngineFailure(configManager.getEnginesFailedToLoad(), enginePath, { size: stat.size, mtimeMs: stat.mtimeMs }));
+      sendEvent(mainWindow, 'onEngineLoadFailed', { enginePath });
+    })().catch(error => logger.warn(`Could not mark the engine for rebuild: ${error instanceof Error ? error.message : String(error)}`));
+  });
+
   handleContract('checkEngines', async () => {
     try {
       const files = await listModelFiles(PATHS.MODELS).catch(() => [] as string[]);
+      const result: Record<string, ReturnType<typeof engineStaleReasons>> = {};
+
+      // Engines that failed to load, while their file is still the one that failed.
+      const remembered = configManager.getEnginesFailedToLoad();
+      if (Object.keys(remembered).length > 0) {
+        const stamps = new Map<string, { size: number; mtimeMs: number } | null>();
+        for (const failure of Object.values(remembered)) {
+          const stat = await fs.stat(failure.path).catch(() => null);
+          stamps.set(failure.path, stat?.isFile() ? { size: stat.size, mtimeMs: stat.mtimeMs } : null);
+        }
+        const holding = failuresStillHolding(remembered, file => stamps.get(file) ?? null);
+        if (Object.keys(holding).length !== Object.keys(remembered).length) await configManager.setEnginesFailedToLoad(holding);
+        for (const file of files.filter(f => /\.engine$/i.test(f))) {
+          const full = path.join(PATHS.MODELS, file);
+          if (holding[engineFailureKey(full)]) result[full] = ['failed'];
+        }
+      }
+
       const sources = await pairEnginesWithSources(PATHS.MODELS, files);
       const recorded = [...sources.entries()].flatMap(([file, entry]) => entry.manifest?.runtime ? [[file, entry.manifest.runtime] as const] : []);
-      if (recorded.length === 0) return {};
+      if (recorded.length === 0) return result;
       const pluginPaths = recorded.flatMap(([, runtime]) => {
         const plugin = (runtime as { plugin?: { path?: unknown } }).plugin;
         return typeof plugin?.path === 'string' ? [plugin.path] : [];
@@ -194,10 +227,10 @@ export function registerModelHandlers(mainWindow: BrowserWindow | null) {
         chosenCudaUuid: getGpuChoice()?.cudaUuid,
         pluginPaths,
       });
-      const result: Record<string, ReturnType<typeof engineStaleReasons>> = {};
       for (const [file, runtime] of recorded) {
-        const reasons = engineStaleReasons(runtime, current);
-        if (reasons.length > 0) result[path.join(PATHS.MODELS, file)] = reasons;
+        const full = path.join(PATHS.MODELS, file);
+        const reasons = [...(result[full] ?? []), ...engineStaleReasons(runtime, current)];
+        if (reasons.length > 0) result[full] = reasons;
       }
       if (Object.keys(result).length > 0) logger.info(`Engines to rebuild on this machine: ${Object.entries(result).map(([file, reasons]) => `${path.basename(file)} (${reasons.join(', ')})`).join('; ')}`);
       return result;

@@ -2,7 +2,7 @@ import { filterFailureHint } from './filterDiagnostics';
 // electron/errorMessageHandler.ts
 import { logger } from './logger';
 import { api3PluginCanBeTheCause, describeApi3PluginError } from './vapoursynthCore';
-import { cleanConsoleText, knownFailureCause, stripPluginLoadWarnings } from './vapourSynthErrorFormatter';
+import { cleanConsoleText, knownFailureCause, reportEngineLoadFailure, stripPluginLoadWarnings } from './vapourSynthErrorFormatter';
 import { describeNvencDriverError, parseNvencDriverError } from './nvencCheck';
 
 const STDERR_LOG_TAIL = 16 * 1024;
@@ -30,7 +30,9 @@ export class ErrorMessageHandler {
     // megabyte of runtime chatter.
     logger.error('End of stderr output:', stderr.slice(-STDERR_LOG_TAIL));
 
-    // GPU memory, DirectML refusing the model, MIGraphX unable to start.
+    // GPU memory, an engine that won't load, DirectML refusing the model,
+    // MIGraphX unable to start.
+    reportEngineLoadFailure(stderr);
     const cause = knownFailureCause(stderr);
     if (cause) return cause;
 

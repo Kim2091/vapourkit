@@ -265,6 +265,15 @@ class ModelRuntimeTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, r'accepts 64x64 to 1920x1080 .* sends 3840x2160.*Pick an engine that covers this size in the model picker, build one'):
                 runtime.load_model(types.SimpleNamespace(width=3840, height=2160), engine, 2)
 
+    def test_engine_that_does_not_deserialize_is_named_with_the_rebuild_remedy(self):
+        engine = self.engine()
+        with patch.object(runtime, 'raw_model', side_effect=RuntimeError('operator (): engine deserialization failed')):
+            with self.assertRaisesRegex(RuntimeError, 'TensorRT could not load the engine ' + str(engine).replace('\\', '\\\\') + r'\. .*Rebuild it\.'):
+                runtime.load_model(types.SimpleNamespace(width=1280, height=720), engine, 2)
+        with patch.object(runtime, 'raw_model', side_effect=RuntimeError('something else')):
+            with self.assertRaisesRegex(RuntimeError, '^something else$'):
+                runtime.load_model(types.SimpleNamespace(width=1280, height=720), engine, 2)
+
     def test_engine_without_manifest_finds_its_onnx_through_precision_and_size_tags(self):
         for onnx_name, engine_name, found in (('net.onnx', 'net_fp16.engine', True), ('net.onnx', 'net_bf16_1080p.engine', True),
                                               ('net_fp16.onnx', 'net_fp16_4k.engine', True), ('net_fp32.onnx', 'net_fp32_fp16_720p-static.engine', True),

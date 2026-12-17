@@ -1,5 +1,6 @@
 import { filterFailureHint } from './filterDiagnostics';
 import { api3PluginCanBeTheCause, describeApi3PluginError } from './vapoursynthCore';
+import { stripEngineSuffix } from './engineCatalog';
 
 // VapourSynth emits one of these non-fatal notices for every legacy API3
 // plugin it autoloads. They are kept in the full vspipe log, but must not
@@ -29,9 +30,65 @@ const GPU_OUT_OF_MEMORY = new RegExp([
   'failed to allocate',
 ].join('|'), 'i');
 
+// The sentence include/vk_model_runtime.py load_model raises when vs-mlrt
+// could not deserialize an engine; it names the engine file.
+const ENGINE_LOAD_MARKER = /TensorRT could not load the engine (.+?\.engine)\./i;
+
+// What TensorRT and vs-mlrt print for an engine they can't load: one built
+// by another TensorRT version or for another GPU, or a damaged file.
+const ENGINE_LOAD_FAILED = new RegExp([
+  'engine deserialization failed',
+  'deserializeCudaEngine',
+  'engine plan file is not compatible with this version of TensorRT',
+  'engine plan file is generated on an incompatible device',
+  'Version tag does not match',
+  'kSERIALIZATION_VERSION',
+  'Serialization assertion .* failed',
+].join('|'), 'i');
+
+/**
+ * A TensorRT engine that would not load, with its file when the output names
+ * it (vk_model_runtime.py's sentence), or null when nothing failed to load.
+ */
+export function engineLoadFailure(output: string): { enginePath: string | null } | null {
+  const text = cleanConsoleText(output);
+  const marked = ENGINE_LOAD_MARKER.exec(text);
+  if (marked) return { enginePath: marked[1].trim() };
+  return ENGINE_LOAD_FAILED.test(text) ? { enginePath: null } : null;
+}
+
+/** The model an engine file is for: `C:/m/4x-Foo_fp16_1080p.engine` is `4x-Foo`. */
+function engineModelName(enginePath: string): string {
+  const file = enginePath.slice(Math.max(enginePath.lastIndexOf('/'), enginePath.lastIndexOf('\\')) + 1);
+  return stripEngineSuffix(file.replace(/\.engine$/i, ''));
+}
+
+/** The plain sentence for an engine that would not load. */
+export function describeEngineLoadFailure(enginePath: string | null): string {
+  const what = enginePath ? `The TensorRT engine for ${engineModelName(enginePath)}` : 'A TensorRT engine of this workflow';
+  return `${what} could not be loaded. It was most likely built for another TensorRT version, graphics card or driver. `
+    + (enginePath ? 'Rebuild it with Rebuild engine at the top of the window.' : 'Rebuild the engines this workflow uses in the model picker.');
+}
+
+type EngineLoadFailureListener = (enginePath: string) => void;
+let engineLoadFailureListener: EngineLoadFailureListener | null = null;
+
+/** Who hears of an engine that would not load (modelHandlers.ts marks it for a rebuild). */
+export function setEngineLoadFailureListener(listener: EngineLoadFailureListener | null): void {
+  engineLoadFailureListener = listener;
+}
+
+/** Tells the listener about an engine the output says would not load. */
+export function reportEngineLoadFailure(output: string): void {
+  const failure = engineLoadFailure(output);
+  if (!failure?.enginePath || !engineLoadFailureListener) return;
+  try { engineLoadFailureListener(failure.enginePath); } catch { /* Only the rebuild offer depends on it. */ }
+}
+
 /**
  * A plain sentence for a failure whose cause the output shows for certain
- * (GPU memory, DirectML refusing the model, MIGraphX unable to start), or
+ * (GPU memory, a TensorRT engine that won't load, DirectML refusing the
+ * model, MIGraphX unable to start), or
  * null. Every path that shows a script's failure uses it: the render, the
  * Measure run, Validate and the vs-view preview.
  */
@@ -43,6 +100,10 @@ export function knownFailureCause(output: string): string | null {
       + 'an FP16 model, a smaller input resolution, or the Tile step before the model, '
       + 'and close other programs that use the GPU.';
   }
+
+  // An engine built for another TensorRT, GPU or driver, or a damaged one.
+  const engine = engineLoadFailure(text);
+  if (engine) return describeEngineLoadFailure(engine.enginePath);
 
   // DirectML refusing an operation of the model as the session starts
   // (its custom operator registry answers E_INVALIDARG). A tensor with
@@ -97,6 +158,7 @@ export function stripPluginLoadWarnings(output: string): string {
  */
 export function formatVapourSynthValidationError(output: string): string {
   output = cleanConsoleText(output);
+  reportEngineLoadFailure(output);
   const filtered = stripPluginLoadWarnings(output);
 
   const cause = knownFailureCause(output);

@@ -628,6 +628,8 @@ export const ipcEvents = {
   onAlignProgress: event<AlignProgress>('align-progress'),
   onUpdateDownloadProgress: event<UpdateProgress>('update-download-progress'),
   onVsMlrtUpdateProgress: event<VsMlrtProgress>('vsmlrt-update-progress'),
+  /** A TensorRT engine would not load (engineLoadFailures.ts); checkEngines now names it. */
+  onEngineLoadFailed: event<{ enginePath: string }>('engine-load-failed'),
 } satisfies Record<string, IpcEvent>;
 
 export type IpcEvents = typeof ipcEvents;

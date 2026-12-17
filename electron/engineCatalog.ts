@@ -259,10 +259,11 @@ export function precisionFromManifest(manifest: unknown): ModelPrecision | undef
 // Out-of-date engines
 
 /** Why an engine should be built again on this machine. */
-export type EngineStaleReason = 'gpu' | 'tensorrt' | 'plugin' | 'driver';
+export type EngineStaleReason = 'failed' | 'gpu' | 'tensorrt' | 'plugin' | 'driver';
 
 /** Each reason in a few plain words, for "Needs rebuild: ...". */
 export const STALE_REASON_TEXT: Record<EngineStaleReason, string> = {
+  failed: 'it could not be loaded',
   gpu: 'built for a different GPU',
   tensorrt: 'TensorRT was updated',
   plugin: 'vs-mlrt was updated',
@@ -270,7 +271,7 @@ export const STALE_REASON_TEXT: Record<EngineStaleReason, string> = {
 };
 
 const STALE_REASON_SHORT: Record<EngineStaleReason, string> = {
-  gpu: 'different GPU', tensorrt: 'TensorRT updated', plugin: 'vs-mlrt updated', driver: 'driver changed',
+  failed: 'failed to load', gpu: 'different GPU', tensorrt: 'TensorRT updated', plugin: 'vs-mlrt updated', driver: 'driver changed',
 };
 
 /** "a, b and c" */

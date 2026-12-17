@@ -12,6 +12,7 @@ import type { GpuVendor } from './gpuDetection';
 import type { DiscordRichPresenceSettings } from './discordRichPresence';
 import { DEFAULT_ROCM_SETTING, setRocmSetting, type RocmSetting } from './rocmEnvironment';
 import { setGpuChoice, type GpuChoice } from './gpuSelection';
+import type { EngineLoadFailure } from './engineLoadFailures';
 import {
   encodingFrom,
   migrateLegacyArgs,
@@ -58,6 +59,10 @@ interface AppConfig {
   discordRichPresence?: DiscordRichPresenceSettings;
   encodingSettingsExpanded?: boolean;
   vsMlrtVersion?: string;
+  /** The TensorRT version engines were last checked against at startup (engineRuntimeCheck.ts). */
+  engineTensorRtVersion?: string;
+  /** Engines that would not load, by engineFailureKey, with the file's size and time then (engineLoadFailures.ts). */
+  enginesFailedToLoad?: Record<string, EngineLoadFailure>;
   /** GPU vendor detected on this machine, refreshed at every app mount. */
   gpuVendor?: GpuVendor;
   /**
@@ -631,6 +636,24 @@ export class ConfigManager {
 
   async setEncodingSettingsExpanded(expanded: boolean): Promise<void> {
     this.config.encodingSettingsExpanded = expanded;
+    await this.save();
+  }
+
+  getEngineTensorRtVersion(): string | undefined {
+    return this.config.engineTensorRtVersion;
+  }
+
+  async setEngineTensorRtVersion(version: string): Promise<void> {
+    this.config.engineTensorRtVersion = version;
+    await this.save();
+  }
+
+  getEnginesFailedToLoad(): Record<string, EngineLoadFailure> {
+    return { ...(this.config.enginesFailedToLoad ?? {}) };
+  }
+
+  async setEnginesFailedToLoad(failures: Record<string, EngineLoadFailure>): Promise<void> {
+    this.config.enginesFailedToLoad = Object.keys(failures).length > 0 ? failures : undefined;
     await this.save();
   }
 
