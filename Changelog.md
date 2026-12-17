@@ -14,6 +14,7 @@
 - Switching a step to another engine marks the profile as "(changed)".
 - Deleting an engine also removes its build record, checks and checksum cache, never the model it was built from. A model folder goes once its last model file is deleted.
 - The edit dialog shows an engine's precision as it was built. To run at another precision, build a new engine. ONNX models keep the precision choice, limited to what their export can use.
+- **Fixed:** a static engine built for one exact size (for example 1920x1080) stopped working in 2.2 for models that need sizes in multiples of a number, such as FDAT (multiples of 16), even after a Resize (and Modulus) to that exact size. Vapourkit padded the picture to the next multiple (1920x1088), which the engine refuses. A static engine built for exactly the incoming size now gets it unpadded, as before 2.2. Engines built for a range of sizes are still padded, since the model needs it there.
 - **Fixed:** BF16 engines, and engines with a size in their name, are grouped under their model and found again by profiles and workflows.
 - The separate "Building TensorRT Engine" window is gone: every build goes through the build page.
 

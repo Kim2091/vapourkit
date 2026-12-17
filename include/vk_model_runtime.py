@@ -255,6 +255,16 @@ def engine_details(engine_path):
     return {'inputs': inputs, 'outputs': outputs}
 
 
+def fixed_size(binding):
+    """[channels, height, width] of a static engine's input, or None for a dynamic one."""
+    shape = binding['shape']
+    if len(shape) != 4: return None
+    if all(n > 0 for n in shape): return list(shape[1:])
+    profiles = binding.get('profiles') or []
+    if len(profiles) == 1 and profiles[0][0] == profiles[0][2]: return list(profiles[0][0][1:])
+    return None
+
+
 def covers(binding, shape):
     if len(binding['shape']) != len(shape): return False
     if all(n > 0 for n in binding['shape']): return binding['shape'] == shape
@@ -600,7 +610,12 @@ def load_model(clips, engine_path, streams, **_unused):
     multiple = descriptor.get('spatialMultiple', 1)
     if not isinstance(multiple, int) or not 1 <= multiple <= 256: raise RuntimeError('Invalid model spatial multiple in ' + str(engine_path) + '.')
     original = (first.width, first.height)
-    if first.width % multiple or first.height % multiple:
+    # A static engine built for exactly this size runs at it: TensorRT built
+    # it there, so the model takes that size, and padding would only send a
+    # size it refuses (a 1920x1080 engine sent 1920x1088). That is how a Resize
+    # to the engine's size, with or without Modulus, worked before 2.2.
+    fits_static = binding is not None and fixed_size(binding) == [len(clips) * 3, first.height, first.width]
+    if (first.width % multiple or first.height % multiple) and not fits_static:
         import vapoursynth as vs
         right, bottom = (-first.width) % multiple, (-first.height) % multiple
         clips = [edge_pad(vs.core, c, right, bottom) for c in clips]
