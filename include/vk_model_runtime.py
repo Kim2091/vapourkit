@@ -265,6 +265,15 @@ def fixed_size(binding):
     return None
 
 
+def tiles(binding, shape):
+    """A static engine and a larger input: vs-mlrt's TensorRT plugin cuts the
+    input into tiles of the engine's size and puts the output back together
+    (how a Modulus step padding 720x540 to 768x576 ran on a 720x540 engine
+    before 2.2, when nothing checked sizes first)."""
+    fixed = fixed_size(binding)
+    return fixed is not None and len(shape) == 4 and fixed[0] == shape[1] and shape[2] >= fixed[1] and shape[3] >= fixed[2]
+
+
 def covers(binding, shape):
     if len(binding['shape']) != len(shape): return False
     if all(n > 0 for n in binding['shape']): return binding['shape'] == shape
@@ -620,7 +629,7 @@ def load_model(clips, engine_path, streams, **_unused):
         right, bottom = (-first.width) % multiple, (-first.height) % multiple
         clips = [edge_pad(vs.core, c, right, bottom) for c in clips]
     shape = [1, len(clips) * 3, clips[0].height, clips[0].width]
-    if binding is not None and not covers(binding, shape):
+    if binding is not None and not covers(binding, shape) and not tiles(binding, shape):
         if channels != shape[1]: raise RuntimeError('Configured temporal window disagrees with the engine. Reimport the model with automatic detection.')
         raise RuntimeError(f'This TensorRT engine accepts {profile_range(binding)} (width x height), but this stage sends {shape[3]}x{shape[2]}. '
                            'Pick an engine that covers this size in the model picker, build one, or resize before the model.')

@@ -344,11 +344,28 @@ class ModelRuntimeTests(unittest.TestCase):
             output = runtime.load_model(pixel_clip(1920, 1080), dynamic, 2)
             self.assertEqual(seen[-1], (1920, 1088))
             self.assertEqual((output.width, output.height), (3840, 2160))
-        # A static engine for another size still says so plainly.
+        # A static engine larger than the input still says so plainly.
         with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}), patch.object(runtime, 'raw_model', side_effect=run), \
-                self.assertRaisesRegex(RuntimeError, 'accepts 1280x720'):
-            runtime.load_model(pixel_clip(1920, 1080), self.engine('packages/fdat-1-abc/fdat-1_fp16_720p-static.engine',
-                               profile=((720, 1280),) * 3, source='fdat-1.onnx'), 2)
+                self.assertRaisesRegex(RuntimeError, 'accepts only 1920x1080|accepts 1920x1080'):
+            runtime.load_model(pixel_clip(1280, 720), static, 2)
+
+    def test_static_engine_takes_a_larger_input_in_tiles(self):
+        # Resize to 720x540, Modulus (64) pads to 768x576, then a static
+        # 720x540 engine: vs-mlrt tiles it, as it did before 2.2.
+        engine = self.engine('cellhell_bf16_720x540-static.engine', profile=((540, 720),) * 3)
+        seen = []
+        def run(clips, engine_path, streams, details):
+            seen.append((clips[0].width, clips[0].height))
+            return PixelClip(np.zeros((clips[0].height * 2, clips[0].width * 2), np.float32))
+        with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}), patch.object(runtime, 'raw_model', side_effect=run):
+            output = runtime.load_model(pixel_clip(768, 576), engine, 2)
+        self.assertEqual(seen, [(768, 576)])
+        self.assertEqual((output.width, output.height), (1536, 1152))
+        # Smaller than the engine in either direction can't be tiled.
+        for width, height in ((700, 576), (768, 500)):
+            with self.subTest(size=(width, height)), patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}), \
+                    patch.object(runtime, 'raw_model', side_effect=run), self.assertRaisesRegex(RuntimeError, '720x540'):
+                runtime.load_model(pixel_clip(width, height), engine, 2)
 
     def test_onnx_backends_pad_to_the_multiple_and_crop_the_output(self):
         with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}):
