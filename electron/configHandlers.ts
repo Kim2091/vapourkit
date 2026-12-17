@@ -5,11 +5,15 @@ import * as path from 'path';
 import { logger } from './logger';
 import { configManager } from './configManager';
 import { VS_MLRT_VERSION, PATHS } from './constants';
-import { VsMlrtManager, vsMlrtNeedsNotification } from './vsMlrtManager';
+import { VsMlrtManager } from './vsMlrtManager';
+import { engineRuntimeChange, engineRuntimeChangeText } from './engineRuntimeCheck';
+import { currentEngineRuntime, installedTensorRtVersion } from './engineRuntime';
+import { engineStaleReasons } from './engineCatalog';
+import { getGpuChoice } from './gpuSelection';
 import { describeRocm, type RocmSetting } from './rocmEnvironment';
 import { choiceFor, findChosenGpu, noteChosenGpuPresence, probeGpus, type GpuInfo } from './gpuSelection';
 import { fixAsarPath, setupVSEnvironment } from './utils';
-import { deleteEngineFiles, listEngineFiles } from './modelPackage';
+import { deleteEngineFile, listEngineFiles, pairEnginesWithSources } from './modelPackage';
 
 // Cache for log file reading - stores last file size for change detection
 let lastLogSize = 0;
@@ -312,27 +316,56 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
     }
   });
 
-  // vs-mlrt version check - returns info about version mismatch and existing engines
+  /** Each engine with what its build record says it was built with (null without a record). */
+  const engineRuntimes = async (): Promise<Array<{ file: string; runtime: Record<string, unknown> | null }>> => {
+    const engines = await listEngineFiles(PATHS.MODELS);
+    const sources = await pairEnginesWithSources(PATHS.MODELS, engines);
+    return engines.map(file => {
+      const runtime = sources.get(file)?.manifest?.runtime;
+      return { file, runtime: runtime && typeof runtime === 'object' && !Array.isArray(runtime) ? runtime as Record<string, unknown> : null };
+    });
+  };
+
+  /** Remembers what the engines run on now, so the next start can tell what changed. */
+  const recordEngineRuntime = async (tensorrt: string | undefined) => {
+    if (configManager.getVsMlrtVersion() !== VS_MLRT_VERSION) await configManager.setVsMlrtVersion(VS_MLRT_VERSION);
+    if (tensorrt && configManager.getEngineTensorRtVersion() !== tensorrt) await configManager.setEngineTensorRtVersion(tensorrt);
+  };
+
+  // Startup check: did TensorRT or vs-mlrt change under the built engines?
   handleContract('checkVsMlrtVersion', async () => {
     try {
       const storedVersion = configManager.getVsMlrtVersion();
       const currentVersion = VS_MLRT_VERSION;
       const hasVersionMismatch = storedVersion !== undefined && storedVersion !== currentVersion;
-      
-      // Count existing engine files
-      const engineCount = (await listEngineFiles(PATHS.MODELS)).length;
-      
-      const needsNotification = vsMlrtNeedsNotification({
-        storedVersion, hasVersionMismatch, engineCount, settingsReset: configManager.didStartFromDefaults(),
+      const storedTensorRt = configManager.getEngineTensorRtVersion();
+      const currentTensorRt = await installedTensorRtVersion(PATHS.SITE_PACKAGES);
+
+      const engines = await engineRuntimes();
+      const engineCount = engines.length;
+      const change = engineRuntimeChange({
+        storedVsMlrt: storedVersion,
+        currentVsMlrt: currentVersion,
+        storedTensorRt,
+        currentTensorRt,
+        engineCount,
+        unrecordedEngineCount: engines.filter(engine => typeof engine.runtime?.tensorrt !== 'string').length,
+        recordedTensorRts: engines.flatMap(engine => typeof engine.runtime?.tensorrt === 'string' ? [engine.runtime.tensorrt] : []),
+        settingsReset: configManager.didStartFromDefaults(),
       });
-      logger.info(`vs-mlrt version check: stored=${storedVersion}, current=${currentVersion}, mismatch=${hasVersionMismatch}, engines=${engineCount}, notify=${needsNotification}`);
-      
+      const needsNotification = change !== null;
+      logger.info(`Engine runtime check: vs-mlrt ${storedVersion ?? 'not recorded'} -> ${currentVersion}, TensorRT ${storedTensorRt ?? 'not recorded'} -> ${currentTensorRt ?? 'unknown'}, engines=${engineCount}, change=${change ? JSON.stringify(change) : 'none'}`);
+
+      // Nothing to ask about: what runs now is what the next start compares with.
+      if (!change) await recordEngineRuntime(currentTensorRt);
+
       return {
         storedVersion,
         currentVersion,
         hasVersionMismatch,
         engineCount,
         needsNotification,
+        ...(change ? { change, reason: engineRuntimeChangeText(change, engineCount) } : {}),
       };
     } catch (error) {
       logger.error('Error checking vs-mlrt version:', error);
@@ -346,17 +379,31 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
     }
   });
 
-  // Clear all engine files
-  handleContract('clearEngineFiles', async () => {
+  // Delete engines: all of them, or only those that may not run here.
+  handleContract('clearEngineFiles', async ([options]) => {
     try {
+      const engines = await engineRuntimes();
+      let targets = engines.map(engine => engine.file);
+      if (options?.onlyOutdated) {
+        const pluginPaths = engines.flatMap(engine => {
+          const plugin = engine.runtime?.plugin as { path?: unknown } | undefined;
+          return typeof plugin?.path === 'string' ? [plugin.path] : [];
+        });
+        const current = await currentEngineRuntime({ sitePackages: PATHS.SITE_PACKAGES, chosenCudaUuid: getGpuChoice()?.cudaUuid, pluginPaths });
+        // An engine without a record, or without a TensorRT version in it, can't be shown to fit.
+        targets = engines
+          .filter(engine => typeof engine.runtime?.tensorrt !== 'string' || engineStaleReasons(engine.runtime, current).length > 0)
+          .map(engine => engine.file);
+      }
       const deleted: string[] = [];
-      const deletedCount = await deleteEngineFiles(PATHS.MODELS, file => {
+      for (const file of targets) {
+        await deleteEngineFile(path.join(PATHS.MODELS, file));
         deleted.push(path.join(PATHS.MODELS, file));
         logger.info(`Deleted engine file: ${file}`);
-      });
-      logger.info(`Cleared ${deletedCount} engine files`);
+      }
+      logger.info(`Cleared ${deleted.length} engine files${options?.onlyOutdated ? ' (only those that may not run here)' : ''}`);
       // The renderer remembers these, to say why a step's engine is gone.
-      return { success: true, deletedCount, deleted };
+      return { success: true, deletedCount: deleted.length, deleted };
     } catch (error) {
       logger.error('Error clearing engine files:', error);
       const errorMsg = error instanceof Error ? error.message : 'Unknown error';
@@ -364,11 +411,11 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
     }
   });
 
-  // Update stored vs-mlrt version to current
+  // After the dialog, either way: remember what the engines run on now.
   handleContract('updateVsMlrtVersion', async () => {
     try {
-      await configManager.setVsMlrtVersion(VS_MLRT_VERSION);
-      logger.info(`Updated stored vs-mlrt version to ${VS_MLRT_VERSION}`);
+      await recordEngineRuntime(await installedTensorRtVersion(PATHS.SITE_PACKAGES));
+      logger.info(`Recorded the engine runtime: vs-mlrt ${VS_MLRT_VERSION}, TensorRT ${configManager.getEngineTensorRtVersion() ?? 'unknown'}`);
       return { success: true, version: VS_MLRT_VERSION };
     } catch (error) {
       logger.error('Error updating vs-mlrt version:', error);

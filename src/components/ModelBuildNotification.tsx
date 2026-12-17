@@ -40,7 +40,7 @@ export function missingEngineText(missing: MissingEngine, removedByUpdate: boole
   const model = missing.onnx ? named(missing.onnx) : getPortableModelName(missing.enginePath);
   const what = [missing.precision?.toUpperCase(), missing.size ? sizeLabel(missing.size) : null].filter(Boolean).join(', ');
   const title = removedByUpdate
-    ? `The engine for ${model} was removed when vs-mlrt was updated`
+    ? `The engine for ${model} was deleted after a TensorRT update`
     : `The engine for ${model} is missing`;
   if (!missing.onnx) {
     return { title, detail: 'The model it was built from is not installed either. Pick another model for this step.' };
@@ -56,7 +56,7 @@ export const ModelBuildNotification = memo<ModelBuildNotificationProps>(({
   staleEngines,
   onBuildEngine,
 }: ModelBuildNotificationProps) => {
-  // A step whose engine is gone (a vs-mlrt update clears them all) comes first:
+  // A step whose engine is gone (the update dialog deletes old ones) comes first:
   // rendering would fail on it.
   const missing = findMissingEngineStep(filters, availableModels, defaultBackend);
   if (missing) {

@@ -26,10 +26,10 @@ describe('the missing-engine bar', () => {
     expect(bar([step('/m/cel_fp16_1080p.engine', false)])).toBe('');
   });
 
-  it('says when a vs-mlrt update removed it', () => {
+  it('says when the update dialog deleted it', () => {
     const missing = { stepId: 's1', enginePath: '/m/cel_bf16.engine', onnx, precision: 'bf16' as const, size: null };
     expect(missingEngineText(missing, true)).toEqual({
-      title: 'The engine for CelFormer was removed when vs-mlrt was updated',
+      title: 'The engine for CelFormer was deleted after a TensorRT update',
       detail: 'Rebuild it (BF16) to use this step again. Building takes a few minutes.',
     });
     expect(missingEngineText({ ...missing, onnx: null }, false).detail).toMatch(/Pick another model/);
