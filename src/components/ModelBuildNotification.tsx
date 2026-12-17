@@ -1,10 +1,11 @@
-import { memo } from 'react';
+import { memo, useState } from 'react';
 import { AlertCircle, Hammer, RefreshCw } from 'lucide-react';
 import type { BackendId, ModelFile, UninitializedModel, Filter } from '../electron.d';
 import { findMissingEngineStep, findStaleEngineStep, getPortableModelName, shouldShowBuildNotification, type MissingEngine, type StaleEngine } from '../utils/modelUtils';
 import { resolveFilterBackend } from '../utils/backends';
 import { sizeLabel, type EngineStaleReason } from '../../electron/engineCatalog';
 import { wasRemovedByUpdate } from '../utils/removedEngines';
+import { dismissStaleEngine, visibleStaleEngines } from '../utils/dismissedStaleEngines';
 import type { EngineBuildRequest } from '../hooks/useBackendOperations';
 
 interface ModelBuildNotificationProps {
@@ -20,19 +21,32 @@ interface ModelBuildNotificationProps {
 
 const named = (model: { name: string; displayTag?: string }) => (model.displayTag ? `${model.name} [${model.displayTag}]` : model.name);
 
-/** The reasons the bar names a stale engine for (the rest stay in the model picker). */
-export const BAR_STALE_REASONS: ReadonlySet<EngineStaleReason> = new Set(['failed']);
+/** Each reason as part of a sentence, for the bar. */
+const BAR_REASON_TEXT: Record<Exclude<EngineStaleReason, 'failed'>, string> = {
+  gpu: 'it was built for another graphics card',
+  tensorrt: 'TensorRT was updated since it was built',
+  plugin: 'the TensorRT plugin was updated since it was built',
+  driver: 'the graphics driver changed since it was built',
+};
+
+/** "a, b and c" */
+const listed = (items: readonly string[]) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items[items.length - 1]}`);
 
 /** What the bar says about a step whose engine is there but needs building again. */
 export function staleEngineText(stale: StaleEngine): { title: string; detail: string } {
   const model = stale.onnx ? named(stale.onnx) : getPortableModelName(stale.enginePath);
   const what = [stale.precision?.toUpperCase(), stale.size ? sizeLabel(stale.size) : null].filter(Boolean).join(', ');
-  const title = `The engine for ${model} could not be loaded`;
-  const why = 'It was most likely built for another TensorRT version, graphics card or driver.';
+  const failed = stale.reasons.includes('failed');
+  const title = failed ? `The engine for ${model} could not be loaded` : `The engine for ${model} should be rebuilt`;
+  const changes = stale.reasons.filter((reason): reason is Exclude<EngineStaleReason, 'failed'> => reason !== 'failed').map(reason => BAR_REASON_TEXT[reason]);
+  const sentence = listed(changes);
+  const why = failed
+    ? 'It was most likely built for another TensorRT version, graphics card or driver.'
+    : `${sentence.charAt(0).toUpperCase()}${sentence.slice(1)}, so it may not run.`;
   if (!stale.onnx) {
     return { title, detail: `${why} The model it was built from is not installed, so pick another model for this step.` };
   }
-  return { title, detail: `${why} Rebuild it${what ? ` (${what})` : ''} to use this step again. Building takes a few minutes.` };
+  return { title, detail: `${why} Rebuild it${what ? ` (${what})` : ''} ${failed ? 'to use this step again' : 'before you start'}. Building takes a few minutes.` };
 }
 
 /** What the bar says about a step whose engine file is gone. */
@@ -56,6 +70,8 @@ export const ModelBuildNotification = memo<ModelBuildNotificationProps>(({
   staleEngines,
   onBuildEngine,
 }: ModelBuildNotificationProps) => {
+  // Bumped when a notice is hidden, so the bar is drawn again without it.
+  const [, setDismissals] = useState(0);
   // A step whose engine is gone (the update dialog deletes old ones) comes first:
   // rendering would fail on it.
   const missing = findMissingEngineStep(filters, availableModels, defaultBackend);
@@ -89,8 +105,10 @@ export const ModelBuildNotification = memo<ModelBuildNotificationProps>(({
   }
 
   // A step whose engine is there but won't load, or was built for another
-  // TensorRT, GPU or driver: offer the same rebuild.
-  const stale = staleEngines ? findStaleEngineStep(filters, availableModels, staleEngines, defaultBackend, reason => BAR_STALE_REASONS.has(reason)) : null;
+  // TensorRT, GPU, plugin or driver (engineCatalog.ts engineStaleReasons;
+  // an engine without a build record is never claimed): offer the same
+  // rebuild before Start.
+  const stale = staleEngines ? findStaleEngineStep(filters, availableModels, visibleStaleEngines(staleEngines), defaultBackend) : null;
   if (stale) {
     const text = staleEngineText(stale);
     const onnx = stale.onnx;
@@ -101,6 +119,15 @@ export const ModelBuildNotification = memo<ModelBuildNotificationProps>(({
           <p className="text-[13px] font-medium text-ink-200 truncate">{text.title}</p>
           <p className="text-[12px] text-ink-400">{text.detail}</p>
         </div>
+        {!stale.reasons.includes('failed') && (
+          <button
+            onClick={() => { dismissStaleEngine(stale.enginePath, stale.reasons); setDismissals(count => count + 1); }}
+            title="Hide this notice for this engine. It comes back if something else changes."
+            className="h-8 px-3 rounded-md inline-flex items-center gap-2 text-[12.5px] font-medium border border-ink-700 text-ink-300 hover:bg-ink-800 transition-colors flex-shrink-0"
+          >
+            Keep using it
+          </button>
+        )}
         {onnx && (
           <button
             onClick={() => onBuildEngine({
