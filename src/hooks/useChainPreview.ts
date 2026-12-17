@@ -553,7 +553,9 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
    * from the last keyframe through the whole chain, 100 ms to seconds, so a
    * drag otherwise showed a few frames a second. A rendered frame older than
    * the picture on screen is not painted, and the one for where the drag
-   * stops is. Not on an edited timeline, whose frames are not the source's.
+   * stops is. Only while the source itself is shown: on a later step the
+   * source picture would pass for that step's output, which it is not. Not
+   * on an edited timeline, whose frames are not the source's.
    */
   const request = useCallback((n: number, index: number) => {
     playhead.current = n;
@@ -561,7 +563,7 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
     const dragging = now - lastRequestAt.current < SCRUB_QUIET_MS;
     lastRequestAt.current = now;
     const sourcePath = videoInfo?.path;
-    if (dragging && sourcePath && !options.timeline) {
+    if (dragging && sourcePath && !options.timeline && index === 0) {
       const seq = ++requestSeq.current;
       void scrubPictureFrame(sourcePath, n).then(picture => {
         if (!picture || seq <= paintedSeq.current || isStaleRef.current) return;
