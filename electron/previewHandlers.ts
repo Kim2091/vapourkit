@@ -9,6 +9,7 @@ import { sendEvent } from './ipc/send';
 import { setPreviewEnabled } from './previewSettings';
 import { BrowserWindow, MessageChannelMain, type MessagePortMain } from 'electron';
 import * as path from 'path';
+import { scriptKeyOf } from './previewScriptKey';
 import * as fs from 'fs-extra';
 import * as os from 'os';
 import { randomUUID } from 'crypto';
@@ -101,9 +102,24 @@ export function closeWarmPreview(): void {
  * written under a new name, and names files after itself, so two scripts for
  * the same chain differ only there.
  */
-async function scriptKey(scriptPath: string): Promise<string> {
-  const text = await fs.readFile(scriptPath, 'utf-8');
-  return text.split(scriptPath.replace(/\.vpy$/i, '')).join('@SCRIPT@');
+export async function scriptKey(scriptPath: string): Promise<string> {
+  return scriptKeyOf(await fs.readFile(scriptPath, 'utf-8'), scriptPath);
+}
+
+/**
+ * Decodes the frame Play would start from in the session opened ahead, and
+ * throws the picture away: the source decoder is then sitting at that spot,
+ * so Play does not first decode from the keyframe before it, which takes
+ * about a second when keyframes are 10 seconds apart. The source is the
+ * first output; the steps after it are cheap (none uses the graphics card).
+ */
+function decodeAhead(warm: WarmPreview, frame: number): void {
+  const source = warm.outputs[0];
+  if (!source || frame >= source.frames) return;
+  void (async () => {
+    await warm.job.session.select(0);
+    await warm.job.session.frame(frame, 64);
+  })().catch(() => {});
 }
 
 /** Takes over the session opened ahead when it was opened on this script. */
@@ -336,7 +352,7 @@ export function registerPreviewHandlers(
     }
   });
 
-  handleContract('previewWarm', async ([videoPath, _modelPath, defaultBackend, _upscalingEnabled, stepObjects, numStreams, segment, timeline]) => {
+  handleContract('previewWarm', async ([videoPath, _modelPath, defaultBackend, _upscalingEnabled, stepObjects, numStreams, segment, timeline, startFrame]) => {
     const filters = stepObjects as any[] | undefined;
     const token = ++warmPreviewToken;
     const current = () => token === warmPreviewToken;
@@ -353,7 +369,9 @@ export function registerPreviewHandlers(
       // Already open on this chain, or overtaken by a newer request.
       if (!current() || (warmPreview?.key === key && warmPreviewJob.holds(warmPreview.job) && warmPreview.job.session.isRunning)) {
         await removeScript().catch(() => {});
-        return current() ? { success: true } : { success: false, cancelled: true };
+        if (!current()) return { success: false, cancelled: true };
+        if (warmPreview && startFrame !== null) decodeAhead(warmPreview, startFrame);
+        return { success: true };
       }
       warmPreview = null;
       const session = new PreviewSession();
@@ -367,6 +385,7 @@ export function registerPreviewHandlers(
       }
       warmPreview = { key, outputs, job };
       logger.info(`Preview: opened a session ahead of Play (${outputs.length} steps)`);
+      if (startFrame !== null) decodeAhead(warmPreview, startFrame);
       return { success: true };
     } catch (error) {
       if (job && warmPreviewJob.holds(job)) warmPreviewJob.stop();

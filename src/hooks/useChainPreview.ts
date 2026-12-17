@@ -1028,6 +1028,9 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
   // previewWarm in previewHandlers.ts). Asked for once the chain has been
   // still for a moment, so typing in a step does not start one per key.
   const openAhead = !!options.openAhead && !!videoInfo && (!isOpen || isStale) && !isOpening && canOpenAhead(filters);
+  // Where Play would start, decoded ahead too. Source frames only match the
+  // session's own numbering without a segment or an edited timeline.
+  const aheadFrame = !options.segment?.enabled && !options.timeline && typeof options.playheadFrame === 'number' ? options.playheadFrame : null;
   useEffect(() => {
     if (!openAhead || !videoInfo) return;
     const timer = setTimeout(() => {
@@ -1040,12 +1043,13 @@ export function useChainPreview(options: UseChainPreviewOptions): UseChainPrevie
         options.numStreams,
         options.segment,
         options.timeline ?? undefined,
+        aheadFrame,
       ).catch(() => {});
     }, 600);
     return () => clearTimeout(timer);
     // `key` stands for the chain and its options.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [openAhead, key]);
+  }, [openAhead, key, aheadFrame]);
   const wantedAhead = !!options.openAhead;
   useEffect(() => {
     if (!wantedAhead) void window.electronAPI.previewUnwarm().catch(() => {});

@@ -22,10 +22,18 @@ const DEBUG_KEY = 'vapourkit.previewAudio.debug';
 export const JUMP_S = 0.3;
 /** Drift under which the sound plays at its own speed: about a frame, too small to see. */
 export const SETTLED_S = 0.03;
-/** The most the sound plays faster or slower while it catches up; with pitch kept, nobody hears it. */
-export const MAX_NUDGE = 0.1;
-/** How hard the speed leans on the drift: 0.2 s behind plays the sound 10% faster. */
-export const NUDGE_PER_S = 0.5;
+/**
+ * How much faster or slower the sound plays while it catches up; with pitch
+ * kept, nobody hears it. A few fixed steps rather than a smooth value: each
+ * change of speed restarts the browser's time-stretching, and setting a new
+ * value every tick kept it from ever taking effect (seen on Windows).
+ */
+export const NUDGE_SMALL = 0.03;
+export const NUDGE_LARGE = 0.08;
+/** Drift past which the larger step is used. */
+export const LARGE_S = 0.12;
+/** How many sync ticks the drift is averaged over: the picture moves in whole frames. */
+export const DRIFT_SAMPLES = 5;
 /** After a move or a start, how long the drift is left alone while the element gets going, in ms. */
 export const RESTART_MS = 400;
 
@@ -33,7 +41,7 @@ export const RESTART_MS = 400;
 export function audioCorrection(drift: number): { seek: boolean; rate: number } {
   if (Math.abs(drift) > JUMP_S) return { seek: true, rate: 1 };
   if (Math.abs(drift) <= SETTLED_S) return { seek: false, rate: 1 };
-  const lean = Math.min(MAX_NUDGE, Math.abs(drift) * NUDGE_PER_S);
+  const lean = Math.abs(drift) > LARGE_S ? NUDGE_LARGE : NUDGE_SMALL;
   return { seek: false, rate: drift > 0 ? 1 - lean : 1 + lean };
 }
 
@@ -121,11 +129,13 @@ export function usePreviewAudio({ videoPath, fps, isPlaying, behind, position }:
     let started = false;
     let settleUntil = 0;
     let log = { at: 0, picture: 0, sound: 0 };
+    let drifts: number[] = [];
     const debug = localStorage.getItem(DEBUG_KEY) === '1';
     const moveTo = (target: number) => {
       audio.currentTime = target;
       audio.playbackRate = 1;
       settleUntil = Number.POSITIVE_INFINITY;
+      drifts = [];
       const settle = () => { settleUntil = performance.now() + RESTART_MS; };
       audio.addEventListener('playing', settle, { once: true });
       audio.addEventListener('seeked', settle, { once: true });
@@ -146,8 +156,10 @@ export function usePreviewAudio({ videoPath, fps, isPlaying, behind, position }:
         return;
       }
       if (performance.now() < settleUntil) return;
-      const drift = audio.currentTime - target;
-      const { seek, rate } = audioCorrection(drift);
+      drifts = [...drifts.slice(1 - DRIFT_SAMPLES), audio.currentTime - target];
+      const drift = drifts.reduce((sum, d) => sum + d, 0) / drifts.length;
+      // A real gap shows in one sample; a nudge waits for a full average.
+      const { seek, rate } = audioCorrection(drifts.length < DRIFT_SAMPLES && Math.abs(drift) <= JUMP_S ? 0 : drift);
       if (debug) {
         const t = performance.now();
         if (t - log.at >= 1000) {
@@ -159,7 +171,7 @@ export function usePreviewAudio({ videoPath, fps, isPlaying, behind, position }:
         }
       }
       if (seek) moveTo(target);
-      else audio.playbackRate = rate;
+      else if (audio.playbackRate !== rate) audio.playbackRate = rate;
     };
     const timer = setInterval(sync, 100);
     return () => {

@@ -435,10 +435,13 @@ export const ipcContract = {
   /**
    * Opens a session in the background on what previewOpen would open with
    * these arguments, for previewOpen to take over; nothing is shown from it.
+   * Asked again with the same chain, it only decodes the new start frame.
    */
   previewWarm: def('preview-warm', z.tuple([
     workflowArgs.videoPath, workflowArgs.modelPath, workflowArgs.defaultBackend, workflowArgs.upscalingEnabled,
     workflowArgs.filters, workflowArgs.numStreams, workflowArgs.segment, timelinePlan,
+    /** The source frame Play would start from, decoded ahead so Play starts at once; null for none. */
+    frameIndex.nullable(),
   ]))<{ success: boolean; error?: string; cancelled?: boolean }>(),
   /** Ends the session opened ahead, if any. */
   previewUnwarm: def('preview-unwarm', none)<{ success: boolean }>(),
