@@ -653,6 +653,8 @@ function App() {
   // "Build new engine" or "Rebuild", or the missing-engine bar): it switches
   // to the new engine when the build is done.
   const buildForStepRef = useRef<string | null>(null);
+  /** Set once the chain preview exists (below); called when an engine finishes building. */
+  const afterEngineBuilt = useRef<() => void>(() => {});
   const loadedVideoSize = useMemo(() => {
     const match = /(\d+)\s*x\s*(\d+)/.exec(videoInfo?.resolution ?? '');
     return match ? { width: Number(match[1]), height: Number(match[2]) } : null;
@@ -679,6 +681,7 @@ function App() {
   } = useModelImport(defaultBackend, async (enginePath?: string) => {
     await loadModels();
     await loadUninitializedModels();
+    afterEngineBuilt.current();
     const forStep = buildForStepRef.current;
     buildForStepRef.current = null;
     // Auto-select the imported/built model
@@ -1035,6 +1038,13 @@ function App() {
     // than one per frame.
     onPlayhead: setPlayheadFrame,
   });
+
+  // A preview that failed (an engine that would not load) tries again once
+  // an engine is built: a rebuild keeps the engine's name, so the chain
+  // itself does not change and nothing else would reopen it.
+  afterEngineBuilt.current = () => {
+    if (chainPreview.error && !chainPreview.isOpening) void chainPreview.open();
+  };
 
   const {
     isOpen: chainPreviewOpen,
