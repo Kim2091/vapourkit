@@ -274,20 +274,30 @@ def tiles(binding, shape):
     return fixed is not None and len(shape) == 4 and fixed[0] == shape[1] and shape[2] >= fixed[1] and shape[3] >= fixed[2]
 
 
+def tile_options(binding, shape):
+    """vs-mlrt's tiling for a static engine and a larger input: tiles of the
+    engine's size, overlapping by 16 pixels, whose edges are dropped. Without
+    the overlap the tiles meet in a visible seam (measured: a column and a row
+    up to 0.39 off on a real frame; with 16 pixels, at most 0.009)."""
+    if binding is None or covers(binding, shape) or not tiles(binding, shape): return {}
+    _, height, width = fixed_size(binding)
+    return {'tilesize': [width, height], 'overlap': [min(16, width // 4), min(16, height // 4)]}
+
+
 def covers(binding, shape):
     if len(binding['shape']) != len(shape): return False
     if all(n > 0 for n in binding['shape']): return binding['shape'] == shape
     return any(all(low <= value <= high for low, value, high in zip(profile[0], shape, profile[2])) for profile in binding.get('profiles', []))
 
 
-def raw_model(clips, engine_path, streams, details):
+def raw_model(clips, engine_path, streams, details, **tiling):
     import vapoursynth as vs
     data_type = details['inputs'][0]['dtype'].lower()
     if data_type not in ('datatype.float', 'datatype.half', 'float32', 'float16'):
         raise RuntimeError('The engine I/O type is unsupported by the VapourSynth RGB adapter: ' + data_type)
     fmt = vs.RGBS if data_type in ('datatype.float', 'float32') else vs.RGBH
     clips = [vs.core.resize.Point(clip, format=fmt) for clip in clips]
-    return vs.core.trt.Model(clips, engine_path=str(engine_path), num_streams=streams)
+    return vs.core.trt.Model(clips, engine_path=str(engine_path), num_streams=streams, **tiling)
 
 
 class EngineValidationError(RuntimeError):
@@ -582,7 +592,7 @@ def profile_range(binding):
     return ' or '.join(ranges) if ranges else 'an unknown range'
 
 
-def probed_model(clips, engine_path, streams):
+def probed_model(clips, engine_path, streams, **tiling):
     """Run an engine without a manifest, retrying once in the other float format.
 
     vstrt needs the engine's I/O type, which comes from the ONNX: an FP16
@@ -590,11 +600,11 @@ def probed_model(clips, engine_path, streams):
     """
     import vapoursynth as vs
     try:
-        return vs.core.trt.Model(clips, engine_path=str(engine_path), num_streams=streams)
+        return vs.core.trt.Model(clips, engine_path=str(engine_path), num_streams=streams, **tiling)
     except vs.Error as error:
         if 'bits per sample mismatch' not in str(error): raise
     fmt = vs.RGBS if clips[0].format.bits_per_sample == 16 else vs.RGBH
-    return vs.core.trt.Model([vs.core.resize.Point(c, format=fmt) for c in clips], engine_path=str(engine_path), num_streams=streams)
+    return vs.core.trt.Model([vs.core.resize.Point(c, format=fmt) for c in clips], engine_path=str(engine_path), num_streams=streams, **tiling)
 
 
 def load_model(clips, engine_path, streams, **_unused):
@@ -633,7 +643,8 @@ def load_model(clips, engine_path, streams, **_unused):
         if channels != shape[1]: raise RuntimeError('Configured temporal window disagrees with the engine. Reimport the model with automatic detection.')
         raise RuntimeError(f'This TensorRT engine accepts {profile_range(binding)} (width x height), but this stage sends {shape[3]}x{shape[2]}. '
                            'Pick an engine that covers this size in the model picker, build one, or resize before the model.')
-    output = raw_model(clips, engine_path, streams, manifest['bindings']) if manifest else probed_model(clips, engine_path, streams)
+    tiling = tile_options(binding, shape)
+    output = raw_model(clips, engine_path, streams, manifest['bindings'], **tiling) if manifest else probed_model(clips, engine_path, streams)
     expected_scale = descriptor.get('scale')
     if expected_scale and (output.width != clips[0].width * expected_scale or output.height != clips[0].height * expected_scale):
         raise RuntimeError('The model output dimensions disagree with its catalog adapter. Keep the previous model and report this catalog entry.')

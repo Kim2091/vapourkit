@@ -354,12 +354,16 @@ class ModelRuntimeTests(unittest.TestCase):
         # 720x540 engine: vs-mlrt tiles it, as it did before 2.2.
         engine = self.engine('cellhell_bf16_720x540-static.engine', profile=((540, 720),) * 3)
         seen = []
-        def run(clips, engine_path, streams, details):
-            seen.append((clips[0].width, clips[0].height))
+        def run(clips, engine_path, streams, details, **tiling):
+            seen.append((clips[0].width, clips[0].height, tiling))
             return PixelClip(np.zeros((clips[0].height * 2, clips[0].width * 2), np.float32))
         with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}), patch.object(runtime, 'raw_model', side_effect=run):
             output = runtime.load_model(pixel_clip(768, 576), engine, 2)
-        self.assertEqual(seen, [(768, 576)])
+            # Tiles of the engine's size that overlap, so they meet without a seam.
+            self.assertEqual(seen, [(768, 576, {'tilesize': [720, 540], 'overlap': [16, 16]})])
+            # Exactly the engine's size is one piece, no tiling.
+            runtime.load_model(pixel_clip(720, 540), engine, 2)
+            self.assertEqual(seen[-1], (720, 540, {}))
         self.assertEqual((output.width, output.height), (1536, 1152))
         # Smaller than the engine in either direction can't be tiled.
         for width, height in ((700, 576), (768, 500)):
