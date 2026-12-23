@@ -4,7 +4,7 @@ import * as path from 'path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   applyChanges, lockId, parseLock, planReconcile, reconcileIndexArgs, requiredNames, sameVersion, stagingWheelArgs, torchClosure,
-  unbuiltArchives,
+  unbuiltArchives, userChangedPackages,
   type ReconcileRunner,
 } from './lockReconcile';
 
@@ -34,6 +34,27 @@ describe('sameVersion', () => {
     ['10', '1.0', false],
   ])('%s vs %s: %s', (a, b, expected) => {
     expect(sameVersion(a, b)).toBe(expected);
+  });
+});
+
+describe('userChangedPackages', () => {
+  const lock = parseLock('vsjetpack==2.3.0\njetpytools==3.2.0\ntensorrt-cu13==11.6\nnew-dep==1.0\n');
+  const placed = new Map([['vsjetpack', '2.2.7'], ['jetpytools', '3.2.0'], ['tensorrt-cu13', '11.5']]);
+
+  it('tells an upgrade by the user from a version an app update left behind', () => {
+    const installed = new Map([['vsjetpack', '3.0.0'], ['jetpytools', '3.2'], ['tensorrt-cu13', '11.5'], ['user-extra', '1.0']]);
+    expect([...userChangedPackages(lock, installed, placed)]).toEqual(['vsjetpack']);
+    // What is kept is left out of the plan; the rest still moves.
+    expect(planReconcile(lock, installed, userChangedPackages(lock, installed, placed))).toEqual([
+      { name: 'new-dep', from: undefined, to: '1.0' },
+      { name: 'tensorrt-cu13', from: '11.5', to: '11.6' },
+    ]);
+  });
+
+  it('counts a downgrade, and every difference when nothing was recorded', () => {
+    const installed = new Map([['vsjetpack', '2.2.7'], ['jetpytools', '3.1.0'], ['tensorrt-cu13', '11.5']]);
+    expect([...userChangedPackages(lock, installed, placed)]).toEqual(['jetpytools']);
+    expect([...userChangedPackages(lock, installed, undefined)]).toEqual(['vsjetpack', 'jetpytools', 'tensorrt-cu13']);
   });
 });
 

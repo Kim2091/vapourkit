@@ -253,6 +253,20 @@ export interface RocmSetting {
   customRoot?: string;
 }
 
+/** An installed Python package that is not at the version this release was tested with. */
+export interface ChangedPackage {
+  name: string;
+  installed: string;
+  tested: string;
+}
+
+export interface PackageVersionsResult {
+  /** The "Keep package versions I changed" setting */
+  keep: boolean;
+  /** On: the packages kept as installed. Off: the ones the next start puts back. */
+  changed: ChangedPackage[];
+}
+
 /** What the setting resolves to on this machine, for the settings panel. */
 export interface RocmStatus {
   /** False off Linux, where the setting does not apply */

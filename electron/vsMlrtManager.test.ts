@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   applyPluginCompatibilityFixes: vi.fn(),
   readInstalledProjects: vi.fn(),
   torchClosure: vi.fn(),
+  keptPackages: vi.fn(async () => new Set<string>()),
   constraints: [] as string[],
 }));
 
@@ -31,6 +32,7 @@ vi.mock('./providers/registry', () => ({
   getProvider: () => ({ pipPackages: () => ['vapoursynth-mlrt-trt==17.1.1', 'tensorrt-cu13', 'onnxslim'] }),
 }));
 vi.mock('./pythonEnv/version', () => ({ lockForEnvironment: mocks.lockForEnvironment }));
+vi.mock('./pythonEnv/keptPackages', () => ({ keptPackages: mocks.keptPackages }));
 vi.mock('./launchRequirements', () => ({ readInstalledProjects: mocks.readInstalledProjects }));
 vi.mock('./lockReconcile', async (importOriginal) => ({
   ...await importOriginal<typeof import('./lockReconcile')>(),
@@ -142,6 +144,15 @@ describe('VsMlrtManager.downloadAndInstall', () => {
     expect(lines).not.toContain('torchvision==0.29.1+cu130');
     expect(lines).not.toContain('setuptools==84.2.1');
     expect(lines).toEqual(expect.arrayContaining(['sympy==1.14.0', 'nvidia-modelopt==0.46.1', 'tensorrt-cu13==11.5.0.63']));
+  });
+
+  it('leaves a package version the user keeps unconstrained too', async () => {
+    mocks.lockForEnvironment.mockReturnValue({ pythonVersion: '3.13', lockFile: lockPath });
+    mocks.keptPackages.mockResolvedValueOnce(new Set(['sympy']));
+    await VsMlrtManager.downloadAndInstall('tensorrt');
+    const lines = mocks.constraints[0].split('\n');
+    expect(lines.some(line => line.startsWith('sympy=='))).toBe(false);
+    expect(lines).toContain('nvidia-modelopt==0.46.1');
   });
 
   it('removes the temporary constraints when pip fails', async () => {

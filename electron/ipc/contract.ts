@@ -38,6 +38,7 @@ import type {
   PreviewOutput,
   ProfileProgress,
   Api3PluginUse,
+  PackageVersionsResult,
   RocmSettingResult,
   UninitializedModel,
   UpdateInfo,
@@ -536,6 +537,9 @@ export const ipcContract = {
   setDefaultOutputFolder: def('set-default-output-folder', z.tuple([z.string().nullable()]))<Done>(),
   getDescriptiveNamingEnabled: def('get-descriptive-naming-enabled', none)<{ enabled: boolean }>(),
   setDescriptiveNamingEnabled: def('set-descriptive-naming-enabled', z.tuple([z.boolean()]))<Done>(),
+  /** The "Keep package versions I changed" setting, with the packages it concerns now. */
+  getPackageVersions: def('get-package-versions', none)<PackageVersionsResult>(),
+  setKeepChangedPackages: def('set-keep-changed-packages', z.tuple([z.boolean()]))<PackageVersionsResult>(),
   getShowQueue: def('get-show-queue', none)<{ show: boolean }>(),
   setShowQueue: def('set-show-queue', z.tuple([z.boolean()]))<Done>(),
   getEncodingSettingsExpanded: def('get-encoding-settings-expanded', none)<{ expanded: boolean }>(),

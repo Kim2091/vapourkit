@@ -45,6 +45,8 @@ The AppImage contains Vapourkit itself and relies on your distribution's Vulkan 
 
 First-run setup creates a private virtual environment and installs VapourSynth, plugins, and models under `~/.config/vapourkit-gui/data/`. It never installs Python packages globally or requires `sudo`. Replacing the AppImage with a newer build preserves this data, your settings, queue, models, and custom templates; Vapourkit refreshes bundled files when needed.
 
+At every start Vapourkit also puts its Python packages back to the versions it was tested with. If you upgrade some yourself, turn on **Settings → General → Keep package versions I changed**.
+
 ### Quick Start
 
 1. Select or drag-and-drop a video file

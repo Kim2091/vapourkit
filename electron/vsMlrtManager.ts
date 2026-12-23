@@ -8,6 +8,7 @@ import { applyPluginCompatibilityFixes } from './legacyCleanup';
 import { configManager } from './configManager';
 import { getProvider, type BackendId } from './providers/registry';
 import { lockForEnvironment } from './pythonEnv/version';
+import { keptPackages } from './pythonEnv/keptPackages';
 import { reconcileIndexArgs, torchClosure } from './lockReconcile';
 import { readInstalledProjects } from './launchRequirements';
 import { getTorchInstall } from './vendorPackages';
@@ -156,7 +157,7 @@ export class VsMlrtManager {
         let constraintsFile: string | null = null;
         if (lockFile) {
           // Read inside the hold, so no other install changes torch meanwhile.
-          const leaveAsInstalled = await installedTorchClosure(PATHS.SITE_PACKAGES);
+          const leaveAsInstalled = new Set([...await installedTorchClosure(PATHS.SITE_PACKAGES), ...await keptPackages()]);
           constraintsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vk-vsmlrt-'));
           constraintsFile = path.join(constraintsDir, 'constraints.txt');
           await fs.writeFile(constraintsFile, vsMlrtConstraints(await fs.readFile(lockFile, 'utf8'), leaveAsInstalled));
