@@ -49,6 +49,14 @@ describe('workflow encoding settings', () => {
     expect(imported.workflow.name).toBe('w');
   });
 
+  it('carries a model step\'s strength, 0 included, and leaves out one that is not valid', async () => {
+    const step = (strength: unknown) => ({ name: 'AI Model', code: '', enabled: true, order: 0, filterType: 'aiModel', modelPath: 'm', strength });
+    const workflow = { name: 'w', version: '1.0', filters: [0.6, 0, undefined, 7].map(step), encodingSettings };
+    expect(await invoke('export-workflow', workflow, file)).toEqual({ success: true });
+    const imported = await invoke('import-workflow', file);
+    expect(imported.workflow.filters.map((f: { strength?: number }) => f.strength)).toEqual([0.6, 0, undefined, undefined]);
+  });
+
   it('imports a workflow written without one', async () => {
     const workflow = { name: 'w', version: '1.0', filters: [], encodingSettings };
     await invoke('export-workflow', workflow, file);

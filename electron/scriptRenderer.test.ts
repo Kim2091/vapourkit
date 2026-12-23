@@ -59,6 +59,37 @@ describe('modelFeedsModel', () => {
   });
 });
 
+describe('model strength', () => {
+  const MIX = 'clip = vk_model_strength(clip, _vk_model_source, 0.6)';
+
+  it('writes nothing at full strength, so the script is the one it always was', () => {
+    const plain = render([model('a')]);
+    expect(plain).not.toContain('vk_model_strength');
+    expect(render([model('a', undefined, { strength: 1 })])).toBe(plain);
+  });
+
+  it('keeps the RGB input before the model and mixes it back before YUV', () => {
+    const script = render([model('a', undefined, { strength: 0.6 })]);
+    const order = ["expr=['x 0 max 1 min']", '_vk_model_source = clip', 'a_fp16.engine', MIX, TO_YUV].map(text => script.indexOf(text));
+    expect(order.every(at => at >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(script).toContain('# Model strength: 60%');
+  });
+
+  it('mixes before the next model takes the RGB, each with its own input', () => {
+    const script = render([model('a', undefined, { strength: 0.6 }), model('b', undefined, { strength: 0 })]);
+    expect(script.indexOf(MIX)).toBeLessThan(script.indexOf('b_fp16.engine'));
+    expect(after(script, 'b_fp16.engine')).toContain('vk_model_strength(clip, _vk_model_source, 0)');
+    expect(count(script, '_vk_model_source = clip')).toBe(2);
+  });
+
+  it('refuses a strength outside 0 to 1', () => {
+    for (const strength of [-0.1, 1.5, NaN]) {
+      expect(() => render([model('a', undefined, { strength })])).toThrow('Invalid model strength');
+    }
+  });
+});
+
 describe('YUV after a model', () => {
   it('follows a lone model and a model before a custom filter', () => {
     expect(count(render([model('a')]), TO_YUV)).toBe(1);

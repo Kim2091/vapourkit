@@ -84,6 +84,19 @@ const CASES: Case[] = [
     }),
   },
   {
+    // Below full strength: each model's input kept before it and mixed back
+    // after it, in RGB, whether a model or a filter comes next.
+    name: 'ai-model-strength',
+    config: ({ video, models }) => ({
+      inputVideo: video,
+      defaultBackend: 'tensorrt',
+      filters: [
+        { ...model(0, `${models}1x_dehalo_fp16.engine`), strength: 0.6 },
+        { ...model(1, `${models}2x_model_fp32.engine`), strength: 0.35 },
+      ],
+    }),
+  },
+  {
     // A profile run of the same chain: a marker after each stage, and what
     // the markers mean in the script's last filter line.
     name: 'profile-chain',
