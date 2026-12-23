@@ -395,6 +395,27 @@ def _timeline_fit(c, like, width, height):
     return c
 
 
+def vk_model_strength(clip, source, strength):
+    """
+    A model's result mixed with the picture that went into it.
+
+    `strength` is the model's share, 0 to 1. Both clips are RGB; `source` is
+    brought to the model's output size and format first, so a 2x model is mixed
+    with its input scaled up 2x. Frame properties are the model output's. At 0
+    the model is left out of the graph and never runs.
+    """
+    core = vs.core
+    if strength >= 1:
+        return clip
+    if (source.width, source.height) != (clip.width, clip.height):
+        source = core.resize.Spline36(source, clip.width, clip.height, format=clip.format.id)
+    elif source.format.id != clip.format.id:
+        source = core.resize.Point(source, format=clip.format.id)
+    if strength <= 0:
+        return source
+    return core.std.Expr([clip, source], expr=[f"x {strength:.6f} * y {1 - strength:.6f} * +"])
+
+
 def vk_splice_over(clip, pieces, timeline_frames, all_custom=False):
     """
     `clip` with each clip that has its own workflow put back over its frames.

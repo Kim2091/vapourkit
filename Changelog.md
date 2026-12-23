@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Turn a model down
+- Every AI model step has a **Strength** slider. 100% is the model's full result, as before. Lower values mix it with the picture going into the step: at 60%, a dehalo model does 60% of its change. A model that upscales is mixed with its input scaled up to the same size.
+- The strength is kept in the queue, in profiles and in exported workflows, and a step below 100% shows it beside the model's name.
+
 ### TensorRT engines: build the size you need and switch in one click
 - **Build new engine**, on a model in the model picker, opens the build page for a model you already have, without importing it again. Pick the precision and the video size: **Up to 1080p** (the default, as before), **Up to 4K**, **Only this video's size**, or **Custom**. Larger ranges take longer to build and use more video memory. The trtexec command is still there under **Advanced**.
 - The build page offers only the precisions a model's export can be built at: an FP16 export builds only at FP16, and the page says so beside the choices.

@@ -262,6 +262,7 @@ function chainKey(options: UseChainPreviewOptions, liveParameters: string | null
       m: f.modelPath,
       b: f.backend,
       s: f.numStreams,
+      st: f.strength,
       // The open editor contributes the values it had when it opened, frozen,
       // so dragging does not move the key — and neither does opening, which
       // would otherwise retire a session the instant a saved grade was
