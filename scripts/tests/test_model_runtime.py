@@ -610,6 +610,43 @@ class ModelRuntimeTests(unittest.TestCase):
         self.assertEqual(seen, [(240, 240), (720, 1280), (1072, 1920)])
         self.assertEqual(manifest['validation']['accuracy']['status'], 'passed')
 
+    def test_low_precision_engines_are_compared_at_larger_sizes_too(self):
+        # An FP16 engine that is right at the smallest size and wrong at the largest.
+        source = self.root / 'image.onnx'; model(source, channels=3)
+        engine = self.root / 'image.engine'; engine.write_bytes(b'engine')
+        class Frame:
+            format = types.SimpleNamespace(num_planes=3)
+            def __init__(self, values): self.values = values
+            def __getitem__(self, plane): return self.values[plane]
+        class Clip:
+            def __init__(self, values): self.values = values; self.height, self.width = values.shape[1:]
+            def get_frame(self, index): return Frame(self.values)
+        fake_vs = types.SimpleNamespace(RGBS=32, RGBH=16, core=types.SimpleNamespace(resize=types.SimpleNamespace(Point=lambda clip, format: clip)))
+        details = {'inputs': [{'shape': [-1, 3, -1, -1], 'dtype': 'DataType.HALF', 'profiles': [[[1, 3, 64, 64], [1, 3, 96, 160], [1, 3, 128, 256]]]}],
+                   'outputs': [{'shape': [-1, 3, -1, -1], 'dtype': 'DataType.HALF'}]}
+        double = lambda values: values.repeat(2, axis=-2).repeat(2, axis=-1)
+        def validate(precision, wrong_from):
+            def run(clips, *a):
+                values = double(clips[0].values)
+                return Clip(np.clip(values + 0.05, 0, 1) if clips[0].width >= wrong_from else values)
+            with patch.dict(sys.modules, {'vapoursynth': fake_vs}), \
+                 patch.object(runtime, 'make_planes_clip', side_effect=lambda planes, length=3: Clip(planes)), \
+                 patch.object(runtime, 'engine_details', return_value=details), \
+                 patch.object(runtime, 'runtime_identity', return_value={'gpu': 'test'}), \
+                 patch.object(runtime, 'raw_model', side_effect=run), \
+                 patch.object(runtime, 'reference_output', side_effect=lambda src, i, o, data: double(data)):
+                return runtime.validate_engine(engine, {'onnx': str(source), 'adapter': runtime.ADAPTER, 'fp16': precision == 'fp16', 'bf16': precision == 'bf16'})
+        for precision in ('fp16', 'bf16'):
+            accuracy = validate(precision, wrong_from=9999)['validation']['accuracy']
+            self.assertEqual([s['inputShape'][2:] for s in accuracy['samples']], [[64, 64], [96, 160], [128, 256]])
+            self.assertEqual(accuracy['scope'], 'every-profile-shape')
+            with self.assertRaises(runtime.EngineValidationError) as failure:
+                validate(precision, wrong_from=256)
+            self.assertEqual(failure.exception.kind, 'larger-picture-mismatch')
+            self.assertEqual(failure.exception.report['inputShape'], [1, 3, 128, 256])
+        # FP32 has nothing to overflow; its larger sizes only have to run.
+        self.assertEqual(validate('fp32', wrong_from=256)['validation']['accuracy']['scope'], 'first-profile-shape')
+
     def test_validation_pattern_has_edges_and_moves(self):
         for h, w in ((16, 16), (64, 96), (540, 960)):
             p = runtime.validation_pattern(9, h, w)

@@ -30,6 +30,8 @@
 - **Fixed:** BF16 engines, and engines with a size in their name, are grouped under their model and found again by profiles and workflows.
 - **Fixed:** BF16 engines of some models, such as ATLA Restore, could not be built: "Engine validation failed (nonfinite-output)". TensorRT turns a value limit that only has a lower or only an upper end into 0 at BF16, and the model then divides by it. Vapourkit now writes these limits in a form TensorRT gets right.
 - **Fixed:** engines of models exported at BF16 could not pass the accuracy check, because the CPU run they are compared with can't use BF16. That run now uses the same model in FP32.
+- **Fixed:** FP16 engines of models such as ATLA Restore gave a wrong picture on videos larger than about 1 megapixel (1440x1080, 1920x1080), while smaller ones were right. The model calculates with the number of pixels, which is too large for FP16; that part now runs in FP32. FP16 engines of these models built before have to be built again.
+- FP16 and BF16 engines are now also checked at the larger sizes they are built for, not only at the smallest. An engine that gives a wrong picture there is not used, and the message says so.
 - The separate "Building TensorRT Engine" window is gone: every build goes through the build page.
 
 ### MIGraphX is no longer offered on Windows ([#20](https://github.com/Kim2091/vapourkit/issues/20))
