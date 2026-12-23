@@ -56,6 +56,8 @@ interface AppConfig {
   videoCompareArgs?: string;
   defaultOutputFolder?: string;
   descriptiveNamingEnabled?: boolean;
+  /** Launch leaves the Python packages the user changed as installed (pythonEnv/keptPackages.ts). */
+  keepChangedPackages?: boolean;
   discordRichPresence?: DiscordRichPresenceSettings;
   encodingSettingsExpanded?: boolean;
   vsMlrtVersion?: string;
@@ -616,6 +618,15 @@ export class ConfigManager {
 
   async setDescriptiveNamingEnabled(enabled: boolean): Promise<void> {
     this.config.descriptiveNamingEnabled = enabled;
+    await this.save();
+  }
+
+  getKeepChangedPackages(): boolean {
+    return this.config.keepChangedPackages ?? false;
+  }
+
+  async setKeepChangedPackages(keep: boolean): Promise<void> {
+    this.config.keepChangedPackages = keep;
     await this.save();
   }
 

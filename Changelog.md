@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Keep your own package versions
+- Settings → General → **Keep package versions I changed** stops Vapourkit from putting Python packages you upgraded or downgraded yourself, such as vsjetpack 3.0, back to its tested versions at every start. It is off by default, and the setting lists the packages it concerns with their tested versions.
+- Packages you did not change still move with app updates, and missing ones are still installed. Turning the setting off puts the tested versions back at the next start, and so does reinstalling the plugins.
+- The log names every kept package with its tested version at each start.
+
 ### TensorRT engines: build the size you need and switch in one click
 - **Build new engine**, on a model in the model picker, opens the build page for a model you already have, without importing it again. Pick the precision and the video size: **Up to 1080p** (the default, as before), **Up to 4K**, **Only this video's size**, or **Custom**. Larger ranges take longer to build and use more video memory. The trtexec command is still there under **Advanced**.
 - The build page offers only the precisions a model's export can be built at: an FP16 export builds only at FP16, and the page says so beside the choices.

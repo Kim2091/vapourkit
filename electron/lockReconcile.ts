@@ -27,7 +27,8 @@
 // installed like anything else.
 //
 // Packages that are installed but not in the lock (a filter the user added
-// through Get More Filters) are not touched.
+// through Get More Filters) are not touched. Neither are the ones the user
+// changed, when they asked for that in Settings (pythonEnv/keptPackages.ts).
 
 import * as fs from 'fs/promises';
 import * as path from 'path';
@@ -90,6 +91,28 @@ export function planReconcile(
     changes.push({ name, from: current, to: version });
   }
   return changes.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/**
+ * The installed packages that are off the lock because the user moved them:
+ * not at the locked version, and not at the one Vapourkit last put in place
+ * (`placed`), which an app update that raises the lock leaves behind. Without
+ * that record every difference counts as the user's.
+ */
+export function userChangedPackages(
+  lock: Map<string, string>,
+  installed: Map<string, string>,
+  placed: Map<string, string> | undefined,
+): Set<string> {
+  const changed = new Set<string>();
+  for (const [name, version] of lock) {
+    const current = installed.get(name);
+    if (current === undefined || sameVersion(current, version)) continue;
+    const ours = placed?.get(name);
+    if (ours !== undefined && sameVersion(current, ours)) continue;
+    changed.add(name);
+  }
+  return changed;
 }
 
 const REQUIRES_DIST = /^Requires-Dist:\s*([A-Za-z0-9][A-Za-z0-9._-]*)/;

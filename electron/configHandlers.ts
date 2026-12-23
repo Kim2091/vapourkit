@@ -6,6 +6,7 @@ import { logger } from './logger';
 import { configManager } from './configManager';
 import { VS_MLRT_VERSION, PATHS } from './constants';
 import { VsMlrtManager } from './vsMlrtManager';
+import { packageVersions } from './pythonEnv/keptPackages';
 import { engineRuntimeChange, engineRuntimeChangeText } from './engineRuntimeCheck';
 import { currentEngineRuntime, installedTensorRtVersion } from './engineRuntime';
 import { engineStaleReasons } from './engineCatalog';
@@ -167,6 +168,14 @@ export function registerConfigHandlers(mainWindow: BrowserWindow | null) {
     logger.info(`Setting descriptive naming enabled: ${enabled}`);
     await configManager.setDescriptiveNamingEnabled(enabled);
     return { success: true };
+  });
+
+  handleContract('getPackageVersions', () => packageVersions());
+
+  handleContract('setKeepChangedPackages', async ([keep]) => {
+    logger.info(`Setting keep changed packages: ${keep}`);
+    await configManager.setKeepChangedPackages(keep);
+    return packageVersions();
   });
 
   // Which ROCm the MIGraphX backend runs against (Linux; rocmEnvironment.ts).

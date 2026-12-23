@@ -17,7 +17,8 @@ import {
   type PyPiWheelFile,
 } from './filterRepositoryPolicy';
 import type { RepositoryEntry } from './filterRepositoryTypes';
-import { PATHS, PYPI_EXTRA_INDEX_ARGS, VAPOURSYNTH_VERSION } from './constants';
+import { PATHS, PYPI_EXTRA_INDEX_ARGS } from './constants';
+import { heldVapourSynthVersion } from './pythonEnv/keptPackages';
 import { normalizePackageName } from './packageNames';
 import { pipInstall, pipList, pipUninstall, throwIfFailed, withPipLock } from './pip';
 import { syncApi3Bridge } from './api3Bridge';
@@ -445,7 +446,7 @@ export async function installRepositoryPackage(id: string): Promise<{ message: s
 
       stage = await fs.mkdtemp(path.join(os.tmpdir(), 'vapourkit-pypi-'));
       const constraintPath = path.join(stage, 'constraints.txt');
-      const constraints = buildConstraintLines(VAPOURSYNTH_VERSION, installedPkgs);
+      const constraints = buildConstraintLines(await heldVapourSynthVersion(), installedPkgs);
       await fs.writeFile(constraintPath, constraints.join('\n') + '\n', 'utf8');
 
       const step = `Installing ${record.name}`;
