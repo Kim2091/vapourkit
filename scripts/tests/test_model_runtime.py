@@ -530,6 +530,39 @@ class ModelRuntimeTests(unittest.TestCase):
             self.assertEqual(failure.exception.kind, 'reference-budget')
             run.assert_not_called()
 
+    def test_a_bf16_export_gets_its_cpu_reference_in_fp32(self):
+        # onnxruntime has no BF16 kernels on the CPU, so a BF16 export's engine
+        # could never pass its accuracy check.
+        first = helper.make_tensor_value_info('pixels', TensorProto.FLOAT, [1, 3, 4, 4])
+        last = helper.make_tensor_value_info('output', TensorProto.FLOAT, [1, 3, 4, 4])
+        pads = onnx.numpy_helper.from_array(np.zeros(8, np.int64), 'pads')
+        nodes = [
+            helper.make_node('Cast', ['pixels'], ['low'], to=TensorProto.BFLOAT16),
+            helper.make_node('Pad', ['low', 'pads'], ['padded']),
+            helper.make_node('Constant', [], ['offset'], value=helper.make_tensor('offset', TensorProto.BFLOAT16, [], [0.25])),
+            helper.make_node('Mul', ['padded', 'gain'], ['scaled']),
+            helper.make_node('Add', ['scaled', 'offset'], ['sum']),
+            helper.make_node('Cast', ['sum'], ['output'], to=TensorProto.FLOAT),
+        ]
+        values = [0.5, -1.5, 3.0]
+        raw = (np.array(values, np.float32).view(np.uint32) >> 16).astype('<u2').tobytes()
+        weights = {
+            'numbers': helper.make_tensor('gain', TensorProto.BFLOAT16, [1, 3, 1, 1], values),
+            'raw bytes': helper.make_tensor('gain', TensorProto.BFLOAT16, [1, 3, 1, 1], raw, raw=True),
+            'a file beside the model': helper.make_tensor('gain', TensorProto.BFLOAT16, [1, 3, 1, 1], raw, raw=True),
+        }
+        data = np.random.default_rng(1).random((1, 3, 4, 4), np.float32)
+        for index, (stored, gain) in enumerate(weights.items()):
+            with self.subTest(stored=stored):
+                source = self.root / f'bf16-{index}.onnx'
+                graph = helper.make_graph(nodes, 'bf16', [first], [last], [pads, gain])
+                onnx.save_model(helper.make_model(graph, opset_imports=[helper.make_opsetid('', 23)], ir_version=10), source,
+                    save_as_external_data='file' in stored, location=f'bf16-{index}.bin', size_threshold=0)
+                before = source.read_bytes()
+                expected = data * np.array(values, np.float32).reshape(1, 3, 1, 1) + 0.25
+                np.testing.assert_allclose(runtime.reference_output(source, 'pixels', 'output', data), expected, rtol=1e-6)
+                self.assertEqual(source.read_bytes(), before)
+
     def test_missing_cpu_reference_is_not_silently_accepted_as_accuracy_verified(self):
         def unavailable(args, **kwargs):
             kwargs['stderr'].write(b"No module named 'onnxruntime'")

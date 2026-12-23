@@ -244,6 +244,45 @@ class PrecisionCriticalNodeTests(unittest.TestCase):
         builder.convert_model_in_memory(fp16_ctx, set())
         self.assertFalse(calls[-1]['keep_io_types'])
 
+    def test_bf16_builds_get_no_clip_with_a_single_limit(self):
+        # TensorRT 11.5 reads a missing BF16 limit as 0: torch's normalize
+        # (Clip with a lower limit only) then divided by 0, and the engine
+        # returned NaN everywhere.
+        value = helper.make_tensor_value_info('x', TensorProto.BFLOAT16, [4])
+        limits = [helper.make_tensor(name, TensorProto.BFLOAT16, [], [number]) for name, number in (('low', -0.5), ('high', 0.5))]
+        nodes = [
+            helper.make_node('Clip', ['x', 'low', ''], ['a'], name='lower_only'),
+            helper.make_node('Clip', ['a', 'low'], ['b'], name='lower_only_short'),
+            helper.make_node('Clip', ['b', '', 'high'], ['c'], name='upper_only'),
+            helper.make_node('Clip', ['c', 'low', 'high'], ['d'], name='both'),
+            helper.make_node('Clip', ['d'], ['y'], name='neither'),
+        ]
+        output = helper.make_tensor_value_info('y', TensorProto.BFLOAT16, [4])
+        source = _make_model(nodes, [value], [output], limits)
+
+        for precision, expected in (
+            ('bf16', [('Max', ['low']), ('Max', ['low']), ('Min', ['high']), ('Clip', ['low', 'high']), ('Clip', [])]),
+            ('fp16', [('Clip', ['low', '']), ('Clip', ['low']), ('Clip', ['', 'high']), ('Clip', ['low', 'high']), ('Clip', [])]),
+        ):
+            with self.subTest(precision=precision):
+                context = {'precision': precision, 'pretyped': True, 'model': deepcopy(source)}
+                built, _, _ = builder.convert_model_in_memory(context, set())
+                named = {node.name: node for node in built.graph.node}
+                self.assertEqual([(named[n.name].op_type, list(named[n.name].input)[1:]) for n in nodes], expected)
+                onnx.checker.check_model(built)
+
+    def test_one_sided_clip_replacement_keeps_the_values(self):
+        value = helper.make_tensor_value_info('x', TensorProto.FLOAT, [5])
+        output = helper.make_tensor_value_info('y', TensorProto.FLOAT, [5])
+        limits = [numpy_helper.from_array(np.array(-0.5, np.float32), 'low'), numpy_helper.from_array(np.array(0.5, np.float32), 'high')]
+        model = _make_model([
+            helper.make_node('Clip', ['x', 'low', ''], ['a'], name='lower'),
+            helper.make_node('Clip', ['a', '', 'high'], ['y'], name='upper'),
+        ], [value], [output], limits)
+        data = np.array([-4, -0.5, 0.1, 0.5, 4], np.float32)
+        run = lambda m: ort.InferenceSession(m.SerializeToString(), providers=['CPUExecutionProvider']).run(None, {'x': data})[0]
+        np.testing.assert_array_equal(run(builder.replace_one_sided_clips(deepcopy(model))), run(model))
+
 
 if __name__ == '__main__':
     unittest.main()

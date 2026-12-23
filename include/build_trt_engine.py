@@ -1145,6 +1145,31 @@ def _expose_io_as_fp16(model, internal_types):
     return model
 
 
+def replace_one_sided_clips(model):
+    """Write each Clip that has only one limit as the Max or Min it is.
+
+    TensorRT's ONNX importer fills in the missing limit itself, and for BF16
+    it fills in 0 (seen with 11.5): a Clip with only a lower limit, as
+    torch's normalize exports it, returns 0 everywhere, and the division
+    after it returns Inf. Max and Min have no limit to fill in.
+    """
+    replaced = 0
+    for node in model.graph.node:
+        if node.op_type != 'Clip' or node.domain not in ('', 'ai.onnx'):
+            continue
+        low, high = (list(node.input[1:]) + ['', ''])[:2]
+        if bool(low) == bool(high):
+            continue
+        value = node.input[0]
+        del node.input[:]
+        node.input.extend([value, low or high])
+        node.op_type = 'Max' if low else 'Min'
+        replaced += 1
+    if replaced:
+        print(f'Wrote {replaced} Clip node(s) with only one limit as Max or Min for TensorRT.', flush=True)
+    return model
+
+
 def convert_model_in_memory(context, blacklisted_nodes):
     """Return a type-consistent ONNX graph without writing a temporary model."""
     import onnx as _onnx
@@ -1154,6 +1179,7 @@ def convert_model_in_memory(context, blacklisted_nodes):
         mixed_model = _promote_pretyped_nodes_to_fp32(context['model'], blacklisted_nodes)
         if context['precision'] == 'bf16':
             mixed_model = _expose_io_as_fp16(mixed_model, {_onnx.TensorProto.BFLOAT16})
+            mixed_model = replace_one_sided_clips(mixed_model)
         return mixed_model, time.perf_counter() - started, set(blacklisted_nodes)
 
     all_node_names = {node.name for node in context['model'].graph.node if node.name}
@@ -1188,6 +1214,7 @@ def convert_model_in_memory(context, blacklisted_nodes):
         mixed_model = _expose_io_as_fp16(
             mixed_model, {_onnx.TensorProto.FLOAT, _onnx.TensorProto.BFLOAT16}
         )
+        mixed_model = replace_one_sided_clips(mixed_model)
     return mixed_model, time.perf_counter() - started, high_precision
 
 

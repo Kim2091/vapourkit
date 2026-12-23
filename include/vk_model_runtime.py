@@ -411,8 +411,53 @@ def reference_output(source, input_name, output_name, data):
         return np.load(output, allow_pickle=False).astype(np.float32)
 
 
+def widen_bf16(model):
+    """Turn a model's BF16 tensors into FP32 ones of the same values, in place.
+
+    onnxruntime's CPU provider has no BF16 kernels (not even Pad), so a BF16
+    export can only be its own reference in FP32. Returns whether the model
+    had any.
+    """
+    import numpy as np
+    from onnx import TensorProto, AttributeProto, numpy_helper
+    bf16, fp32 = TensorProto.BFLOAT16, TensorProto.FLOAT
+    found = False
+
+    def tensor(item):
+        nonlocal found
+        if item.data_type != bf16: return
+        found = True
+        # Weights kept in a file beside the model, not read in yet.
+        if item.data_location == TensorProto.EXTERNAL: return
+        bits = np.frombuffer(item.raw_data, '<u2') if item.HasField('raw_data') else np.array(item.int32_data, np.int64).astype(np.uint16)
+        values = (bits.astype(np.uint32) << 16).view(np.float32).reshape(tuple(item.dims))
+        item.CopyFrom(numpy_helper.from_array(values, item.name))
+
+    def graph(value):
+        nonlocal found
+        for item in value.initializer: tensor(item)
+        for info in list(value.input) + list(value.output) + list(value.value_info):
+            if info.type.tensor_type.elem_type == bf16:
+                info.type.tensor_type.elem_type = fp32
+                found = True
+        for node in value.node:
+            for attr in node.attribute:
+                # Cast says its type in `to`, the random and Eye operators in `dtype`.
+                if attr.name in ('to', 'dtype') and attr.type == AttributeProto.INT and attr.i == bf16:
+                    attr.i = fp32
+                    found = True
+                elif attr.type == AttributeProto.TENSOR: tensor(attr.t)
+                elif attr.type == AttributeProto.GRAPH: graph(attr.g)
+                for item in attr.tensors: tensor(item)
+                for child in attr.graphs: graph(child)
+
+    graph(model.graph)
+    return found
+
+
 def reference_worker(request_file):
     import numpy as np
+    import onnx
     import onnxruntime as ort
     root = Path(request_file).parent
     request = json.loads(Path(request_file).read_text(encoding='utf8'))
@@ -420,7 +465,14 @@ def reference_worker(request_file):
     options.intra_op_num_threads = 2
     options.inter_op_num_threads = 1
     options.enable_cpu_mem_arena = False
-    session = ort.InferenceSession(request['source'], sess_options=options, providers=['CPUExecutionProvider'])
+    # Weights in files beside the model are read only when there is BF16 to widen.
+    source = request['source']
+    if widen_bf16(onnx.load(source, load_external_data=False)):
+        model = onnx.load(source)
+        widen_bf16(model)
+        source = model.SerializeToString()
+        del model
+    session = ort.InferenceSession(source, sess_options=options, providers=['CPUExecutionProvider'])
     data = np.load(root / 'input.npy', allow_pickle=False)
     if data.nbytes > REFERENCE_INPUT_BUDGET: raise RuntimeError('Reference input exceeds the byte budget.')
     output = session.run([request['output']], {request['input']: data})[0]
