@@ -377,6 +377,37 @@ def compare_engine_output(actual, expected, shape, input_dtype, output_dtype, pr
     return context
 
 
+def repeat_picture(pattern, height, width):
+    """The small picture of each frame, repeated over a larger one."""
+    import numpy as np
+    rows, columns = (-(-height // pattern.shape[2]), -(-width // pattern.shape[3]))
+    return np.tile(pattern, (1, 1, rows, columns))[:, :, :height, :width]
+
+
+def compare_larger_picture(actual, expected, shape, small_shape, precision):
+    """Check a larger picture without a CPU run at that size.
+
+    The larger picture repeats the small one, so its first copy has to come
+    out as the small one did, except near the edges where the copy goes on
+    and the small picture ended. An FP16 engine of TFDATv2 was exact at
+    240x240 and wrong from about 1 megapixel on: 2.1 % of the values were
+    off. Of 13 working models of 7 kinds the worst had 0.17 %.
+    """
+    import numpy as np
+    scale_y, scale_x = expected.shape[2] // small_shape[2], expected.shape[3] // small_shape[3]
+    rows = min(small_shape[2] - small_shape[2] // 4, shape[2]) * scale_y
+    columns = min(small_shape[3] - small_shape[3] // 4, shape[3]) * scale_x
+    wanted = expected[:, :, :rows, :columns]
+    error = np.abs(actual[:, :, :rows, :columns].astype(np.float64) - wanted.astype(np.float64))
+    mismatch = float(np.mean(error > 0.01 + 0.02 * np.abs(wanted)))
+    report = {'inputShape': list(shape), 'comparedWithShape': list(small_shape), 'precision': precision,
+              'maxAbsoluteError': float(error.max()), 'meanAbsoluteError': float(error.mean()), 'mismatchFraction': mismatch,
+              'maxAbsoluteErrorLimit': 0.25, 'meanAbsoluteErrorLimit': 0.01, 'mismatchFractionLimit': 0.01}
+    if error.max() > 0.25 or error.mean() > 0.01 or mismatch > 0.01:
+        raise EngineValidationError('larger-picture-mismatch', report)
+    return report
+
+
 REFERENCE_TIMEOUT = 60
 REFERENCE_INPUT_BUDGET = 128 * 1024 * 1024
 REFERENCE_OUTPUT_BUDGET = 256 * 1024 * 1024
@@ -411,8 +442,53 @@ def reference_output(source, input_name, output_name, data):
         return np.load(output, allow_pickle=False).astype(np.float32)
 
 
+def widen_bf16(model):
+    """Turn a model's BF16 tensors into FP32 ones of the same values, in place.
+
+    onnxruntime's CPU provider has no BF16 kernels (not even Pad), so a BF16
+    export can only be its own reference in FP32. Returns whether the model
+    had any.
+    """
+    import numpy as np
+    from onnx import TensorProto, AttributeProto, numpy_helper
+    bf16, fp32 = TensorProto.BFLOAT16, TensorProto.FLOAT
+    found = False
+
+    def tensor(item):
+        nonlocal found
+        if item.data_type != bf16: return
+        found = True
+        # Weights kept in a file beside the model, not read in yet.
+        if item.data_location == TensorProto.EXTERNAL: return
+        bits = np.frombuffer(item.raw_data, '<u2') if item.HasField('raw_data') else np.array(item.int32_data, np.int64).astype(np.uint16)
+        values = (bits.astype(np.uint32) << 16).view(np.float32).reshape(tuple(item.dims))
+        item.CopyFrom(numpy_helper.from_array(values, item.name))
+
+    def graph(value):
+        nonlocal found
+        for item in value.initializer: tensor(item)
+        for info in list(value.input) + list(value.output) + list(value.value_info):
+            if info.type.tensor_type.elem_type == bf16:
+                info.type.tensor_type.elem_type = fp32
+                found = True
+        for node in value.node:
+            for attr in node.attribute:
+                # Cast says its type in `to`, the random and Eye operators in `dtype`.
+                if attr.name in ('to', 'dtype') and attr.type == AttributeProto.INT and attr.i == bf16:
+                    attr.i = fp32
+                    found = True
+                elif attr.type == AttributeProto.TENSOR: tensor(attr.t)
+                elif attr.type == AttributeProto.GRAPH: graph(attr.g)
+                for item in attr.tensors: tensor(item)
+                for child in attr.graphs: graph(child)
+
+    graph(model.graph)
+    return found
+
+
 def reference_worker(request_file):
     import numpy as np
+    import onnx
     import onnxruntime as ort
     root = Path(request_file).parent
     request = json.loads(Path(request_file).read_text(encoding='utf8'))
@@ -420,7 +496,14 @@ def reference_worker(request_file):
     options.intra_op_num_threads = 2
     options.inter_op_num_threads = 1
     options.enable_cpu_mem_arena = False
-    session = ort.InferenceSession(request['source'], sess_options=options, providers=['CPUExecutionProvider'])
+    # Weights in files beside the model are read only when there is BF16 to widen.
+    source = request['source']
+    if widen_bf16(onnx.load(source, load_external_data=False)):
+        model = onnx.load(source)
+        widen_bf16(model)
+        source = model.SerializeToString()
+        del model
+    session = ort.InferenceSession(source, sess_options=options, providers=['CPUExecutionProvider'])
     data = np.load(root / 'input.npy', allow_pickle=False)
     if data.nbytes > REFERENCE_INPUT_BUDGET: raise RuntimeError('Reference input exceeds the byte budget.')
     output = session.run([request['output']], {request['input']: data})[0]
@@ -462,7 +545,9 @@ def validate_engine(engine_path, opts):
     for shape in sorted(set(tuple(s) for s in shapes)):
         n, channels, height, width = shape
         if n != 1 or channels != contract['inputs'][0]['shape'][1]: raise RuntimeError('Engine profile disagrees with the ONNX RGB contract.')
-        pattern = validation_pattern(channels // 3, height, width)
+        # Larger shapes get the first one's picture repeated, to be compared with it.
+        if not results: pattern = first = validation_pattern(channels // 3, height, width)
+        else: pattern = repeat_picture(first, height, width)
         # Read the exact planes supplied to TensorRT, after its I/O cast. The
         # original ONNX may expose FP32 while the built engine exposes FP16.
         fmt = vs.RGBH if input_type in ('datatype.half', 'float16') or contract['inputs'][0]['dtype'] == 10 else vs.RGBS
@@ -488,6 +573,12 @@ def validate_engine(engine_path, opts):
             accuracy['status'] = 'passed'
             accuracy['reference'] = 'onnxruntime-cpu'
             accuracy['samples'].append(report)
+            first_shape = shape
+        elif precision != 'fp32':
+            frame = output.get_frame(0)
+            actual = np.stack([np.asarray(frame[p], dtype=np.float32) for p in range(3)])[None]
+            accuracy['samples'].append(compare_larger_picture(actual, expected, shape, first_shape, precision))
+            accuracy['scope'] = 'every-profile-shape'
         results.append({'input': list(shape), 'output': [output.height, output.width]})
         del output, window
     return {'schema': SCHEMA, 'contract': contract, 'sourceRelative': os.path.relpath(opts['onnx'], Path(engine_path).parent), 'runtime': runtime_identity(), 'bindings': details,

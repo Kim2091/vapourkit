@@ -244,6 +244,103 @@ class PrecisionCriticalNodeTests(unittest.TestCase):
         builder.convert_model_in_memory(fp16_ctx, set())
         self.assertFalse(calls[-1]['keep_io_types'])
 
+    def test_bf16_builds_get_no_clip_with_a_single_limit(self):
+        # TensorRT 11.5 reads a missing BF16 limit as 0: torch's normalize
+        # (Clip with a lower limit only) then divided by 0, and the engine
+        # returned NaN everywhere.
+        value = helper.make_tensor_value_info('x', TensorProto.BFLOAT16, [4])
+        limits = [helper.make_tensor(name, TensorProto.BFLOAT16, [], [number]) for name, number in (('low', -0.5), ('high', 0.5))]
+        nodes = [
+            helper.make_node('Clip', ['x', 'low', ''], ['a'], name='lower_only'),
+            helper.make_node('Clip', ['a', 'low'], ['b'], name='lower_only_short'),
+            helper.make_node('Clip', ['b', '', 'high'], ['c'], name='upper_only'),
+            helper.make_node('Clip', ['c', 'low', 'high'], ['d'], name='both'),
+            helper.make_node('Clip', ['d'], ['y'], name='neither'),
+        ]
+        output = helper.make_tensor_value_info('y', TensorProto.BFLOAT16, [4])
+        source = _make_model(nodes, [value], [output], limits)
+
+        for precision, expected in (
+            ('bf16', [('Max', ['low']), ('Max', ['low']), ('Min', ['high']), ('Clip', ['low', 'high']), ('Clip', [])]),
+            ('fp16', [('Clip', ['low', '']), ('Clip', ['low']), ('Clip', ['', 'high']), ('Clip', ['low', 'high']), ('Clip', [])]),
+        ):
+            with self.subTest(precision=precision):
+                context = {'precision': precision, 'pretyped': True, 'model': deepcopy(source)}
+                built, _, _ = builder.convert_model_in_memory(context, set())
+                named = {node.name: node for node in built.graph.node}
+                self.assertEqual([(named[n.name].op_type, list(named[n.name].input)[1:]) for n in nodes], expected)
+                onnx.checker.check_model(built)
+
+    def test_fp16_builds_calculate_with_the_picture_size_in_fp32(self):
+        # TFDATv2's channel attention scales by 1/sqrt(number of points). FP16
+        # ends at 65504, so at 1440x1080 the number became infinite and the
+        # picture was wrong, in FP32 models converted to FP16 and in FP16 exports.
+        def size_model(cast_types, count_type):
+            low = TensorProto.FLOAT16
+            nodes = [
+                helper.make_node('Shape', ['x'], ['shape'], name='shape'),
+                helper.make_node('Gather', ['shape', 'last'], ['n'], name='gather'),
+            ]
+            name = 'n'
+            for index, kind in enumerate(cast_types):
+                nodes.append(helper.make_node('Cast', [name], [f'n{index}'], name=f'cast{index}', to=kind))
+                name = f'n{index}'
+            nodes += [
+                helper.make_node('Pow', [name, 'half'], ['inverse'], name='pow'),
+                helper.make_node('Mul', ['x', 'inverse'], ['a'], name='scale_a'),
+                helper.make_node('Mul', ['a', 'inverse'], ['b'], name='scale_b'),
+                helper.make_node('Cast', ['n'], ['count'], name='count', to=count_type),
+                helper.make_node('Cast', ['count'], ['whole'], name='whole', to=TensorProto.INT64),
+                helper.make_node('Identity', ['b'], ['y'], name='out'),
+                helper.make_node('Identity', ['whole'], ['size'], name='size_out'),
+            ]
+            return _make_model(
+                nodes,
+                [helper.make_tensor_value_info('x', low, [1, None])],
+                [helper.make_tensor_value_info('y', low, [1, None]), helper.make_tensor_value_info('size', TensorProto.INT64, [])],
+                [numpy_helper.from_array(np.array(1, np.int64), 'last'), numpy_helper.from_array(np.array(-0.5, np.float16), 'half')],
+            )
+
+        n = 97200
+        data = np.full((1, n), 1000, np.float16)
+        run = lambda m: ort.InferenceSession(m.SerializeToString(), providers=['CPUExecutionProvider']).run(None, {'x': data})
+        for casts in ([TensorProto.FLOAT16], [TensorProto.FLOAT, TensorProto.FLOAT16]):
+            with self.subTest(casts=len(casts)):
+                source = size_model(casts, TensorProto.FLOAT16)
+                context = {'precision': 'fp16', 'pretyped': True, 'model': source}
+                built, _, _ = builder.convert_model_in_memory(context, set())
+                typed = onnx.shape_inference.infer_shapes(built, check_type=True, strict_mode=True)
+                onnx.checker.check_model(typed)
+                # onnxruntime on the CPU leaves out casts to FP16 and back, so the types say more than its result.
+                types = {info.name: info.type.tensor_type.elem_type for info in typed.graph.value_info}
+                for name in [f'n{index}' for index in range(len(casts))] + ['inverse', 'count']:
+                    self.assertEqual(types[name], TensorProto.FLOAT, name)
+                self.assertEqual((types['a'], types['b']), (TensorProto.FLOAT16, TensorProto.FLOAT16))
+                picture, size = run(built)
+                np.testing.assert_allclose(picture, np.full((1, n), 1000 / n), rtol=5e-3)
+                self.assertEqual(int(size), n)
+                self.assertEqual(sum(node.name.endswith('_size_fp16') for node in built.graph.node), 1)
+
+    def test_fp16_size_rule_leaves_other_steps_alone(self):
+        model = _make_model(
+            [helper.make_node('Cast', ['i'], ['f'], name='data_cast', to=TensorProto.FLOAT16), helper.make_node('Mul', ['f', 'two'], ['y'], name='mul')],
+            [helper.make_tensor_value_info('i', TensorProto.INT64, [4])], [helper.make_tensor_value_info('y', TensorProto.FLOAT16, [4])],
+            [numpy_helper.from_array(np.array(2, np.float16), 'two')])
+        before = model.SerializeToString()
+        self.assertEqual(builder.keep_size_math_in_fp32(model).SerializeToString(), before)
+
+    def test_one_sided_clip_replacement_keeps_the_values(self):
+        value = helper.make_tensor_value_info('x', TensorProto.FLOAT, [5])
+        output = helper.make_tensor_value_info('y', TensorProto.FLOAT, [5])
+        limits = [numpy_helper.from_array(np.array(-0.5, np.float32), 'low'), numpy_helper.from_array(np.array(0.5, np.float32), 'high')]
+        model = _make_model([
+            helper.make_node('Clip', ['x', 'low', ''], ['a'], name='lower'),
+            helper.make_node('Clip', ['a', '', 'high'], ['y'], name='upper'),
+        ], [value], [output], limits)
+        data = np.array([-4, -0.5, 0.1, 0.5, 4], np.float32)
+        run = lambda m: ort.InferenceSession(m.SerializeToString(), providers=['CPUExecutionProvider']).run(None, {'x': data})[0]
+        np.testing.assert_array_equal(run(builder.replace_one_sided_clips(deepcopy(model))), run(model))
+
 
 if __name__ == '__main__':
     unittest.main()

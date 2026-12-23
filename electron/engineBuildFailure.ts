@@ -35,6 +35,17 @@ export interface EngineBuildContext {
 
 const PRECISION_NAMES: Record<string, string> = { FLOAT16: 'FP16', BFLOAT16: 'BF16' };
 
+/** What a failed validation says about itself: " at 1920x1088" and the precision, as far as it is there. */
+function validationReport(json: string): { size: string; precision?: string } {
+  try {
+    const report = JSON.parse(json) as { inputShape?: number[]; precision?: string };
+    const [, , height, width] = report.inputShape ?? [];
+    return { size: height && width ? ` at ${width}x${height}` : '', precision: report.precision };
+  } catch {
+    return { size: '' };
+  }
+}
+
 const causes: { test: RegExp; summary: (match: RegExpMatchArray, context: EngineBuildContext) => string }[] = [
   {
     // TensorRT wanted more video memory than the GPU has for some step, and
@@ -64,6 +75,20 @@ const causes: { test: RegExp; summary: (match: RegExpMatchArray, context: Engine
     test: /must have num dims <= Dims::MAX_DIMS\. Num dims: (\d+)/,
     summary: match => `This model uses a tensor with ${match[1]} dimensions, and TensorRT can only run tensors with up to 8, `
       + 'so it can\'t build an engine for it. The model would have to be exported with every tensor at 8 dimensions or fewer.',
+  },
+  {
+    // vk_model_runtime.py: right at the smallest size, wrong at a larger one.
+    test: /Engine validation failed \(larger-picture-mismatch\): (\{.*\})/,
+    summary: match => {
+      const { size, precision } = validationReport(match[1]);
+      return `The finished engine gave a wrong picture${size}, although it was right at a small size, so it was not used. `
+        + `Build the model's FP32 file at ${precision === 'bf16' ? 'FP32' : 'BF16 or FP32'} instead.`;
+    },
+  },
+  {
+    // The engine ran, but its picture had no usable values (NaN or infinite).
+    test: /Engine validation failed \(nonfinite-output\): (\{.*\})/,
+    summary: match => `The finished engine gave no usable picture in its test run${validationReport(match[1]).size}, so it was not used. Try another precision.`,
   },
   {
     test: /Failed to import initializer: (\S+)/,
