@@ -175,6 +175,8 @@ export interface RunOptions {
   captureChars?: number;
   /** Logs each line at info level with a [pip] prefix. */
   logLines?: boolean;
+  /** The temp folder the process uses instead of the system's (TMPDIR; Linux only, see withPipTemp). */
+  tempDir?: string;
   /** Starts the process in its own process group on POSIX, so a cancel ends its children too. */
   workload?: boolean;
 }
@@ -185,10 +187,11 @@ export interface RunOptions {
  * PYTHONHOME would point it at another Python's standard library (see
  * setupVSEnvironment).
  */
-export function pythonProcessEnv(platform: Platform, env: NodeJS.ProcessEnv): NodeJS.ProcessEnv | undefined {
+export function pythonProcessEnv(platform: Platform, env: NodeJS.ProcessEnv, tempDir?: string): NodeJS.ProcessEnv | undefined {
   if (platform === 'win32') return undefined;
   const copy = { ...env };
   delete copy['PYTHONHOME'];
+  if (tempDir) copy['TMPDIR'] = tempDir;
   return copy;
 }
 
@@ -252,7 +255,7 @@ export function runPython(args: string[], options: RunOptions): Promise<PipOutco
       return;
     }
 
-    const env = pythonProcessEnv(HOST, process.env);
+    const env = pythonProcessEnv(HOST, process.env, options.tempDir);
     const spawnOptions = { cwd: options.cwd ?? PATHS.VS, windowsHide: true, ...(env ? { env } : {}) };
     try {
       child = spawn(python, args, options.workload ? createWorkloadSpawnOptions(spawnOptions) : spawnOptions);
@@ -294,6 +297,45 @@ export function throwIfFailed(outcome: PipOutcome, step: string): PipOutcome {
   if (outcome.ok) return outcome;
   if (outcome.cancelled) throw new Error(`${step} was cancelled`);
   throw new CommandError(outcome.output, outcome.exitCode, step);
+}
+
+// ---------------------------------------------------------------------------
+// pip's temp folder
+// ---------------------------------------------------------------------------
+
+/** The folder pip stages its downloads in: the system's on Windows, one in the data folder on Linux. */
+export function pipTempDir(platform: Platform = HOST): string {
+  return platform === 'win32' ? os.tmpdir() : PATHS.PIP_TEMP;
+}
+
+/**
+ * Runs a pip that downloads with its temp folder inside the data folder on
+ * Linux. Many distributions keep /tmp in RAM, and newer systemd also limits
+ * what one user may put there (Fedora does both). pip writes a download there
+ * twice at once, the file and its cache's copy, so the 3.8 GB TensorRT wheel
+ * needs 7.7 GB. A full /tmp then fails the install with "Disk quota
+ * exceeded" or, when the cache's copy hits the limit first, with a
+ * misleading "Connection interrupted while downloading".
+ *
+ * Call it only while holding the pip lock: the folder is emptied before the
+ * run, of anything a killed pip left, and removed after it.
+ */
+export async function withPipTemp<T>(run: (tempDir: string | undefined) => Promise<T>): Promise<T> {
+  if (HOST === 'win32') return run(undefined);
+  const dir = pipTempDir();
+  const clear = () => nodeFs.rm(dir, { recursive: true, force: true });
+  try {
+    await clear();
+    await nodeFs.mkdir(dir, { recursive: true });
+  } catch (error) {
+    logger.warn(`Could not prepare pip's temp folder ${dir}; using the system's:`, error);
+    return run(undefined);
+  }
+  try {
+    return await run(dir);
+  } finally {
+    await clear().catch(error => logger.warn(`Could not remove pip's temp folder ${dir}:`, error));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -400,9 +442,9 @@ export async function pipInstall(packages: string[], options: PipInstallOptions)
     if (options.signal?.aborted) return cancelledOutcome();
     const alias = options.shortPrefix ? await createPipPathAlias() : null;
     try {
-      return await runPython(pipInstallArgs(packages, options, alias?.installArgs), {
-        ...options, logLines: true, workload: true,
-      });
+      return await withPipTemp(tempDir => runPython(pipInstallArgs(packages, options, alias?.installArgs), {
+        ...options, tempDir, logLines: true, workload: true,
+      }));
     } finally {
       await alias?.cleanup();
     }
@@ -435,9 +477,9 @@ export function getPipArgs(scriptPath: string): string[] {
 /** get-pip.py, which installs pip into an environment that has none. */
 export function runGetPip(scriptPath: string, options: { step: string }): Promise<PipOutcome> {
   return withPipLock(
-    () => runPython(getPipArgs(scriptPath), {
-      step: options.step, cwd: PATHS.APP_DATA, logLines: true, workload: true,
-    }),
+    () => withPipTemp(tempDir => runPython(getPipArgs(scriptPath), {
+      step: options.step, cwd: PATHS.APP_DATA, tempDir, logLines: true, workload: true,
+    })),
     { label: options.step },
   );
 }

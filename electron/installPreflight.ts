@@ -31,7 +31,7 @@ export interface PreflightProblem {
 
 export interface PreflightOptions {
   dataDir: string;         // PATHS.APP_DATA
-  tempDir?: string;        // os.tmpdir(); pip stages its downloads here
+  tempDir?: string;        // pipTempDir(); pip stages its downloads here
   requiredBytes: number;   // on the data drive
   requiredTempBytes?: number;
   /**
@@ -108,9 +108,14 @@ export const PLUGIN_INSTALL_REQUIRED_BYTES: Record<'nvidia' | 'amd' | 'intel' | 
   unknown: 6 * GB,
 };
 
-/** Temp-folder bytes a plugin install needs: every downloaded wheel, held until pip exits. */
+/**
+ * Temp-folder bytes a plugin install needs: every downloaded wheel, held
+ * until pip exits. While a wheel downloads, pip's cache keeps a second copy
+ * in the same folder, and the TensorRT wheel alone is 3.8 GB on Linux, so
+ * 7.7 GB at that moment.
+ */
 export const PLUGIN_INSTALL_REQUIRED_TEMP_BYTES: Record<'nvidia' | 'amd' | 'intel' | 'unknown', number> = {
-  nvidia: 5 * GB,
+  nvidia: (HOST === 'win32' ? 5 : 8) * GB,
   amd: 1.5 * GB,
   intel: 1.5 * GB,
   unknown: 1.5 * GB,
