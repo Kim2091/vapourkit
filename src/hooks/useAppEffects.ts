@@ -85,22 +85,12 @@ export function useAppEffects({
       try {
         const versionInfo = await window.electronAPI.checkVsMlrtVersion();
 
-        // The main process decides (vsMlrtNeedsNotification): a missing
-        // version in settings that were just reset says nothing about the
-        // engines, so it is not asked about here.
+        // The main process decides (engineRuntimeCheck.ts) and, when there
+        // is nothing to ask, records what the engines run on now.
         if (versionInfo.needsNotification) {
-          addConsoleLog(versionInfo.storedVersion
-            ? `vs-mlrt version upgrade detected: ${versionInfo.storedVersion} → ${versionInfo.currentVersion}`
-            : `vs-mlrt version upgrade detected (${versionInfo.engineCount} engine(s) from previous version may need rebuilding)`);
+          addConsoleLog(`Engines may need rebuilding: ${versionInfo.reason ?? `vs-mlrt ${versionInfo.storedVersion ?? 'not recorded'} → ${versionInfo.currentVersion}`}`);
           setVsMlrtVersionInfo(versionInfo);
           setShowVsMlrtModal(true);
-        } else if (versionInfo.hasVersionMismatch) {
-          addConsoleLog(`vs-mlrt version mismatch detected: ${versionInfo.storedVersion} → ${versionInfo.currentVersion}`);
-          setVsMlrtVersionInfo(versionInfo);
-          setShowVsMlrtModal(true);
-        } else if (versionInfo.storedVersion === undefined) {
-          await window.electronAPI.updateVsMlrtVersion();
-          addConsoleLog(`vs-mlrt version initialized: ${versionInfo.currentVersion}`);
         } else {
           addConsoleLog(`vs-mlrt version: ${versionInfo.currentVersion}`);
         }

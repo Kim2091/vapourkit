@@ -254,6 +254,20 @@ export interface RocmSetting {
   customRoot?: string;
 }
 
+/** An installed Python package that is not at the version this release was tested with. */
+export interface ChangedPackage {
+  name: string;
+  installed: string;
+  tested: string;
+}
+
+export interface PackageVersionsResult {
+  /** The "Keep package versions I changed" setting */
+  keep: boolean;
+  /** On: the packages kept as installed. Off: the ones the next start puts back. */
+  changed: ChangedPackage[];
+}
+
 /** What the setting resolves to on this machine, for the settings panel. */
 export interface RocmStatus {
   /** False off Linux, where the setting does not apply */
@@ -312,12 +326,23 @@ export interface ColorimetrySettings {
 }
 
 /** Whether TensorRT engines were built by another vs-mlrt than the bundled one. */
+/** What changed under the built engines since the last start (engineRuntimeCheck.ts). */
+export type EngineRuntimeChange =
+  | { kind: 'vsmlrt'; from: string; to: string }
+  | { kind: 'tensorrt'; from: string; to: string }
+  /** Engines built by an older Vapourkit, which recorded nothing about them. */
+  | { kind: 'unrecorded'; count: number; to?: string };
+
 export interface VsMlrtVersionInfo {
   storedVersion: string | undefined;
   currentVersion: string;
   hasVersionMismatch: boolean;
   engineCount: number;
   needsNotification: boolean;
+  /** Why the engines need rebuilding, when needsNotification. */
+  change?: EngineRuntimeChange;
+  /** The plain sentence for change. */
+  reason?: string;
 }
 
 // ---- Events: what main sends the renderer (ipcEvents in contract.ts) ----

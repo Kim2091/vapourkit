@@ -265,6 +265,15 @@ class ModelRuntimeTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, r'accepts 64x64 to 1920x1080 .* sends 3840x2160.*Pick an engine that covers this size in the model picker, build one'):
                 runtime.load_model(types.SimpleNamespace(width=3840, height=2160), engine, 2)
 
+    def test_engine_that_does_not_deserialize_is_named_with_the_rebuild_remedy(self):
+        engine = self.engine()
+        with patch.object(runtime, 'raw_model', side_effect=RuntimeError('operator (): engine deserialization failed')):
+            with self.assertRaisesRegex(RuntimeError, 'TensorRT could not load the engine ' + str(engine).replace('\\', '\\\\') + r'\. .*Rebuild it\.'):
+                runtime.load_model(types.SimpleNamespace(width=1280, height=720), engine, 2)
+        with patch.object(runtime, 'raw_model', side_effect=RuntimeError('something else')):
+            with self.assertRaisesRegex(RuntimeError, '^something else$'):
+                runtime.load_model(types.SimpleNamespace(width=1280, height=720), engine, 2)
+
     def test_engine_without_manifest_finds_its_onnx_through_precision_and_size_tags(self):
         for onnx_name, engine_name, found in (('net.onnx', 'net_fp16.engine', True), ('net.onnx', 'net_bf16_1080p.engine', True),
                                               ('net_fp16.onnx', 'net_fp16_4k.engine', True), ('net_fp32.onnx', 'net_fp32_fp16_720p-static.engine', True),
@@ -322,6 +331,54 @@ class ModelRuntimeTests(unittest.TestCase):
         with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}), patch.object(runtime, 'raw_model', side_effect=run):
             output = runtime.load_model(pixel_clip(721, 480), engine, 2)
         self.assertEqual((output.width, output.height), (1442, 960))
+
+    def test_static_engine_for_exactly_this_size_is_not_padded(self):
+        # FDAT needs multiples of 16, but a static 1920x1080 engine was built
+        # at 1080 and takes it; padding to 1088 made it refuse (since 2.2).
+        package = self.root / 'packages' / 'fdat-1-abc'; package.mkdir(parents=True)
+        source = package / 'fdat-1.onnx'; model(source)
+        Path(str(source) + '.contract.json').write_text(json.dumps({'spatialMultiple': 16, 'scale': 2}))
+        static = self.engine('packages/fdat-1-abc/fdat-1_fp16_1920x1080-static.engine', profile=((1080, 1920),) * 3, source='fdat-1.onnx')
+        seen = []
+        def run(clips, engine_path, streams, details):
+            seen.append((clips[0].width, clips[0].height))
+            return PixelClip(np.zeros((clips[0].height * 2, clips[0].width * 2), np.float32))
+        with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}), patch.object(runtime, 'raw_model', side_effect=run):
+            output = runtime.load_model(pixel_clip(1920, 1080), static, 2)
+            self.assertEqual(seen, [(1920, 1080)])
+            self.assertEqual((output.width, output.height), (3840, 2160))
+            # A dynamic engine still gets the padding the model needs.
+            dynamic = self.engine('packages/fdat-1-abc/fdat-1_fp16_1080p.engine', source='fdat-1.onnx',
+                                  profile=((64, 64), (720, 1280), (1088, 1920)))
+            output = runtime.load_model(pixel_clip(1920, 1080), dynamic, 2)
+            self.assertEqual(seen[-1], (1920, 1088))
+            self.assertEqual((output.width, output.height), (3840, 2160))
+        # A static engine larger than the input still says so plainly.
+        with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}), patch.object(runtime, 'raw_model', side_effect=run), \
+                self.assertRaisesRegex(RuntimeError, 'accepts only 1920x1080|accepts 1920x1080'):
+            runtime.load_model(pixel_clip(1280, 720), static, 2)
+
+    def test_static_engine_takes_a_larger_input_in_tiles(self):
+        # Resize to 720x540, Modulus (64) pads to 768x576, then a static
+        # 720x540 engine: vs-mlrt tiles it, as it did before 2.2.
+        engine = self.engine('cellhell_bf16_720x540-static.engine', profile=((540, 720),) * 3)
+        seen = []
+        def run(clips, engine_path, streams, details, **tiling):
+            seen.append((clips[0].width, clips[0].height, tiling))
+            return PixelClip(np.zeros((clips[0].height * 2, clips[0].width * 2), np.float32))
+        with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}), patch.object(runtime, 'raw_model', side_effect=run):
+            output = runtime.load_model(pixel_clip(768, 576), engine, 2)
+            # Tiles of the engine's size that overlap, so they meet without a seam.
+            self.assertEqual(seen, [(768, 576, {'tilesize': [720, 540], 'overlap': [16, 16]})])
+            # Exactly the engine's size is one piece, no tiling.
+            runtime.load_model(pixel_clip(720, 540), engine, 2)
+            self.assertEqual(seen[-1], (720, 540, {}))
+        self.assertEqual((output.width, output.height), (1536, 1152))
+        # Smaller than the engine in either direction can't be tiled.
+        for width, height in ((700, 576), (768, 500)):
+            with self.subTest(size=(width, height)), patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}), \
+                    patch.object(runtime, 'raw_model', side_effect=run), self.assertRaisesRegex(RuntimeError, '720x540'):
+                runtime.load_model(pixel_clip(width, height), engine, 2)
 
     def test_onnx_backends_pad_to_the_multiple_and_crop_the_output(self):
         with patch.dict(sys.modules, {'vapoursynth': pixel_vapoursynth()}):
@@ -473,6 +530,39 @@ class ModelRuntimeTests(unittest.TestCase):
             self.assertEqual(failure.exception.kind, 'reference-budget')
             run.assert_not_called()
 
+    def test_a_bf16_export_gets_its_cpu_reference_in_fp32(self):
+        # onnxruntime has no BF16 kernels on the CPU, so a BF16 export's engine
+        # could never pass its accuracy check.
+        first = helper.make_tensor_value_info('pixels', TensorProto.FLOAT, [1, 3, 4, 4])
+        last = helper.make_tensor_value_info('output', TensorProto.FLOAT, [1, 3, 4, 4])
+        pads = onnx.numpy_helper.from_array(np.zeros(8, np.int64), 'pads')
+        nodes = [
+            helper.make_node('Cast', ['pixels'], ['low'], to=TensorProto.BFLOAT16),
+            helper.make_node('Pad', ['low', 'pads'], ['padded']),
+            helper.make_node('Constant', [], ['offset'], value=helper.make_tensor('offset', TensorProto.BFLOAT16, [], [0.25])),
+            helper.make_node('Mul', ['padded', 'gain'], ['scaled']),
+            helper.make_node('Add', ['scaled', 'offset'], ['sum']),
+            helper.make_node('Cast', ['sum'], ['output'], to=TensorProto.FLOAT),
+        ]
+        values = [0.5, -1.5, 3.0]
+        raw = (np.array(values, np.float32).view(np.uint32) >> 16).astype('<u2').tobytes()
+        weights = {
+            'numbers': helper.make_tensor('gain', TensorProto.BFLOAT16, [1, 3, 1, 1], values),
+            'raw bytes': helper.make_tensor('gain', TensorProto.BFLOAT16, [1, 3, 1, 1], raw, raw=True),
+            'a file beside the model': helper.make_tensor('gain', TensorProto.BFLOAT16, [1, 3, 1, 1], raw, raw=True),
+        }
+        data = np.random.default_rng(1).random((1, 3, 4, 4), np.float32)
+        for index, (stored, gain) in enumerate(weights.items()):
+            with self.subTest(stored=stored):
+                source = self.root / f'bf16-{index}.onnx'
+                graph = helper.make_graph(nodes, 'bf16', [first], [last], [pads, gain])
+                onnx.save_model(helper.make_model(graph, opset_imports=[helper.make_opsetid('', 23)], ir_version=10), source,
+                    save_as_external_data='file' in stored, location=f'bf16-{index}.bin', size_threshold=0)
+                before = source.read_bytes()
+                expected = data * np.array(values, np.float32).reshape(1, 3, 1, 1) + 0.25
+                np.testing.assert_allclose(runtime.reference_output(source, 'pixels', 'output', data), expected, rtol=1e-6)
+                self.assertEqual(source.read_bytes(), before)
+
     def test_missing_cpu_reference_is_not_silently_accepted_as_accuracy_verified(self):
         def unavailable(args, **kwargs):
             kwargs['stderr'].write(b"No module named 'onnxruntime'")
@@ -519,6 +609,43 @@ class ModelRuntimeTests(unittest.TestCase):
             manifest = runtime.validate_engine(engine, {'onnx': str(source), 'adapter': runtime.ADAPTER, 'fp16': False, 'bf16': False})
         self.assertEqual(seen, [(240, 240), (720, 1280), (1072, 1920)])
         self.assertEqual(manifest['validation']['accuracy']['status'], 'passed')
+
+    def test_low_precision_engines_are_compared_at_larger_sizes_too(self):
+        # An FP16 engine that is right at the smallest size and wrong at the largest.
+        source = self.root / 'image.onnx'; model(source, channels=3)
+        engine = self.root / 'image.engine'; engine.write_bytes(b'engine')
+        class Frame:
+            format = types.SimpleNamespace(num_planes=3)
+            def __init__(self, values): self.values = values
+            def __getitem__(self, plane): return self.values[plane]
+        class Clip:
+            def __init__(self, values): self.values = values; self.height, self.width = values.shape[1:]
+            def get_frame(self, index): return Frame(self.values)
+        fake_vs = types.SimpleNamespace(RGBS=32, RGBH=16, core=types.SimpleNamespace(resize=types.SimpleNamespace(Point=lambda clip, format: clip)))
+        details = {'inputs': [{'shape': [-1, 3, -1, -1], 'dtype': 'DataType.HALF', 'profiles': [[[1, 3, 64, 64], [1, 3, 96, 160], [1, 3, 128, 256]]]}],
+                   'outputs': [{'shape': [-1, 3, -1, -1], 'dtype': 'DataType.HALF'}]}
+        double = lambda values: values.repeat(2, axis=-2).repeat(2, axis=-1)
+        def validate(precision, wrong_from):
+            def run(clips, *a):
+                values = double(clips[0].values)
+                return Clip(np.clip(values + 0.05, 0, 1) if clips[0].width >= wrong_from else values)
+            with patch.dict(sys.modules, {'vapoursynth': fake_vs}), \
+                 patch.object(runtime, 'make_planes_clip', side_effect=lambda planes, length=3: Clip(planes)), \
+                 patch.object(runtime, 'engine_details', return_value=details), \
+                 patch.object(runtime, 'runtime_identity', return_value={'gpu': 'test'}), \
+                 patch.object(runtime, 'raw_model', side_effect=run), \
+                 patch.object(runtime, 'reference_output', side_effect=lambda src, i, o, data: double(data)):
+                return runtime.validate_engine(engine, {'onnx': str(source), 'adapter': runtime.ADAPTER, 'fp16': precision == 'fp16', 'bf16': precision == 'bf16'})
+        for precision in ('fp16', 'bf16'):
+            accuracy = validate(precision, wrong_from=9999)['validation']['accuracy']
+            self.assertEqual([s['inputShape'][2:] for s in accuracy['samples']], [[64, 64], [96, 160], [128, 256]])
+            self.assertEqual(accuracy['scope'], 'every-profile-shape')
+            with self.assertRaises(runtime.EngineValidationError) as failure:
+                validate(precision, wrong_from=256)
+            self.assertEqual(failure.exception.kind, 'larger-picture-mismatch')
+            self.assertEqual(failure.exception.report['inputShape'], [1, 3, 128, 256])
+        # FP32 has nothing to overflow; its larger sizes only have to run.
+        self.assertEqual(validate('fp32', wrong_from=256)['validation']['accuracy']['scope'], 'first-profile-shape')
 
     def test_validation_pattern_has_edges_and_moves(self):
         for h, w in ((16, 16), (64, 96), (540, 960)):

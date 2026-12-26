@@ -7,8 +7,7 @@ import { VsMlrtModelsManager } from './vsMlrtModelsManager';
 import { MigxRuntimeManager } from './migxRuntimeManager';
 import { ensureTrtexecShim } from './trtexecShim';
 import { logger } from './logger';
-import * as os from 'os';
-import { withPipLock } from './pip';
+import { pipTempDir, withPipLock } from './pip';
 import { PATHS } from './constants';
 import { getBackendsForVendor } from './vendorPackages';
 import { staleScriptSources, syncInstalledScripts } from './scriptSync';
@@ -470,7 +469,7 @@ export class DependencyManager {
     try {
       problems = await runInstallPreflight({
         dataDir: PATHS.APP_DATA,
-        tempDir: os.tmpdir(),
+        tempDir: pipTempDir(),
         requiredBytes: CORE_SETUP_REQUIRED_BYTES,
         requiredTempBytes: CORE_SETUP_REQUIRED_TEMP_BYTES,
       });

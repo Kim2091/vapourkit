@@ -97,8 +97,12 @@ if clip.format.id != vs.RGBS:
     else:
         clip = core.resize.Bilinear(clip, format=vs.RGBS, matrix_in_s="709", primaries_in_s="709", transfer_in_s="709")
 clip = core.std.Expr(clip, expr=['x 0 max 1 min'])
+_vk_model_source = clip
 import vk_diffusion as _vk_diffusion
 clip = _vk_diffusion.upscale(clip, "/home/user/.config/vapourkit-gui/data/models/diffusion/vosr2-1/VOSR2.vkmodel", scale=2, seed=42, color_match="detail")
+# Model strength: 60%, the rest is the picture going into the model
+from vk_runtime import vk_model_strength
+clip = vk_model_strength(clip, _vk_model_source, 0.6)
 
 # Convert to YUV for filter compatibility
 clip = core.resize.Point(clip, format=vs.YUV444P16, matrix_s="709", primaries_s="709", transfer_s="709")

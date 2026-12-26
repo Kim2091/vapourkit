@@ -61,7 +61,8 @@ const CASES: Case[] = [
     }),
   },
   {
-    // A diffusion model before an ONNX one: RGB in between, as for any two models.
+    // A diffusion model before an ONNX one: RGB in between, as for any two
+    // models. The last one is turned down, so its input is mixed back in.
     name: 'diffusion-model',
     config: ({ video, models }) => ({
       inputVideo: video,
@@ -69,7 +70,7 @@ const CASES: Case[] = [
       filters: [
         { ...model(0, `${models}diffusion/vosr2-1/VOSR2.vkmodel`), parameters: { scale: 3, seed: 7, color_match: 'off' } },
         model(1, `${models}2x_model_fp16.engine`),
-        model(2, `${models}diffusion/vosr2-1/VOSR2.vkmodel`),
+        { ...model(2, `${models}diffusion/vosr2-1/VOSR2.vkmodel`), strength: 0.6 },
       ],
     }),
   },
@@ -93,6 +94,19 @@ const CASES: Case[] = [
         model(0, `${models}1x_clean_fp16.engine`),
         model(1, `${models}2x_model_fp32.engine`),
         custom(2, 'Box Blur', 'clip = core.std.BoxBlur(clip)'),
+      ],
+    }),
+  },
+  {
+    // Below full strength: each model's input kept before it and mixed back
+    // after it, in RGB, whether a model or a filter comes next.
+    name: 'ai-model-strength',
+    config: ({ video, models }) => ({
+      inputVideo: video,
+      defaultBackend: 'tensorrt',
+      filters: [
+        { ...model(0, `${models}1x_dehalo_fp16.engine`), strength: 0.6 },
+        { ...model(1, `${models}2x_model_fp32.engine`), strength: 0.35 },
       ],
     }),
   },

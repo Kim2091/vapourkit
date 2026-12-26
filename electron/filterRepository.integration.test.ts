@@ -24,6 +24,7 @@ vi.mock('./constants', async () => {
       SCRIPTS: p.join(root, 'scripts'),
       PLUGINS: environment.plugins,
       PIP_CACHE: p.join(root, 'pip-cache'),
+      PIP_TEMP: p.join(root, 'pip-temp'),
       SITE_PACKAGES: p.dirname(p.dirname(environment.plugins ?? root)),
     },
   };

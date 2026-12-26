@@ -1,6 +1,6 @@
 import type { BackendId, FilterBackend, ModelFile } from '../electron.d';
 import { getBackendDescriptor, resolveFilterBackend } from './backends';
-import { onnxStemCandidates, parseEngineName, sizeFromTag, sizeLabel, stripEngineSuffix, type Dims, type EngineSize } from '../../electron/engineCatalog';
+import { onnxStemCandidates, parseEngineName, sizeFromTag, sizeLabel, stripEngineSuffix, type Dims, type EngineSize, type EngineStaleReason } from '../../electron/engineCatalog';
 import { DIFFUSION_EXTENSION, isDiffusionModel } from '../../electron/diffusionModels';
 import { pathKey } from './pathKey';
 
@@ -321,6 +321,44 @@ export function findMissingEngineStep(
       ?? models.find(model => model.backend === 'onnx' && getPortableModelName(model.path) === getPortableModelName(enginePath))
       ?? null;
     return { stepId: filter.id, enginePath, onnx, precision: enginePrecision({ path: enginePath }), size: engineSize({ path: enginePath }) };
+  }
+  return null;
+}
+
+/** A step whose engine is there but should be built again (engineCatalog.ts engineStaleReasons, or it failed to load). */
+export interface StaleEngine extends MissingEngine {
+  reasons: EngineStaleReason[];
+}
+
+/**
+ * The first enabled AI step whose backend builds engines and whose engine is
+ * marked for a rebuild in `stale` (checkEngines: path to reasons), with the
+ * ONNX to rebuild it from. Only the reasons `which` accepts count.
+ */
+export function findStaleEngineStep(
+  filters: ReadonlyArray<{ id: string; enabled: boolean; filterType: string; modelPath?: string; backend?: FilterBackend }>,
+  models: readonly ModelFile[],
+  stale: Readonly<Record<string, readonly EngineStaleReason[]>>,
+  defaultBackend: BackendId,
+  which: (reason: EngineStaleReason) => boolean = () => true,
+): StaleEngine | null {
+  const keys = new Map(Object.entries(stale).map(([file, reasons]) => [pathKey(file.replace(/\\/g, '/')), reasons]));
+  for (const filter of filters) {
+    if (!filter.enabled || filter.filterType !== 'aiModel' || !filter.modelPath) continue;
+    if (!/\.engine$/i.test(filter.modelPath)) continue;
+    if (!getBackendDescriptor(resolveFilterBackend(filter.backend, defaultBackend)).requiresEngineBuild) continue;
+    const engine = models.find(model => samePath(model.path, filter.modelPath!));
+    if (!engine) continue;
+    const reasons = (keys.get(pathKey(engine.path.replace(/\\/g, '/'))) ?? []).filter(which);
+    if (reasons.length === 0) continue;
+    return {
+      stepId: filter.id,
+      enginePath: engine.path,
+      onnx: engineSourceOf(engine, models),
+      precision: enginePrecision(engine),
+      size: engineSize(engine),
+      reasons: [...reasons],
+    };
   }
   return null;
 }

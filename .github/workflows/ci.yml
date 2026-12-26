@@ -91,6 +91,9 @@ jobs:
       # the filter graph for a profile run to see them.
       - name: Test the vk_runtime FrameEval helpers
         run: python -m unittest scripts/tests/test_vk_runtime_frameeval.py -v
+      # A model step's Strength mixes its input back in, in the model's format.
+      - name: Test the model strength mix against the core
+        run: python -m unittest scripts/tests/test_vk_runtime_strength.py -v
       # Levels, Clamp Values and Convolution take 0-255 values and convert them
       # as resize converts 8-bit samples, by each frame's range.
       - name: Test the 0-255 filter settings against the core

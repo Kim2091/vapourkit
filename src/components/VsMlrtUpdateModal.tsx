@@ -1,7 +1,40 @@
 import { memo, useState, useEffect } from 'react';
-import { AlertTriangle, X, RefreshCw, Loader2, ChevronDown, ChevronUp, Download, Check } from 'lucide-react';
+import { AlertTriangle, X, RefreshCw, Loader2, ChevronDown, ChevronUp, Trash2, Check } from 'lucide-react';
 import type { VsMlrtVersionInfo } from '../electron';
 import { rememberEnginesRemovedByUpdate } from '../utils/removedEngines';
+
+/** What the dialog says, for what changed under the engines. */
+export function engineDialogText(info: VsMlrtVersionInfo): {
+  title: string;
+  versions: { label: string; from: string; to: string } | null;
+  reason: string;
+  action: string;
+  /** Delete only engines that may not run here; a plugin update deletes all, after installing it. */
+  onlyOutdated: boolean;
+  updatesPlugin: boolean;
+} {
+  const change = info.change ?? (info.storedVersion
+    ? { kind: 'vsmlrt' as const, from: info.storedVersion, to: info.currentVersion }
+    : { kind: 'unrecorded' as const, count: info.engineCount });
+  const reason = info.reason ?? `${info.engineCount} TensorRT engine${info.engineCount === 1 ? '' : 's'} may need rebuilding.`;
+  switch (change.kind) {
+    case 'vsmlrt':
+      return { title: 'The TensorRT plugin was updated', versions: { label: 'TensorRT plugin (vs-mlrt)', from: `v${change.from}`, to: `v${change.to}` },
+        reason, action: 'Update the plugin and delete old engines', onlyOutdated: false, updatesPlugin: true };
+    case 'tensorrt':
+      return { title: 'TensorRT was updated', versions: { label: 'TensorRT', from: change.from, to: change.to },
+        reason, action: 'Delete the old engines', onlyOutdated: true, updatesPlugin: false };
+    case 'unrecorded':
+      return { title: 'Your TensorRT engines may need rebuilding', versions: null,
+        reason, action: 'Delete the old engines', onlyOutdated: true, updatesPlugin: false };
+  }
+}
+
+/** The line after deleting: how many went, and where to rebuild them. */
+export function engineDialogDoneText(deletedCount: number): string {
+  if (deletedCount === 0) return 'No engine needed deleting.';
+  return `Deleted ${deletedCount} engine${deletedCount === 1 ? '' : 's'}. Each step that used one now shows Rebuild engine at the top of the window.`;
+}
 
 interface VsMlrtUpdateModalProps {
   versionInfo: VsMlrtVersionInfo;
@@ -31,40 +64,39 @@ export const VsMlrtUpdateModal = memo<VsMlrtUpdateModalProps>(({
     return unsubscribe;
   }, []);
 
+  const text = engineDialogText(versionInfo);
+
   const handleUpdateAndClear = async () => {
     setIsUpdating(true);
     setUpdateError(null);
     setUpdateProgress(0);
-    setUpdateMessage('Starting update...');
-    
+    setUpdateMessage(text.updatesPlugin ? 'Starting update...' : 'Deleting old engines...');
+
     try {
-      // First update the plugin
-      const updateResult = await window.electronAPI.updateVsMlrtPlugin();
-      
-      if (!updateResult.success) {
-        setUpdateError(updateResult.error || 'Failed to update vs-mlrt plugin');
-        return;
+      if (text.updatesPlugin) {
+        const updateResult = await window.electronAPI.updateVsMlrtPlugin();
+        if (!updateResult.success) {
+          setUpdateError(updateResult.error || 'Failed to update vs-mlrt plugin');
+          return;
+        }
+        setUpdateMessage('Deleting old engines...');
       }
-      
-      setUpdateMessage('Clearing old engine files...');
-      
-      // Then clear the engines
-      const clearResult = await window.electronAPI.clearEngineFiles();
-      
+
+      const clearResult = await window.electronAPI.clearEngineFiles(text.onlyOutdated ? { onlyOutdated: true } : undefined);
       if (!clearResult.success) {
-        setUpdateError(clearResult.error || 'Failed to clear engine files');
+        setUpdateError(clearResult.error || 'Failed to delete the engines');
         return;
       }
-      
+
       // Steps that used these engines can say why they are gone, and offer a rebuild.
       if (clearResult.deleted) rememberEnginesRemovedByUpdate(clearResult.deleted);
 
-      // Update the stored version
+      // Remember what the engines run on now, so this is asked once.
       await window.electronAPI.updateVsMlrtVersion();
-      
+
       setUpdateComplete(true);
-      setUpdateMessage(`Update complete! Cleared ${clearResult.deletedCount} engine file${clearResult.deletedCount !== 1 ? 's' : ''}.`);
-      
+      setUpdateMessage(engineDialogDoneText(clearResult.deletedCount));
+
       // Notify parent to refresh models
       onEnginesCleared();
     } catch (error) {
@@ -91,7 +123,7 @@ export const VsMlrtUpdateModal = memo<VsMlrtUpdateModalProps>(({
         <div className="flex items-center justify-between p-6 border-b border-ink-800">
           <div className="flex items-center gap-3">
             <AlertTriangle className="w-6 h-6 text-warn-500" />
-            <h2 className="text-xl font-bold">TensorRT Plugin Updated</h2>
+            <h2 className="text-xl font-bold">{text.title}</h2>
           </div>
           <button
             onClick={handleSkip}
@@ -104,41 +136,34 @@ export const VsMlrtUpdateModal = memo<VsMlrtUpdateModalProps>(({
 
         {/* Content */}
         <div className="p-6 space-y-4">
-          {/* Version Info */}
-          <div className="bg-ink-900 border border-ink-700 rounded-lg p-4">
-            <div className="flex items-center justify-between">
-              <div>
-                <p className="text-sm text-ink-400">Previous Version</p>
-                <p className="text-lg font-semibold text-white">
-                  {versionInfo.storedVersion ? `v${versionInfo.storedVersion}` : 'Older, not recorded'}
-                </p>
-              </div>
-              <div className="text-warn-500 text-2xl font-bold">→</div>
-              <div>
-                <p className="text-sm text-ink-400">New Version</p>
-                <p className="text-lg font-semibold text-ok-400">v{versionInfo.currentVersion}</p>
+          {/* What changed */}
+          {text.versions && (
+            <div className="bg-ink-900 border border-ink-700 rounded-lg p-4">
+              <p className="text-sm text-ink-400 mb-1">{text.versions.label}</p>
+              <div className="flex items-center gap-4">
+                <p className="text-lg font-semibold text-white">{text.versions.from}</p>
+                <div className="text-warn-500 text-2xl font-bold">→</div>
+                <p className="text-lg font-semibold text-ok-400">{text.versions.to}</p>
               </div>
             </div>
-          </div>
+          )}
 
-          {/* Info Message */}
-          <div className="bg-accent-900/20 border border-accent-700/50 rounded-lg p-4">
+          <div className="bg-accent-900/20 border border-accent-700/50 rounded-lg p-4 space-y-2">
+            <p className="text-sm text-accent-200">{text.reason}</p>
             <p className="text-sm text-accent-200">
-              <strong>Plugin Update Required:</strong> A new version of the vs-mlrt TensorRT plugin 
-              (v{versionInfo.currentVersion}) is available. Your existing TensorRT engine files 
-              ({versionInfo.engineCount} found) were built with a different version and need to be cleared 
-              and rebuilt to ensure compatibility.
+              {text.onlyOutdated
+                ? 'Delete the engines that may not run with it. Engines already built for this TensorRT, graphics card and driver stay.'
+                : 'Update the plugin, then delete the old engines.'}
+              {' '}Each step that used a deleted engine then shows <strong>Rebuild engine</strong> at the top of the window,
+              which builds it again with the same size and precision. A build takes a few minutes.
             </p>
           </div>
 
-          {/* Why Rebuild Section */}
           <div className="bg-ink-900 border border-ink-700 rounded-lg p-4">
-            <h3 className="text-sm font-semibold mb-2 text-white">Why do I need to rebuild my engines?</h3>
+            <h3 className="text-sm font-semibold mb-2 text-white">Why rebuild?</h3>
             <p className="text-xs text-ink-300 leading-relaxed">
-              TensorRT engine files are optimized binaries compiled specifically for your GPU and the 
-              version of the TensorRT runtime. When the runtime is updated, existing engines may use 
-              incompatible features or optimizations, leading to crashes or incorrect results. Rebuilding 
-              ensures your engines work properly with the new version.
+              A TensorRT engine is built for one graphics card, driver and TensorRT version. When one of
+              them changes, the engine usually stops loading, and a render or preview that uses it fails.
             </p>
           </div>
 
@@ -147,7 +172,7 @@ export const VsMlrtUpdateModal = memo<VsMlrtUpdateModalProps>(({
             <div className="bg-ink-900 border border-ink-700 rounded-lg p-4">
               <div className="flex items-center gap-3 mb-3">
                 <Loader2 className="w-5 h-5 text-accent-500 animate-spin" />
-                <p className="text-sm font-medium text-white">Updating Plugin...</p>
+                <p className="text-sm font-medium text-white">{text.updatesPlugin ? 'Updating the plugin...' : 'Deleting old engines...'}</p>
               </div>
               <div className="w-full bg-ink-950 rounded-full h-2 mb-2">
                 <div 
@@ -173,12 +198,9 @@ export const VsMlrtUpdateModal = memo<VsMlrtUpdateModalProps>(({
             <div className="bg-ok-900/20 border border-ok-700/50 rounded-lg p-4">
               <div className="flex items-center gap-2 mb-2">
                 <Check className="w-5 h-5 text-ok-400" />
-                <p className="text-sm font-semibold text-ok-200">Update Complete!</p>
+                <p className="text-sm font-semibold text-ok-200">Done</p>
               </div>
               <p className="text-sm text-ok-200">{updateMessage}</p>
-              <p className="text-xs text-ink-400 mt-2">
-                You can now rebuild your engines with the updated plugin.
-              </p>
             </div>
           )}
 
@@ -193,12 +215,12 @@ export const VsMlrtUpdateModal = memo<VsMlrtUpdateModalProps>(({
                 {isUpdating ? (
                   <>
                     <Loader2 className="w-5 h-5 animate-spin" />
-                    Updating...
+                    Working...
                   </>
                 ) : (
                   <>
-                    <Download className="w-5 h-5" />
-                    Start Update & Clear Engines
+                    <Trash2 className="w-5 h-5" />
+                    {text.action}
                   </>
                 )}
               </button>
@@ -210,7 +232,7 @@ export const VsMlrtUpdateModal = memo<VsMlrtUpdateModalProps>(({
                 className="w-full bg-gradient-to-r from-accent-500 to-accent-500 hover:opacity-90 text-white font-semibold rounded-lg px-6 py-3 transition-all duration-300 flex items-center justify-center gap-2"
               >
                 <RefreshCw className="w-5 h-5" />
-                Done!
+                Close
               </button>
             )}
 
@@ -222,7 +244,7 @@ export const VsMlrtUpdateModal = memo<VsMlrtUpdateModalProps>(({
                     onClick={() => setShowAdvancedOptions(!showAdvancedOptions)}
                     className="w-full bg-ink-900 hover:bg-ink-850 text-ink-300 font-medium px-4 py-2.5 transition-colors flex items-center justify-between"
                   >
-                    <span className="text-sm">Advanced Options</span>
+                    <span className="text-sm">Other choices</span>
                     {showAdvancedOptions ? (
                       <ChevronUp className="w-4 h-4" />
                     ) : (
@@ -233,13 +255,10 @@ export const VsMlrtUpdateModal = memo<VsMlrtUpdateModalProps>(({
                   {showAdvancedOptions && (
                     <div className="bg-ink-850 border-t border-ink-700 p-4">
                       <div className="bg-bad-900/20 border border-bad-700/50 rounded-lg p-3 mb-3">
-                        <p className="text-xs text-bad-200 leading-relaxed mb-2">
-                          <strong>⚠️ WARNING - For Advanced Users Only</strong>
-                        </p>
                         <p className="text-xs text-bad-200 leading-relaxed">
-                          Skipping this update will leave your plugin outdated. Existing engines may cause 
-                          processing errors, crashes, or incorrect output. <strong>You will not receive 
-                          support if you skip this update and encounter issues.</strong>
+                          Engines that don't fit this TensorRT version won't load: a render or preview that uses one
+                          stops with an error, and the bar at the top then offers <strong>Rebuild engine</strong>.
+                          {text.updatesPlugin && ' The plugin also stays at its old version.'}
                         </p>
                       </div>
                       
@@ -247,7 +266,7 @@ export const VsMlrtUpdateModal = memo<VsMlrtUpdateModalProps>(({
                         onClick={handleSkip}
                         className="w-full bg-ink-700 hover:bg-ink-600 text-white font-semibold rounded-lg px-4 py-2.5 transition-colors text-sm"
                       >
-                        Skip Update (Not Recommended - No Support)
+                        Keep the engines for now (not recommended)
                       </button>
                     </div>
                   )}

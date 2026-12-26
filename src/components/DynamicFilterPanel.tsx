@@ -605,6 +605,7 @@ export const DynamicFilterPanel = memo<DynamicFilterPanelProps>(({
     setBackend: (id: string, backend: FilterBackend) =>
       patchStep(id, f => ({ ...f, backend: backend === 'auto' ? undefined : backend })),
     setStreams: (id: string, numStreams: number | undefined) => patchStep(id, f => ({ ...f, numStreams })),
+    setStrength: (id: string, strength: number | undefined) => patchStep(id, f => ({ ...f, strength })),
     // The form opens pre-filled from the step's template, so saving over it
     // keeps its name and categories.
     toggleSaveForm: (id: string) => setShowSaveDialog(open => (open === id ? null : id)),

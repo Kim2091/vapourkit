@@ -244,6 +244,22 @@ function VariableControl({ name, variable, value, disabled, onChange }: Variable
   );
 }
 
+const STRENGTH: FilterVariable = {
+  type: 'number',
+  label: 'Strength (%)',
+  description: 'How much of the model\'s change to keep. 100 is the model\'s full result, 50 is half of it mixed with half of the picture going into this step, 0 leaves the picture as it was.',
+  default: 100,
+  min: 0,
+  max: 100,
+  step: 1,
+};
+
+/** A typed or dragged percentage as a step stores it: 0 to 1, or nothing for the full result. */
+export function strengthFromPercent(percent: number): number | undefined {
+  const whole = Math.round(Math.min(100, Math.max(0, percent)));
+  return whole === 100 ? undefined : whole / 100;
+}
+
 /** What every step card shares: the panel's settings and what it can do. */
 export interface StepCardContext {
   isProcessing: boolean;
@@ -273,6 +289,8 @@ export interface StepCardActions {
   openFilterSelector: (id: string) => void;
   setBackend: (id: string, backend: FilterBackend) => void;
   setStreams: (id: string, value: number | undefined) => void;
+  /** 0 to 1; undefined is the model's full result. */
+  setStrength: (id: string, value: number | undefined) => void;
   toggleSaveForm: (id: string) => void;
   saveTemplate: (id: string, fields: SaveTemplateFields) => void;
   importTemplate: () => void;
@@ -463,6 +481,15 @@ export function StepCard({
                 {filter.numStreams}s
               </span>
             )}
+            {/* Strength badge - only when some of the step's input is mixed back in */}
+            {isAIModel && filter.strength != null && filter.strength < 1 && (
+              <span
+                className="flex-shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded bg-accent-500/20 border border-accent-500/40 text-accent-300 tabular-nums"
+                title={`Runs at ${Math.round(filter.strength * 100)}% strength`}
+              >
+                {Math.round(filter.strength * 100)}%
+              </span>
+            )}
             {filter.enabled && (
               isExpanded 
                 ? <ChevronUp className="w-4 h-4 ml-auto flex-shrink-0 text-ink-400" /> 
@@ -548,9 +575,15 @@ export function StepCard({
                       </button>
                     )}
                   </div>
-                  {/* Backend override - 'auto' inherits the app default.
-                      Hidden unless enabled in Settings, but always shown
-                      when an override is active so it stays clearable. */}
+                  <div className="grid grid-cols-2">
+                    <VariableControl
+                      name="strength"
+                      variable={STRENGTH}
+                      value={Math.round((filter.strength ?? 1) * 100)}
+                      disabled={isProcessing}
+                      onChange={value => actions.setStrength(filter.id, strengthFromPercent(Number(value)))}
+                    />
+                  </div>
                   {isDiffusion && (
                     <>
                       <div className="grid grid-cols-2 gap-x-2 gap-y-1.5">
@@ -570,6 +603,9 @@ export function StepCard({
                       </p>
                     </>
                   )}
+                  {/* Backend override - 'auto' inherits the app default.
+                      Hidden unless enabled in Settings, but always shown
+                      when an override is active so it stays clearable. */}
                   {!isDiffusion && (showBackendOverrides || (filter.backend && filter.backend !== 'auto') || filter.numStreams != null) && (
                   <div className="flex items-center gap-2">
                     <label className="text-[10px] font-display font-semibold uppercase tracking-[0.09em] text-ink-500 flex-shrink-0">Backend</label>

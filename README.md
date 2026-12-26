@@ -45,6 +45,8 @@ The AppImage contains Vapourkit itself and relies on your distribution's Vulkan 
 
 First-run setup creates a private virtual environment and installs VapourSynth, plugins, and models under `~/.config/vapourkit-gui/data/`. It never installs Python packages globally or requires `sudo`. Replacing the AppImage with a newer build preserves this data, your settings, queue, models, and custom templates; Vapourkit refreshes bundled files when needed.
 
+At every start Vapourkit also puts its Python packages back to the versions it was tested with. If you upgrade some yourself, turn on **Settings → General → Keep package versions I changed**.
+
 ### Quick Start
 
 1. Select or drag-and-drop a video file
@@ -70,6 +72,7 @@ For advanced features like custom filters and workflows, see the [Vapourkit docu
 - **Templates & Workflows**: Save and share filter configurations (`.vkfilter`) and complete workflows (`.vkworkflow`)
 - **Custom Models**: Import your own ONNX models
 - **Diffusion Upscaling (experimental, NVIDIA only)**: VOSR2 rebuilds fine detail in low-quality video; install it from the model catalog in Settings. It is slow (about 2 to 3 frames per second for 480p at 2x on an RTX 5080) and needs about 5 GB of graphics memory and 14 GB of disk space
+- **Model Strength**: Turn a model down with a slider on its step, mixing its result with the picture going into it
 - **TensorRT Engines**: Build engines for the video sizes you need (up to 1080p, up to 4K, one fixed size, or your own range), switch between them from the model picker, and rebuild any that are out of date for this PC
 
 ### Model Support

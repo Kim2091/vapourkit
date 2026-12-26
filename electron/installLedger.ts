@@ -48,6 +48,8 @@ export interface InstallLedger {
   scripts: Record<string, ScriptLedgerEntry>;
   /** The last launch-time package install that failed, so launch backs off */
   packageFailure?: { at: string; specs: string[] };
+  /** The package versions the last launch that finished its package check put or found in place (the lock's), by name */
+  packageVersions?: Record<string, string>;
 }
 
 export type { UpdateReport } from './ipc/types';
@@ -88,6 +90,7 @@ export async function readLedger(): Promise<InstallLedger> {
       plugins: ledger.plugins ?? {},
       scripts: ledger.scripts ?? {},
       ...(ledger.packageFailure ? { packageFailure: ledger.packageFailure } : {}),
+      ...(ledger.packageVersions ? { packageVersions: ledger.packageVersions } : {}),
     };
   } catch (error) {
     // Absent is the normal state of an install from before the ledger. An

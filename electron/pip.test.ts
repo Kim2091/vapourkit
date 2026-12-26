@@ -14,6 +14,7 @@ vi.mock('./constants', () => ({
     VS: 'C:\\vk\\data\\vapoursynth-portable',
     PYTHON: 'C:\\vk\\data\\vapoursynth-portable\\python.exe',
     PIP_CACHE: 'C:\\vk\\data\\pip-cache',
+    PIP_TEMP: '/vk/data/pip-temp',
   },
   PIP_NETWORK_ARGS: ['--retries', '5'],
 }));
@@ -26,6 +27,8 @@ vi.mock('fs', () => ({
     mkdtemp: vi.fn(async () => 'C:\\tmp\\vkp-1'),
     symlink: vi.fn(async () => undefined),
     rmdir: vi.fn(async () => undefined),
+    mkdir: vi.fn(async () => undefined),
+    rm: vi.fn(async () => undefined),
   },
 }));
 
@@ -139,6 +142,47 @@ describe('pipInstall', () => {
     expect(vi.mocked(spawn).mock.calls[0][1]).not.toContain('5');
     children[0].exit(0);
     await run;
+  });
+
+  describe('temp folder', () => {
+    const spawnEnv = () => (vi.mocked(spawn).mock.calls[0][2] as { env?: NodeJS.ProcessEnv }).env;
+
+    it('is in the data folder on Linux, emptied before the run and removed after it, also when pip fails', async () => {
+      vi.mocked(nodeFs.rm).mockClear();
+      const children = spawns();
+      const run = pipInstall(['a'], { step: 'x' });
+      await flush();
+      expect(spawnEnv()?.TMPDIR).toBe('/vk/data/pip-temp');
+      expect(nodeFs.mkdir).toHaveBeenCalledWith('/vk/data/pip-temp', { recursive: true });
+      expect(nodeFs.rm).toHaveBeenCalledTimes(1);
+      children[0].exit(1);
+      await run;
+      expect(nodeFs.rm).toHaveBeenCalledTimes(2);
+    });
+
+    it('falls back to the system one when it cannot be made', async () => {
+      vi.mocked(nodeFs.mkdir).mockRejectedValueOnce(new Error('EACCES'));
+      const children = spawns();
+      const run = pipInstall(['a'], { step: 'x' });
+      await flush();
+      expect(spawnEnv()?.TMPDIR).toBe(process.env.TMPDIR);
+      children[0].exit(0);
+      expect((await run).ok).toBe(true);
+    });
+
+    it("stays the system's on Windows", async () => {
+      host.platform = 'win32';
+      try {
+        const children = spawns();
+        const run = pipInstall(['a'], { step: 'x' });
+        await flush();
+        expect(spawnEnv()).toBeUndefined();
+        children[0].exit(0);
+        await run;
+      } finally {
+        host.platform = 'linux';
+      }
+    });
   });
 
   it('classifies a failure from both streams and throws it as a CommandError', async () => {

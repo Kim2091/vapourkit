@@ -8,6 +8,7 @@ import { BACKENDS, WITHDRAWN_BACKENDS } from '../utils/backends';
 import { PipelineSettingsPanel } from './PipelineSettingsPanel';
 import { StartupSessionSettings } from './StartupSessionSettings';
 import { ModelCatalogPanel } from './ModelCatalogPanel';
+import { PackageVersionsSettings } from './PackageVersionsSettings';
 import { RocmSettingsSection } from './RocmSettingsSection';
 import { GpuSettingsSection } from './GpuSettingsSection';
 import { DEFAULT_ACCENT_COLOR } from '../hooks/useAccentColor';
@@ -46,7 +47,7 @@ interface SettingsModalProps {
 type CategoryId = 'general' | 'appearance' | 'engine' | 'models' | 'output' | 'folders';
 
 const CATEGORIES: { id: CategoryId; label: string; icon: typeof Settings; keywords: string }[] = [
-  { id: 'general',    label: 'General',          icon: Settings,   keywords: 'startup fresh session discord rich presence privacy update release notes' },
+  { id: 'general',    label: 'General',          icon: Settings,   keywords: 'startup fresh session discord rich presence privacy update release notes python packages pip versions vsjetpack keep upgrade downgrade' },
   { id: 'appearance', label: 'Appearance',       icon: Palette,    keywords: 'theme color colour accent main surface tint dark hex swatch' },
   { id: 'engine',     label: 'Engine & GPU',     icon: Cpu,        keywords: 'backend inference tensorrt trt directml ncnn vulkan migraphx rocm gpu cuda streams num_streams vram override' },
   { id: 'models',     label: 'Models',           icon: Layers,     keywords: 'catalog download install model experimental license sha256' },
@@ -219,7 +220,7 @@ export const SettingsModal = memo<SettingsModalProps>(({
         <div key="general" className="space-y-5">
           <div className="pb-2.5 border-b border-ink-800">
             <h2 className="text-[15px] font-semibold text-ink-100">General</h2>
-            <p className="text-[12px] text-ink-500 mt-0.5">Session behaviour, integrations, and release notes.</p>
+            <p className="text-[12px] text-ink-500 mt-0.5">Session behaviour, integrations, Python packages, and release notes.</p>
           </div>
 
           {hasUpdateCard && updateNotes && (
@@ -268,6 +269,8 @@ export const SettingsModal = memo<SettingsModalProps>(({
               </div>
             </div>
           </div>
+
+          <PackageVersionsSettings onChanged={() => flashSaved()} />
         </div>
       );
     }

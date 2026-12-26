@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   applyPluginCompatibilityFixes: vi.fn(),
   readInstalledProjects: vi.fn(),
   torchClosure: vi.fn(),
+  keptPackages: vi.fn(async () => new Set<string>()),
   constraints: [] as string[],
 }));
 
@@ -31,6 +32,7 @@ vi.mock('./providers/registry', () => ({
   getProvider: () => ({ pipPackages: () => ['vapoursynth-mlrt-trt==17.1.1', 'tensorrt-cu13', 'onnxslim'] }),
 }));
 vi.mock('./pythonEnv/version', () => ({ lockForEnvironment: mocks.lockForEnvironment }));
+vi.mock('./pythonEnv/keptPackages', () => ({ keptPackages: mocks.keptPackages }));
 vi.mock('./launchRequirements', () => ({ readInstalledProjects: mocks.readInstalledProjects }));
 vi.mock('./lockReconcile', async (importOriginal) => ({
   ...await importOriginal<typeof import('./lockReconcile')>(),
@@ -44,7 +46,7 @@ vi.mock('./ipc/send', () => ({ sendEvent: vi.fn() }));
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { VsMlrtManager, vsMlrtConstraints, vsMlrtInstallArgs, vsMlrtNeedsNotification } from './vsMlrtManager';
+import { VsMlrtManager, vsMlrtConstraints, vsMlrtInstallArgs } from './vsMlrtManager';
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'vk-vsmlrt-test-'));
 afterAll(() => fs.rmSync(work, { recursive: true, force: true }));
@@ -144,6 +146,15 @@ describe('VsMlrtManager.downloadAndInstall', () => {
     expect(lines).toEqual(expect.arrayContaining(['sympy==1.14.0', 'nvidia-modelopt==0.46.1', 'tensorrt-cu13==11.5.0.63']));
   });
 
+  it('leaves a package version the user keeps unconstrained too', async () => {
+    mocks.lockForEnvironment.mockReturnValue({ pythonVersion: '3.13', lockFile: lockPath });
+    mocks.keptPackages.mockResolvedValueOnce(new Set(['sympy']));
+    await VsMlrtManager.downloadAndInstall('tensorrt');
+    const lines = mocks.constraints[0].split('\n');
+    expect(lines.some(line => line.startsWith('sympy=='))).toBe(false);
+    expect(lines).toContain('nvidia-modelopt==0.46.1');
+  });
+
   it('removes the temporary constraints when pip fails', async () => {
     mocks.lockForEnvironment.mockReturnValue({ pythonVersion: '3.13', lockFile: lockPath });
     mocks.pipInstall.mockResolvedValue({ ok: false, output: 'ResolutionImpossible' });
@@ -157,25 +168,5 @@ describe('VsMlrtManager.downloadAndInstall', () => {
     await VsMlrtManager.downloadAndInstall('tensorrt');
     expect(mocks.pipInstall.mock.calls[0][1].extraArgs).not.toContain('-c');
     expect(mocks.readInstalledProjects).not.toHaveBeenCalled();
-  });
-});
-
-describe('vsMlrtNeedsNotification', () => {
-  const check = { storedVersion: '17.1.1', hasVersionMismatch: false, engineCount: 1, settingsReset: false };
-
-  it('asks when engines may come from another recorded version', () => {
-    expect(vsMlrtNeedsNotification({ ...check, storedVersion: '16.0', hasVersionMismatch: true })).toBe(true);
-    expect(vsMlrtNeedsNotification({ ...check, storedVersion: '16.0', hasVersionMismatch: true, engineCount: 0 })).toBe(false);
-    expect(vsMlrtNeedsNotification(check)).toBe(false);
-  });
-
-  it('asks about engines in settings kept from before the version was recorded', () => {
-    expect(vsMlrtNeedsNotification({ ...check, storedVersion: undefined })).toBe(true);
-  });
-
-  it('does not ask when the settings were reset this session, which is why no version is recorded', () => {
-    // A settings file with a byte order mark was set aside and the defaults
-    // loaded: the dialog said "Pre-tracking" though nothing was out of date.
-    expect(vsMlrtNeedsNotification({ ...check, storedVersion: undefined, settingsReset: true })).toBe(false);
   });
 });

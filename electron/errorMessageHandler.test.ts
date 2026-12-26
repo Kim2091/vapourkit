@@ -161,3 +161,15 @@ describe('ErrorMessageHandler.extractErrorMessage: noise and NVENC', () => {
   });
 });
 
+
+describe('ErrorMessageHandler.extractErrorMessage for an engine that will not load', () => {
+  it('gives the plain sentence for a render whose engine fails to deserialize', () => {
+    const stderr = [
+      'Critical: IRuntime::deserializeCudaEngine: Error Code 1: Serialization (Serialization assertion plan.header.size == blobSize failed. In nvinfer1::Runtime::parsePlan at C:\\_src\\runtime\\dispatch\\runtime.cpp:804)',
+      'Script evaluation failed:',
+      'Python exception: TensorRT could not load the engine D:/models/2x_Bar_bf16_4k.engine. It was most likely built for another TensorRT version, GPU or driver. Rebuild it.',
+    ].join('\n');
+    expect(ErrorMessageHandler.extractErrorMessage(stderr)).toBe('The TensorRT engine for 2x_Bar could not be loaded. It was most likely built for another TensorRT version, '
+      + 'graphics card or driver. Rebuild it with Rebuild engine at the top of the window.');
+  });
+});

@@ -28,6 +28,7 @@ const offered = [...runtime.matchAll(/^def (vk_\w+)\(/gm)].map(m => m[1]);
 const importedInline: Record<string, string> = {
   vk_timeline: 'timelinePlan.ts',
   vk_splice_over: 'scriptRenderer.ts',
+  vk_model_strength: 'scriptRenderer.ts',
 };
 
 function renderWin(filters: Filter[]): string {

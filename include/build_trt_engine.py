@@ -1145,6 +1145,128 @@ def _expose_io_as_fp16(model, internal_types):
     return model
 
 
+def replace_one_sided_clips(model):
+    """Write each Clip that has only one limit as the Max or Min it is.
+
+    TensorRT's ONNX importer fills in the missing limit itself, and for BF16
+    it fills in 0 (seen with 11.5): a Clip with only a lower limit, as
+    torch's normalize exports it, returns 0 everywhere, and the division
+    after it returns Inf. Max and Min have no limit to fill in.
+    """
+    replaced = 0
+    for node in model.graph.node:
+        if node.op_type != 'Clip' or node.domain not in ('', 'ai.onnx'):
+            continue
+        low, high = (list(node.input[1:]) + ['', ''])[:2]
+        if bool(low) == bool(high):
+            continue
+        value = node.input[0]
+        del node.input[:]
+        node.input.extend([value, low or high])
+        node.op_type = 'Max' if low else 'Min'
+        replaced += 1
+    if replaced:
+        print(f'Wrote {replaced} Clip node(s) with only one limit as Max or Min for TensorRT.', flush=True)
+    return model
+
+
+# Elementwise steps that arithmetic on a picture size is made of.
+SIZE_MATH_OPS = {
+    'Cast', 'Pow', 'Sqrt', 'Reciprocal', 'Mul', 'Div', 'Add', 'Sub', 'Neg', 'Abs', 'Exp', 'Log',
+    'Floor', 'Ceil', 'Round', 'Max', 'Min', 'Identity', 'Squeeze', 'Unsqueeze', 'Concat',
+}
+
+
+def keep_size_math_in_fp32(model):
+    """Calculate with the picture size in FP32 in an FP16 graph.
+
+    FP16 ends at 65504. A dynamic export of TFDATv2 calculates 1/sqrt(N) from
+    the number of points N, which is more than that above about 1 megapixel:
+    N became infinite, the channel attention got zeros, and the picture was
+    off by up to 25 of 255 levels at 1440x1080 while 240x240 was exact.
+    Everything calculated from the size alone now stays in FP32, and only the
+    result is cast to FP16 where the picture's own tensors meet it.
+    """
+    import onnx as _onnx
+
+    fp32, fp16 = _onnx.TensorProto.FLOAT, _onnx.TensorProto.FLOAT16
+    graph = model.graph
+    constants = {item.name: item.data_type for item in graph.initializer}
+    for node in graph.node:
+        if node.op_type == 'Constant':
+            value = next((a for a in node.attribute if a.type == _onnx.AttributeProto.TENSOR), None)
+            constants[node.output[0]] = value.t.data_type if value is not None else None
+    outputs = {item.name for item in graph.output}
+
+    # Known from the size alone: Shape, and whatever only reads that and constants.
+    sized = set()
+    # Of those, the floating-point results, with the type the graph gives them.
+    size_floats = {}
+    members = set()
+    for index, node in enumerate(graph.node):
+        inputs = [name for name in node.input if name]
+        if node.op_type in ('Shape', 'Size'):
+            sized.update(node.output)
+            continue
+        if not any(name in sized for name in inputs) or not all(name in sized or name in constants for name in inputs):
+            continue
+        sized.update(node.output)
+        if node.op_type not in SIZE_MATH_OPS or any(name in outputs for name in node.output):
+            continue
+        if node.op_type == 'Cast':
+            result = _cast_output_type(node)
+            if result not in (fp32, fp16):
+                continue
+        else:
+            result = next((size_floats[name] for name in inputs if name in size_floats), None)
+            # Only steps whose every input type is known can be moved safely.
+            if result is None or not all(name in size_floats or constants.get(name) is not None for name in inputs):
+                continue
+        members.add(index)
+        size_floats.update({name: result for name in node.output})
+
+    if not any(kind == fp16 for kind in size_floats.values()):
+        return model
+
+    used = {name for node in graph.node for name in (*node.input, *node.output, node.name)} | set(constants)
+
+    def cast(name, suffix, to):
+        output = f'{name}__vapourkit_size_{suffix}'
+        while output in used:
+            output += '_'
+        used.add(output)
+        return _onnx.helper.make_node('Cast', [name], [output], name=output, to=to)
+
+    rebuilt = []
+    lowered = {}
+    for index, node in enumerate(graph.node):
+        if index in members:
+            if node.op_type == 'Cast':
+                next(a for a in node.attribute if a.name == 'to').i = fp32
+            else:
+                for position, name in enumerate(node.input):
+                    if constants.get(name) == fp16:
+                        rebuilt.append(cast(name, 'fp32', fp32))
+                        node.input[position] = rebuilt[-1].output[0]
+        elif node.op_type != 'Cast':
+            for position, name in enumerate(node.input):
+                if size_floats.get(name) != fp16:
+                    continue
+                if name not in lowered:
+                    rebuilt.append(cast(name, 'fp16', fp16))
+                    lowered[name] = rebuilt[-1].output[0]
+                node.input[position] = lowered[name]
+        rebuilt.append(node)
+    rebuilt = [deepcopy(node) for node in rebuilt]
+    del graph.node[:]
+    graph.node.extend(rebuilt)
+    for info in graph.value_info:
+        if size_floats.get(info.name) == fp16:
+            info.type.tensor_type.elem_type = fp32
+    print(f'Kept {len(members)} step(s) that calculate with the picture size in FP32.', flush=True)
+    return model
+
+
 def convert_model_in_memory(context, blacklisted_nodes):
     """Return a type-consistent ONNX graph without writing a temporary model."""
     import onnx as _onnx
@@ -1154,6 +1276,9 @@ def convert_model_in_memory(context, blacklisted_nodes):
         mixed_model = _promote_pretyped_nodes_to_fp32(context['model'], blacklisted_nodes)
         if context['precision'] == 'bf16':
             mixed_model = _expose_io_as_fp16(mixed_model, {_onnx.TensorProto.BFLOAT16})
+            mixed_model = replace_one_sided_clips(mixed_model)
+        else:
+            mixed_model = keep_size_math_in_fp32(mixed_model)
         return mixed_model, time.perf_counter() - started, set(blacklisted_nodes)
 
     all_node_names = {node.name for node in context['model'].graph.node if node.name}
@@ -1188,6 +1313,9 @@ def convert_model_in_memory(context, blacklisted_nodes):
         mixed_model = _expose_io_as_fp16(
             mixed_model, {_onnx.TensorProto.FLOAT, _onnx.TensorProto.BFLOAT16}
         )
+        mixed_model = replace_one_sided_clips(mixed_model)
+    else:
+        mixed_model = keep_size_math_in_fp32(mixed_model)
     return mixed_model, time.perf_counter() - started, high_precision
 
 

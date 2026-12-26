@@ -77,6 +77,8 @@ export function createPaths(platform: Platform, dataDir: string, options: PathsO
     VIDEO_COMPARE: videoCompare,
     FILTER_TEMPLATES: p.join(dataDir, 'config', 'filter-templates'),
     PIP_CACHE: p.join(dataDir, 'pip-cache'),
+    // Where pip keeps its downloads while it runs on Linux (withPipTemp in pip.ts)
+    PIP_TEMP: p.join(dataDir, 'pip-temp'),
     // trtexec shim written by trtexecShim.ts. vsmlrt.py builds TensorRT engines
     // at runtime by spawning trtexec, which the TensorRT pip wheels don't ship;
     // generated scripts point vsmlrt.trtexec_path here and the shim forwards the

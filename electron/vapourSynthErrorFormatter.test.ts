@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanConsoleText, formatVapourSynthValidationError, knownFailureCause } from './vapourSynthErrorFormatter';
+import { cleanConsoleText, engineLoadFailure, formatVapourSynthValidationError, knownFailureCause, setEngineLoadFailureListener } from './vapourSynthErrorFormatter';
 import { describeApi3PluginError } from './vapoursynthCore';
 
 describe('formatVapourSynthValidationError', () => {
@@ -120,5 +120,61 @@ describe('a frame size the model cannot divide', () => {
       expect(cause).toMatch(/^The model could not run at this frame size/);
       expect(cause).toContain('1920x1088 instead of 1920x1080');
     }
+  });
+});
+
+describe('a TensorRT engine that will not load', () => {
+  // vspipe's output on a Windows laptop (TensorRT 11.5) for a damaged engine.
+  const damaged = [
+    'Critical: IRuntime::deserializeCudaEngine: Error Code 1: Serialization (Serialization assertion plan.header.size == blobSize failed. In nvinfer1::Runtime::parsePlan at C:\\_src\\runtime\\dispatch\\runtime.cpp:804)',
+    'Script evaluation failed:',
+    'Python exception: operator (): engine deserialization failed',
+    'Traceback (most recent call last):',
+    'vapoursynth.Error: operator (): engine deserialization failed',
+  ].join('\r\n');
+  const named = [
+    damaged,
+    '',
+    'The above exception was the direct cause of the following exception:',
+    '',
+    'RuntimeError: TensorRT could not load the engine C:/Users/A B/Vapourkit/models/4x-Foo_fp16_1080p.engine. It was most likely built for another TensorRT version, GPU or driver. Rebuild it.',
+  ].join('\r\n');
+
+  it('is recognised from vs-mlrt\'s own lines, without naming an engine', () => {
+    expect(engineLoadFailure(damaged)).toEqual({ enginePath: null });
+    expect(knownFailureCause(damaged)).toMatch(/^A TensorRT engine of this workflow could not be loaded\. It was most likely built for another TensorRT version, graphics card or driver\./);
+  });
+
+  it('names the engine and its model when the runtime says which it was', () => {
+    expect(engineLoadFailure(named)).toEqual({ enginePath: 'C:/Users/A B/Vapourkit/models/4x-Foo_fp16_1080p.engine' });
+    expect(knownFailureCause(named)).toBe('The TensorRT engine for 4x-Foo could not be loaded. It was most likely built for another TensorRT version, '
+      + 'graphics card or driver. Rebuild it with Rebuild engine at the top of the window.');
+  });
+
+  it.each([
+    'Error Code 6: API Usage Error (The engine plan file is not compatible with this version of TensorRT, expecting library version 11.5.0.63 got 10.13.0.35, please rebuild.)',
+    'Serialization assertion stdVersionRead == kSERIALIZATION_VERSION failed.Version tag does not match',
+    'The engine plan file is generated on an incompatible device, expecting compute 8.9 got compute 12.0, please rebuild.',
+  ])('is recognised from TensorRT\'s mismatch message: %s', line => {
+    expect(engineLoadFailure(`Critical: ${line}`)).toEqual({ enginePath: null });
+  });
+
+  it('leads the preview and Validate message, and tells the listener which engine', () => {
+    const heard: string[] = [];
+    setEngineLoadFailureListener(path => heard.push(path));
+    try {
+      const message = formatVapourSynthValidationError(named);
+      expect(message.split('\n')[0]).toMatch(/^The TensorRT engine for 4x-Foo could not be loaded\./);
+      formatVapourSynthValidationError(damaged);
+      formatVapourSynthValidationError('Python exception: something else');
+    } finally {
+      setEngineLoadFailureListener(null);
+    }
+    expect(heard).toEqual(['C:/Users/A B/Vapourkit/models/4x-Foo_fp16_1080p.engine']);
+  });
+
+  it('is not claimed for other failures', () => {
+    expect(engineLoadFailure('Python exception: No attribute with the name trt exists')).toBeNull();
+    expect(engineLoadFailure('RuntimeError: The engine for foo is missing. Use Rebuild engine in the main window.')).toBeNull();
   });
 });

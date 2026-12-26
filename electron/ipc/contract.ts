@@ -38,6 +38,7 @@ import type {
   PreviewOutput,
   ProfileProgress,
   Api3PluginUse,
+  PackageVersionsResult,
   RocmSettingResult,
   UninitializedModel,
   UpdateInfo,
@@ -536,6 +537,9 @@ export const ipcContract = {
   setDefaultOutputFolder: def('set-default-output-folder', z.tuple([z.string().nullable()]))<Done>(),
   getDescriptiveNamingEnabled: def('get-descriptive-naming-enabled', none)<{ enabled: boolean }>(),
   setDescriptiveNamingEnabled: def('set-descriptive-naming-enabled', z.tuple([z.boolean()]))<Done>(),
+  /** The "Keep package versions I changed" setting, with the packages it concerns now. */
+  getPackageVersions: def('get-package-versions', none)<PackageVersionsResult>(),
+  setKeepChangedPackages: def('set-keep-changed-packages', z.tuple([z.boolean()]))<PackageVersionsResult>(),
   getShowQueue: def('get-show-queue', none)<{ show: boolean }>(),
   setShowQueue: def('set-show-queue', z.tuple([z.boolean()]))<Done>(),
   getEncodingSettingsExpanded: def('get-encoding-settings-expanded', none)<{ expanded: boolean }>(),
@@ -560,7 +564,8 @@ export const ipcContract = {
   // TensorRT engines and the vs-mlrt they were built with (configHandlers.ts);
   // update progress arrives as 'vsmlrt-update-progress' events.
   checkVsMlrtVersion: def('check-vsmlrt-version', none)<VsMlrtVersionInfo>(),
-  clearEngineFiles: def('clear-engine-files', none)<{ success: boolean; deletedCount: number; deleted?: string[]; error?: string }>(),
+  /** onlyOutdated: only engines without a build record, or whose record says another TensorRT, GPU, plugin or driver. */
+  clearEngineFiles: def('clear-engine-files', z.tuple([z.object({ onlyOutdated: z.boolean().optional() }).optional()]))<{ success: boolean; deletedCount: number; deleted?: string[]; error?: string }>(),
   updateVsMlrtVersion: def('update-vsmlrt-version', none)<DoneOr<{ version: string }>>(),
   updateVsMlrtPlugin: def('update-vsmlrt-plugin', none)<DoneOr<{ version: string }>>(),
 
@@ -630,6 +635,8 @@ export const ipcEvents = {
   onAlignProgress: event<AlignProgress>('align-progress'),
   onUpdateDownloadProgress: event<UpdateProgress>('update-download-progress'),
   onVsMlrtUpdateProgress: event<VsMlrtProgress>('vsmlrt-update-progress'),
+  /** A TensorRT engine would not load (engineLoadFailures.ts); checkEngines now names it. */
+  onEngineLoadFailed: event<{ enginePath: string }>('engine-load-failed'),
 } satisfies Record<string, IpcEvent>;
 
 export type IpcEvents = typeof ipcEvents;

@@ -43,6 +43,11 @@ async function dropUnusableTrackFiles(encoding: EncodingSettings, rawTracks: unk
   return notices;
 }
 
+/** A model step's strength as a workflow file keeps it: 0 to below 1, and nothing for full strength or anything else. */
+function modelStrength(value: unknown): number | undefined {
+  return typeof value === 'number' && value >= 0 && value < 1 ? value : undefined;
+}
+
 const MAX_WORKFLOW_BYTES = 4 * 1024 * 1024; // 4 MiB cap on imported .vkworkflow TOML
 
 /**
@@ -86,6 +91,7 @@ export function registerWorkflowHandlers() {
           // Per-filter overrides round-trip with the workflow
           backend: f.backend || undefined,
           numStreams: f.numStreams || undefined,
+          strength: modelStrength(f.strength),
           parameters: f.parameters || undefined,
           variables: f.variables || undefined,
           editor: f.editor || undefined,
@@ -198,6 +204,7 @@ export function registerWorkflowHandlers() {
             modelType: f.modelType || undefined,
             backend: f.backend || undefined,
             numStreams: typeof f.numStreams === 'number' && f.numStreams >= 1 ? f.numStreams : undefined,
+            strength: modelStrength(f.strength),
             parameters: f.parameters || undefined,
             variables: f.variables || undefined,
             editor: f.editor || undefined,

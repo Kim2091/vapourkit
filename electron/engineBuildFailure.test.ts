@@ -34,6 +34,17 @@ describe('a failed engine build, in a sentence', () => {
     expect(describeEngineBuildFailure(parse).summary).toMatch(/^TensorRT could not read this ONNX file, so no engine was built\./);
   });
 
+  it('says at which size a finished engine gave a wrong or unusable picture', () => {
+    const wrong = (precision: string) => `Error: TensorRT engine build failed: Engine validation failed (larger-picture-mismatch): {"comparedWithShape": [1, 27, 240, 240], "inputShape": [1, 27, 1088, 1920], "precision": "${precision}"}\nNo engine was written.`;
+    expect(describeEngineBuildFailure(wrong('fp16')).summary).toBe(
+      "The finished engine gave a wrong picture at 1920x1088, although it was right at a small size, so it was not used. Build the model's FP32 file at BF16 or FP32 instead.");
+    expect(describeEngineBuildFailure(wrong('bf16')).summary).toMatch(/file at FP32 instead\.$/);
+    // From a tester's log (1x-ATLA_bf16, TensorRT 11.5).
+    const unusable = 'Error: TensorRT engine build failed: Engine validation failed (nonfinite-output): {"engineInputType": "datatype.float", "frame": 0, "inputShape": [1, 27, 240, 240]}\nNo engine was written.';
+    expect(describeEngineBuildFailure(unusable).summary).toBe(
+      'The finished engine gave no usable picture in its test run at 240x240, so it was not used. Try another precision.');
+  });
+
   it('says only that it failed when the cause is not one it knows, and puts the BF16 advice first', () => {
     expect(describeEngineBuildFailure('Error: out of memory').summary).toBe('The TensorRT engine build failed.');
     expect(describeEngineBuildFailure('Could not find any implementation for node', 'Build it as FP16.').summary).toBe('Build it as FP16.');

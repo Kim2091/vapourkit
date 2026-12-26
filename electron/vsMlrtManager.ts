@@ -8,6 +8,7 @@ import { applyPluginCompatibilityFixes } from './legacyCleanup';
 import { configManager } from './configManager';
 import { getProvider, type BackendId } from './providers/registry';
 import { lockForEnvironment } from './pythonEnv/version';
+import { keptPackages } from './pythonEnv/keptPackages';
 import { reconcileIndexArgs, torchClosure } from './lockReconcile';
 import { readInstalledProjects } from './launchRequirements';
 import { getTorchInstall } from './vendorPackages';
@@ -17,26 +18,6 @@ import * as os from 'os';
 import * as path from 'path';
 
 export type VsMlrtComponent = 'tensorrt';
-
-/**
- * Whether to show the vs-mlrt update dialog at startup: when built engines
- * may come from another vs-mlrt version. That is when the recorded version
- * differs, or when none is recorded in settings that have been kept since
- * before Vapourkit recorded it. Settings this session started from defaults
- * (a first start, or a settings file that could not be read) record no
- * version either, but that says nothing about the engines: those are not
- * asked about, and the current version is recorded.
- */
-export function vsMlrtNeedsNotification(check: {
-  storedVersion: string | undefined;
-  hasVersionMismatch: boolean;
-  engineCount: number;
-  settingsReset: boolean;
-}): boolean {
-  if (check.engineCount === 0) return false;
-  if (check.hasVersionMismatch) return true;
-  return check.storedVersion === undefined && !check.settingsReset;
-}
 
 /** Shared with the renderer's update dialog (ipc/types.ts). */
 export type { VsMlrtProgress as VsMlrtDownloadProgress } from './ipc/types';
@@ -176,7 +157,7 @@ export class VsMlrtManager {
         let constraintsFile: string | null = null;
         if (lockFile) {
           // Read inside the hold, so no other install changes torch meanwhile.
-          const leaveAsInstalled = await installedTorchClosure(PATHS.SITE_PACKAGES);
+          const leaveAsInstalled = new Set([...await installedTorchClosure(PATHS.SITE_PACKAGES), ...await keptPackages()]);
           constraintsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'vk-vsmlrt-'));
           constraintsFile = path.join(constraintsDir, 'constraints.txt');
           await fs.writeFile(constraintsFile, vsMlrtConstraints(await fs.readFile(lockFile, 'utf8'), leaveAsInstalled));

@@ -2,7 +2,6 @@
 import { sendEvent } from './ipc/send';
 import { BrowserWindow } from 'electron';
 import * as path from 'path';
-import * as os from 'os';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
 import type { PluginDependencyProgress } from './ipc/types';
@@ -12,7 +11,7 @@ import { configManager } from './configManager';
 import { getBundledBasePath } from './utils';
 import { applyLock } from './pythonLock';
 import { lockForEnvironment } from './pythonEnv/version';
-import { canImportModules, pipInstall, pipList, pipUninstall, PipLockAbortedError, withPipLock, type ImportCheck } from './pip';
+import { canImportModules, pipInstall, pipList, pipTempDir, pipUninstall, PipLockAbortedError, withPipLock, type ImportCheck } from './pip';
 import { shouldExtractBundledPluginArchives } from './bundledPluginArchives';
 import { installPluginTemplates } from './templateInstaller';
 import { removeSupersededPlugins, removeSupersededScripts, applyPluginCompatibilityFixes } from './legacyCleanup';
@@ -434,7 +433,7 @@ export class PluginInstaller {
     try {
       problems = await runInstallPreflight({
         dataDir: PATHS.APP_DATA,
-        tempDir: os.tmpdir(),
+        tempDir: pipTempDir(),
         requiredBytes: PLUGIN_INSTALL_REQUIRED_BYTES[vendor],
         requiredTempBytes: PLUGIN_INSTALL_REQUIRED_TEMP_BYTES[vendor],
       });

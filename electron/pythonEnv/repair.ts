@@ -9,7 +9,7 @@
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import { logger } from '../logger';
-import { pipInstall, QUICK_PIP_NETWORK_ARGS, runPython, throwIfFailed, withPipLock } from '../pip';
+import { pipInstall, QUICK_PIP_NETWORK_ARGS, runPython, throwIfFailed, withPipLock, withPipTemp } from '../pip';
 import { environmentPythonVersion, lockForEnvironment } from './version';
 import { applyChanges, parseLock, planReconcile, reconcileIndexArgs, stagingWheelArgs, torchClosure, unbuiltArchives } from '../lockReconcile';
 import {
@@ -27,6 +27,8 @@ import { readLedger, writeLedger, type UpdateReportDraft } from '../installLedge
 import type { SetupReporter } from '../setupReporter';
 import { configureVapourSynthForVenv, ensurePipWorks, vapourSynthConfigMentionsVenv } from './provision';
 import { HOST_CAPABILITIES } from '../platform/host';
+import { describeChangedPackages, heldVapourSynthVersion, keptPackages, packageVersions } from './keptPackages';
+import { releaseSegments } from '../vapoursynthCore';
 
 /**
  * Reinstalls the VapourSynth core at the pin when a newer one is found.
@@ -40,6 +42,9 @@ import { HOST_CAPABILITIES } from '../platform/host';
  * Non-fatal: a failed reinstall (offline, index down) logs and lets the app
  * start on the core that is there rather than trapping it on the setup
  * screen, and the check runs again next launch.
+ *
+ * Skipped while the user keeps the packages they changed: a newer core, and
+ * plugins that need one, are then there on purpose.
  */
 async function enforceVapourSynthPin(reporter: SetupReporter): Promise<void> {
   let installed: string | null;
@@ -56,6 +61,7 @@ async function enforceVapourSynthPin(reporter: SetupReporter): Promise<void> {
   }
 
   logger.dependency(`VapourSynth version: ${installed} (pinned to ${VAPOURSYNTH_VERSION})`);
+  if (configManager.getKeepChangedPackages()) return;
   const coreTooNew = isNewerThanPin(installed);
   // Checked even when the core is on the pin: a launch from before this
   // check put the core back and left these plugins broken on it.
@@ -136,10 +142,14 @@ async function ensurePackageRequirements(reporter: SetupReporter, report: Update
   // Markers in the package list are evaluated against the environment's own
   // Python: the embedded runtime on Windows, the host's on Linux.
   const pythonVersion = environmentPythonVersion(sitePackages);
+  // With the user's own versions kept, only what is missing is installed.
+  const keep = configManager.getKeepChangedPackages();
+  const mayMove = (project: string) => !keep || !installed.has(project);
   const unmet = unmetRequirements(installed, getPypiPackages(vendor), pythonVersion)
-    .filter(requirement => requirement.project !== 'vapoursynth');
+    .filter(requirement => requirement.project !== 'vapoursynth' && mayMove(requirement.project));
   // Installed separately with --no-deps, as the plugin phase does.
-  const unmetNoDeps = unmetRequirements(installed, getNoDepsPackages(vendor), pythonVersion);
+  const unmetNoDeps = unmetRequirements(installed, getNoDepsPackages(vendor), pythonVersion)
+    .filter(requirement => mayMove(requirement.project));
   if (unmet.length === 0 && unmetNoDeps.length === 0) return;
 
   const resolvedSpecs = unmet.map(requirement => requirement.spec);
@@ -171,7 +181,7 @@ async function ensurePackageRequirements(reporter: SetupReporter, report: Update
 
   try {
     if (resolvedSpecs.length > 0) {
-      await install([], [VAPOURSYNTH_PIP_SPEC, ...resolvedSpecs]);
+      await install([], [`vapoursynth==${await heldVapourSynthVersion()}`, ...resolvedSpecs]);
     }
     if (noDepsSpecs.length > 0) {
       await install(['--no-deps'], noDepsSpecs);
@@ -201,15 +211,22 @@ async function reconcileWithLock(reporter: SetupReporter, report: UpdateReportDr
   const { lockFile } = lockForEnvironment(vendor, sitePackages);
   if (!lockFile) return false;
 
-  const changes = planReconcile(
-    parseLock(await fs.readFile(lockFile, 'utf8')),
-    installed,
-    await torchClosure(sitePackages, installed),
-  );
-  if (changes.length === 0) return true;
+  const lock = parseLock(await fs.readFile(lockFile, 'utf8'));
+  const kept = await keptPackages();
+  if (kept.size > 0) {
+    logger.dependency(`Keeping the package versions the user changed: ${describeChangedPackages((await packageVersions()).changed)}`);
+  }
+  const changes = planReconcile(lock, installed, new Set([...await torchClosure(sitePackages, installed), ...kept]));
+  const ledger = await readLedger();
+  // What launch leaves in place is what a version the user changes later is
+  // told apart from (keptPackages.ts).
+  const placed = Object.fromEntries(lock);
+  if (changes.length === 0) {
+    if (JSON.stringify(ledger.packageVersions) !== JSON.stringify(placed)) await writeLedger({ ...ledger, packageVersions: placed });
+    return true;
+  }
 
   const specs = changes.map(change => `${change.name}==${change.to}`);
-  const ledger = await readLedger();
   const lastFailure = ledger.packageFailure;
   if (lastFailure && Date.now() - Date.parse(lastFailure.at) < 24 * 60 * 60 * 1000
     && specs.every(spec => lastFailure.specs.includes(spec))) {
@@ -230,10 +247,10 @@ async function reconcileWithLock(reporter: SetupReporter, report: UpdateReportDr
   const indexArgs = reconcileIndexArgs(PYPI_EXTRA_INDEX_ARGS, getTorchInstall(vendor).extraArgs);
   const outcome = await withPipLock(() => applyChanges(changes, path.join(PATHS.APP_DATA, 'pip-staging'), {
     download: async (pins, dir) => {
-      throwIfFailed(await runPython(
+      throwIfFailed(await withPipTemp(tempDir => runPython(
         stagingWheelArgs(pins, dir, PATHS.PIP_CACHE, [...QUICK_PIP_NETWORK_ARGS, ...indexArgs]),
-        { step, logLines: true },
-      ), step);
+        { step, tempDir, logLines: true },
+      )), step);
       // Stage 2 is offline and cannot build anything; stop here, before
       // anything is touched, if pip left something other than a wheel.
       const unbuilt = await unbuiltArchives(dir);
@@ -251,7 +268,8 @@ async function reconcileWithLock(reporter: SetupReporter, report: UpdateReportDr
     },
     smokeCheck: async () => {
       const check = await runPython(['-c', 'import vapoursynth; print(vapoursynth.core.core_version.release_major)'], { step: 'Checking VapourSynth' });
-      if (!check.ok || check.stdout.trim() !== VAPOURSYNTH_VERSION) {
+      const expected = kept.has('vapoursynth') ? String(releaseSegments(installed.get('vapoursynth')!)?.[0]) : VAPOURSYNTH_VERSION;
+      if (!check.ok || check.stdout.trim() !== expected) {
         throw new Error(`VapourSynth did not load after the update (${check.stdout.trim() || check.stderr.trim().split('\n').pop() || 'no output'})`);
       }
     },
@@ -260,7 +278,8 @@ async function reconcileWithLock(reporter: SetupReporter, report: UpdateReportDr
   if (outcome.status === 'applied') {
     report.packagesInstalled.push(...specs);
     delete ledger.packageFailure;
-    logger.dependency(`Packages now match ${path.basename(lockFile)}`);
+    ledger.packageVersions = placed;
+    logger.dependency(`Packages now match ${path.basename(lockFile)}${kept.size > 0 ? ', except the ones kept' : ''}`);
     // A reinstalled plugin package brings back any file the fixes remove.
     await applyPluginCompatibilityFixes(vendor).catch((error) =>
       logger.warn('Plugin compatibility fixes failed after the package update:', error));

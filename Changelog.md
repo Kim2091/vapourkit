@@ -15,6 +15,15 @@
 - **Fixed:** with a slow model, the render progress sat at 0% for the first 40 to 60 frames, because it counted only frames the encoder had written. It now also counts the frames the model has finished.
 - **Fixed:** after **Stop**, the action bar could stay on "Stopping" even though the render had stopped, so a new render couldn't be started without **Force stop**.
 
+### Turn a model down
+- Every AI model step has a **Strength** slider. 100% is the model's full result, as before. Lower values mix it with the picture going into the step: at 60%, a dehalo model does 60% of its change. A model that upscales is mixed with its input scaled up to the same size.
+- The strength is kept in the queue, in profiles and in exported workflows, and a step below 100% shows it beside the model's name.
+
+### Keep your own package versions
+- Settings → General → **Keep package versions I changed** stops Vapourkit from putting Python packages you upgraded or downgraded yourself, such as vsjetpack 3.0, back to its tested versions at every start. It is off by default, and the setting lists the packages it concerns with their tested versions.
+- Packages you did not change still move with app updates, and missing ones are still installed. Turning the setting off puts the tested versions back at the next start, and so does reinstalling the plugins.
+- The log names every kept package with its tested version at each start.
+
 ### TensorRT engines: build the size you need and switch in one click
 - **Build new engine**, on a model in the model picker, opens the build page for a model you already have, without importing it again. Pick the precision and the video size: **Up to 1080p** (the default, as before), **Up to 4K**, **Only this video's size**, or **Custom**. Larger ranges take longer to build and use more video memory. The trtexec command is still there under **Advanced**.
 - The build page offers only the precisions a model's export can be built at: an FP16 export builds only at FP16, and the page says so beside the choices.
@@ -23,17 +32,30 @@
 - The model picker lists each model with its engines under it, with their precision, size, file size and build date. **Use** switches the step to an engine, and the one in use is marked. Each step shows the precision and size it runs at.
 - Vapourkit checks each engine against this PC. An engine built for another GPU, an older TensorRT or vs-mlrt, or another GPU driver shows "Needs rebuild" with the reason and a **Rebuild** button, which builds it again with the same name and settings. It is a warning: the engine can still be used. Several reasons share one short line, with all of them in the tooltip.
 - When a step's engine is missing, a bar under the title bar says so and offers **Rebuild engine** with the engine's old precision and size.
+- The same bar now also appears, before you press Start, when a step's engine needs rebuilding: it was built for another graphics card, an older TensorRT or vs-mlrt, or another driver. It names the reason and offers **Rebuild engine**, or **Keep using it** to hide the notice for that engine until something else changes. Engines without a build record are not judged.
+- **Fixed:** after an update changed TensorRT, nothing said that the engines built before had to be rebuilt. The dialog only appeared when the vs-mlrt plugin's version changed, which had not happened for a year, while TensorRT itself changed (2.1.0 installed whatever version was newest, 2.2.0 installs a fixed one). Vapourkit now remembers the TensorRT version at each start, and when it changes it says so ("TensorRT was updated from 10.13 to 11.5, so the 4 engines you built before need rebuilding") and offers **Delete the old engines**. Only engines that may not run are deleted; engines already built for this TensorRT, graphics card and driver stay. Each step that used a deleted engine then shows **Rebuild engine** at the top of the window. Engines built by Vapourkit 2.2.0 or older without a build record are asked about once.
+- **Fixed:** an engine that TensorRT can't load (built for another TensorRT version, graphics card or driver, or a damaged file) failed with "engine deserialization failed" and nothing else. The render, preview, Measure and Validate now say that the engine for the model could not be loaded and should be rebuilt. The bar under the title bar then offers **Rebuild engine** for it, and the model picker marks it "Needs rebuild: failed to load" until it is rebuilt. Once it is rebuilt, the preview opens again by itself.
 - **Start processing** stays off, with the reason, while a step's engine is missing or the first step's engine was built for sizes that leave the loaded video out, instead of starting a render that would fail.
 - Switching a step to another engine marks the profile as "(changed)".
 - Deleting an engine also removes its build record, checks and checksum cache, never the model it was built from. A model folder goes once its last model file is deleted.
 - The edit dialog shows an engine's precision as it was built. To run at another precision, build a new engine. ONNX models keep the precision choice, limited to what their export can use.
+- **Fixed:** static engines (built for one exact size) refused the frames a step before them prepared, since 2.2: "This TensorRT engine accepts only 720x540, but this stage sends 768x576". A Modulus step pads 720x540 to 768x576 (multiples of 64); before 2.2 the TensorRT plugin cut that into tiles of the engine's size, and it does so again now, with the tiles overlapping so they no longer meet in a visible seam. Models that need multiples of a number (FDAT: 16) were also padded by Vapourkit itself past a static engine's exact size (1920x1080 sent as 1920x1088); a static engine built for exactly the incoming size now gets it unpadded. A static engine larger than the frames it gets still says so plainly.
 - **Fixed:** BF16 engines, and engines with a size in their name, are grouped under their model and found again by profiles and workflows.
+- **Fixed:** BF16 engines of some models, such as ATLA Restore, could not be built: "Engine validation failed (nonfinite-output)". TensorRT turns a value limit that only has a lower or only an upper end into 0 at BF16, and the model then divides by it. Vapourkit now writes these limits in a form TensorRT gets right.
+- **Fixed:** engines of models exported at BF16 could not pass the accuracy check, because the CPU run they are compared with can't use BF16. That run now uses the same model in FP32.
+- **Fixed:** FP16 engines of models such as ATLA Restore gave a wrong picture on videos larger than about 1 megapixel (1440x1080, 1920x1080), while smaller ones were right. The model calculates with the number of pixels, which is too large for FP16; that part now runs in FP32. FP16 engines of these models built before have to be built again.
+- FP16 and BF16 engines are now also checked at the larger sizes they are built for, not only at the smallest. An engine that gives a wrong picture there is not used, and the message says so.
 - The separate "Building TensorRT Engine" window is gone: every build goes through the build page.
 
 ### MIGraphX is no longer offered on Windows ([#20](https://github.com/Kim2091/vapourkit/issues/20))
 - On Windows, MIGraphX stopped every preview and render at its start, on every AMD GPU. The Windows build of its AMD runtime looks for its own functions in the wrong file and closes the program (Windows error 0xC06D007F). It also has no support for Radeon RX 9000 cards. Use DirectML on Windows. MIGraphX still works on Linux with ROCm installed.
 - If MIGraphX was your default backend, it switches to DirectML, and a message says so once. A step set to MIGraphX runs on DirectML, and its backend menu says so. The settings page explains why MIGraphX is missing. The MIGraphX runtime the app downloaded (383 MB) is deleted at the next launch.
 - When VapourSynth closes because a plugin can't find a DLL it needs, or finds the wrong version of it (Windows errors 0xC06D007E and 0xC06D007F), the preview and the render now say so in plain words and name the backend in use. Before, the preview showed only "Preview session exited (code 3228369023)". A render could blame an unrelated plugin instead, such as hysteresis.dll.
+
+### Linux: installing plugins no longer fills up /tmp
+- **Fixed:** on Fedora and other distributions that keep `/tmp` in memory, installing the plugins on an NVIDIA PC could stop while downloading TensorRT, with "Connection interrupted while downloading" or "Disk quota exceeded". The download needs almost 8 GB of temporary space. It now goes to a folder in Vapourkit's data folder, which is removed after the install.
+- The space check before an install looks at that drive, and asks for the space the TensorRT download really needs.
+- An install stopped by a disk quota now says that the space ran out, instead of only that it failed.
 
 ## 2.2.0
 

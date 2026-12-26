@@ -11,6 +11,7 @@ import {
   groupModels,
   engineSummary,
   findMissingEngineStep,
+  findStaleEngineStep,
   engineStartProblem,
   engineTakesSize,
   stepModelText,
@@ -350,5 +351,32 @@ describe('diffusion models', () => {
     expect(diffusionModelIn([[esrgan], [esrgan, vosr]])).toBe('VOSR2');
     expect(diffusionModelIn([[esrgan], [{ ...vosr, enabled: false }]])).toBeNull();
     expect(diffusionModelIn([])).toBeNull();
+  });
+});
+
+describe('findStaleEngineStep', () => {
+  const onnx = makeModel({ path: '/models/cel.onnx', name: 'cel', backend: 'onnx' });
+  const engine = makeModel({ path: '/models/cel_fp16_4k.engine', name: 'cel_fp16_4k', backend: 'tensorrt' });
+  const step = (modelPath: string, extra: Record<string, unknown> = {}) => ({ id: 's1', enabled: true, filterType: 'aiModel', modelPath, ...extra });
+
+  it('finds an enabled step whose engine is marked for a rebuild, with what rebuilding it needs', () => {
+    const stale = findStaleEngineStep([step('/models/cel_fp16_4k.engine')], [onnx, engine], { '/models/cel_fp16_4k.engine': ['failed'] }, 'tensorrt');
+    expect(stale).toMatchObject({ stepId: 's1', enginePath: engine.path, onnx, precision: 'fp16', reasons: ['failed'], size: { kind: 'dynamic', max: { width: 3840, height: 2176 } } });
+    // Windows separators on one side only still pair.
+    expect(findStaleEngineStep([step('\\models\\cel_fp16_4k.engine')], [onnx, engine], { '/models/cel_fp16_4k.engine': ['gpu'] }, 'tensorrt')).toMatchObject({ reasons: ['gpu'] });
+  });
+
+  it('counts only the reasons asked for', () => {
+    const marks = { '/models/cel_fp16_4k.engine': ['tensorrt', 'driver'] as const };
+    expect(findStaleEngineStep([step(engine.path)], [onnx, engine], marks, 'tensorrt', reason => reason === 'failed')).toBeNull();
+    expect(findStaleEngineStep([step(engine.path)], [onnx, engine], marks, 'tensorrt', reason => reason === 'driver')).toMatchObject({ reasons: ['driver'] });
+  });
+
+  it('says nothing for an unmarked or missing engine, a step that is off, or a backend that runs ONNX', () => {
+    const marks = { '/models/cel_fp16_4k.engine': ['failed'] as const };
+    expect(findStaleEngineStep([step(engine.path)], [onnx, engine], {}, 'tensorrt')).toBeNull();
+    expect(findStaleEngineStep([step(engine.path)], [onnx], marks, 'tensorrt')).toBeNull();
+    expect(findStaleEngineStep([step(engine.path, { enabled: false })], [onnx, engine], marks, 'tensorrt')).toBeNull();
+    expect(findStaleEngineStep([step(engine.path)], [onnx, engine], marks, 'directml')).toBeNull();
   });
 });

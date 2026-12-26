@@ -255,20 +255,49 @@ def engine_details(engine_path):
     return {'inputs': inputs, 'outputs': outputs}
 
 
+def fixed_size(binding):
+    """[channels, height, width] of a static engine's input, or None for a dynamic one."""
+    shape = binding['shape']
+    if len(shape) != 4: return None
+    if all(n > 0 for n in shape): return list(shape[1:])
+    profiles = binding.get('profiles') or []
+    if len(profiles) == 1 and profiles[0][0] == profiles[0][2]: return list(profiles[0][0][1:])
+    return None
+
+
+def tiles(binding, shape):
+    """A static engine and a larger input: vs-mlrt's TensorRT plugin cuts the
+    input into tiles of the engine's size and puts the output back together
+    (how a Modulus step padding 720x540 to 768x576 ran on a 720x540 engine
+    before 2.2, when nothing checked sizes first)."""
+    fixed = fixed_size(binding)
+    return fixed is not None and len(shape) == 4 and fixed[0] == shape[1] and shape[2] >= fixed[1] and shape[3] >= fixed[2]
+
+
+def tile_options(binding, shape):
+    """vs-mlrt's tiling for a static engine and a larger input: tiles of the
+    engine's size, overlapping by 16 pixels, whose edges are dropped. Without
+    the overlap the tiles meet in a visible seam (measured: a column and a row
+    up to 0.39 off on a real frame; with 16 pixels, at most 0.009)."""
+    if binding is None or covers(binding, shape) or not tiles(binding, shape): return {}
+    _, height, width = fixed_size(binding)
+    return {'tilesize': [width, height], 'overlap': [min(16, width // 4), min(16, height // 4)]}
+
+
 def covers(binding, shape):
     if len(binding['shape']) != len(shape): return False
     if all(n > 0 for n in binding['shape']): return binding['shape'] == shape
     return any(all(low <= value <= high for low, value, high in zip(profile[0], shape, profile[2])) for profile in binding.get('profiles', []))
 
 
-def raw_model(clips, engine_path, streams, details):
+def raw_model(clips, engine_path, streams, details, **tiling):
     import vapoursynth as vs
     data_type = details['inputs'][0]['dtype'].lower()
     if data_type not in ('datatype.float', 'datatype.half', 'float32', 'float16'):
         raise RuntimeError('The engine I/O type is unsupported by the VapourSynth RGB adapter: ' + data_type)
     fmt = vs.RGBS if data_type in ('datatype.float', 'float32') else vs.RGBH
     clips = [vs.core.resize.Point(clip, format=fmt) for clip in clips]
-    return vs.core.trt.Model(clips, engine_path=str(engine_path), num_streams=streams)
+    return vs.core.trt.Model(clips, engine_path=str(engine_path), num_streams=streams, **tiling)
 
 
 class EngineValidationError(RuntimeError):
@@ -348,6 +377,37 @@ def compare_engine_output(actual, expected, shape, input_dtype, output_dtype, pr
     return context
 
 
+def repeat_picture(pattern, height, width):
+    """The small picture of each frame, repeated over a larger one."""
+    import numpy as np
+    rows, columns = (-(-height // pattern.shape[2]), -(-width // pattern.shape[3]))
+    return np.tile(pattern, (1, 1, rows, columns))[:, :, :height, :width]
+
+
+def compare_larger_picture(actual, expected, shape, small_shape, precision):
+    """Check a larger picture without a CPU run at that size.
+
+    The larger picture repeats the small one, so its first copy has to come
+    out as the small one did, except near the edges where the copy goes on
+    and the small picture ended. An FP16 engine of TFDATv2 was exact at
+    240x240 and wrong from about 1 megapixel on: 2.1 % of the values were
+    off. Of 13 working models of 7 kinds the worst had 0.17 %.
+    """
+    import numpy as np
+    scale_y, scale_x = expected.shape[2] // small_shape[2], expected.shape[3] // small_shape[3]
+    rows = min(small_shape[2] - small_shape[2] // 4, shape[2]) * scale_y
+    columns = min(small_shape[3] - small_shape[3] // 4, shape[3]) * scale_x
+    wanted = expected[:, :, :rows, :columns]
+    error = np.abs(actual[:, :, :rows, :columns].astype(np.float64) - wanted.astype(np.float64))
+    mismatch = float(np.mean(error > 0.01 + 0.02 * np.abs(wanted)))
+    report = {'inputShape': list(shape), 'comparedWithShape': list(small_shape), 'precision': precision,
+              'maxAbsoluteError': float(error.max()), 'meanAbsoluteError': float(error.mean()), 'mismatchFraction': mismatch,
+              'maxAbsoluteErrorLimit': 0.25, 'meanAbsoluteErrorLimit': 0.01, 'mismatchFractionLimit': 0.01}
+    if error.max() > 0.25 or error.mean() > 0.01 or mismatch > 0.01:
+        raise EngineValidationError('larger-picture-mismatch', report)
+    return report
+
+
 REFERENCE_TIMEOUT = 60
 REFERENCE_INPUT_BUDGET = 128 * 1024 * 1024
 REFERENCE_OUTPUT_BUDGET = 256 * 1024 * 1024
@@ -382,8 +442,53 @@ def reference_output(source, input_name, output_name, data):
         return np.load(output, allow_pickle=False).astype(np.float32)
 
 
+def widen_bf16(model):
+    """Turn a model's BF16 tensors into FP32 ones of the same values, in place.
+
+    onnxruntime's CPU provider has no BF16 kernels (not even Pad), so a BF16
+    export can only be its own reference in FP32. Returns whether the model
+    had any.
+    """
+    import numpy as np
+    from onnx import TensorProto, AttributeProto, numpy_helper
+    bf16, fp32 = TensorProto.BFLOAT16, TensorProto.FLOAT
+    found = False
+
+    def tensor(item):
+        nonlocal found
+        if item.data_type != bf16: return
+        found = True
+        # Weights kept in a file beside the model, not read in yet.
+        if item.data_location == TensorProto.EXTERNAL: return
+        bits = np.frombuffer(item.raw_data, '<u2') if item.HasField('raw_data') else np.array(item.int32_data, np.int64).astype(np.uint16)
+        values = (bits.astype(np.uint32) << 16).view(np.float32).reshape(tuple(item.dims))
+        item.CopyFrom(numpy_helper.from_array(values, item.name))
+
+    def graph(value):
+        nonlocal found
+        for item in value.initializer: tensor(item)
+        for info in list(value.input) + list(value.output) + list(value.value_info):
+            if info.type.tensor_type.elem_type == bf16:
+                info.type.tensor_type.elem_type = fp32
+                found = True
+        for node in value.node:
+            for attr in node.attribute:
+                # Cast says its type in `to`, the random and Eye operators in `dtype`.
+                if attr.name in ('to', 'dtype') and attr.type == AttributeProto.INT and attr.i == bf16:
+                    attr.i = fp32
+                    found = True
+                elif attr.type == AttributeProto.TENSOR: tensor(attr.t)
+                elif attr.type == AttributeProto.GRAPH: graph(attr.g)
+                for item in attr.tensors: tensor(item)
+                for child in attr.graphs: graph(child)
+
+    graph(model.graph)
+    return found
+
+
 def reference_worker(request_file):
     import numpy as np
+    import onnx
     import onnxruntime as ort
     root = Path(request_file).parent
     request = json.loads(Path(request_file).read_text(encoding='utf8'))
@@ -391,7 +496,14 @@ def reference_worker(request_file):
     options.intra_op_num_threads = 2
     options.inter_op_num_threads = 1
     options.enable_cpu_mem_arena = False
-    session = ort.InferenceSession(request['source'], sess_options=options, providers=['CPUExecutionProvider'])
+    # Weights in files beside the model are read only when there is BF16 to widen.
+    source = request['source']
+    if widen_bf16(onnx.load(source, load_external_data=False)):
+        model = onnx.load(source)
+        widen_bf16(model)
+        source = model.SerializeToString()
+        del model
+    session = ort.InferenceSession(source, sess_options=options, providers=['CPUExecutionProvider'])
     data = np.load(root / 'input.npy', allow_pickle=False)
     if data.nbytes > REFERENCE_INPUT_BUDGET: raise RuntimeError('Reference input exceeds the byte budget.')
     output = session.run([request['output']], {request['input']: data})[0]
@@ -433,7 +545,9 @@ def validate_engine(engine_path, opts):
     for shape in sorted(set(tuple(s) for s in shapes)):
         n, channels, height, width = shape
         if n != 1 or channels != contract['inputs'][0]['shape'][1]: raise RuntimeError('Engine profile disagrees with the ONNX RGB contract.')
-        pattern = validation_pattern(channels // 3, height, width)
+        # Larger shapes get the first one's picture repeated, to be compared with it.
+        if not results: pattern = first = validation_pattern(channels // 3, height, width)
+        else: pattern = repeat_picture(first, height, width)
         # Read the exact planes supplied to TensorRT, after its I/O cast. The
         # original ONNX may expose FP32 while the built engine exposes FP16.
         fmt = vs.RGBH if input_type in ('datatype.half', 'float16') or contract['inputs'][0]['dtype'] == 10 else vs.RGBS
@@ -459,6 +573,12 @@ def validate_engine(engine_path, opts):
             accuracy['status'] = 'passed'
             accuracy['reference'] = 'onnxruntime-cpu'
             accuracy['samples'].append(report)
+            first_shape = shape
+        elif precision != 'fp32':
+            frame = output.get_frame(0)
+            actual = np.stack([np.asarray(frame[p], dtype=np.float32) for p in range(3)])[None]
+            accuracy['samples'].append(compare_larger_picture(actual, expected, shape, first_shape, precision))
+            accuracy['scope'] = 'every-profile-shape'
         results.append({'input': list(shape), 'output': [output.height, output.width]})
         del output, window
     return {'schema': SCHEMA, 'contract': contract, 'sourceRelative': os.path.relpath(opts['onnx'], Path(engine_path).parent), 'runtime': runtime_identity(), 'bindings': details,
@@ -563,7 +683,7 @@ def profile_range(binding):
     return ' or '.join(ranges) if ranges else 'an unknown range'
 
 
-def probed_model(clips, engine_path, streams):
+def probed_model(clips, engine_path, streams, **tiling):
     """Run an engine without a manifest, retrying once in the other float format.
 
     vstrt needs the engine's I/O type, which comes from the ONNX: an FP16
@@ -571,11 +691,11 @@ def probed_model(clips, engine_path, streams):
     """
     import vapoursynth as vs
     try:
-        return vs.core.trt.Model(clips, engine_path=str(engine_path), num_streams=streams)
+        return vs.core.trt.Model(clips, engine_path=str(engine_path), num_streams=streams, **tiling)
     except vs.Error as error:
         if 'bits per sample mismatch' not in str(error): raise
     fmt = vs.RGBS if clips[0].format.bits_per_sample == 16 else vs.RGBH
-    return vs.core.trt.Model([vs.core.resize.Point(c, format=fmt) for c in clips], engine_path=str(engine_path), num_streams=streams)
+    return vs.core.trt.Model([vs.core.resize.Point(c, format=fmt) for c in clips], engine_path=str(engine_path), num_streams=streams, **tiling)
 
 
 def load_model(clips, engine_path, streams, **_unused):
@@ -600,16 +720,30 @@ def load_model(clips, engine_path, streams, **_unused):
     multiple = descriptor.get('spatialMultiple', 1)
     if not isinstance(multiple, int) or not 1 <= multiple <= 256: raise RuntimeError('Invalid model spatial multiple in ' + str(engine_path) + '.')
     original = (first.width, first.height)
-    if first.width % multiple or first.height % multiple:
+    # A static engine built for exactly this size runs at it: TensorRT built
+    # it there, so the model takes that size, and padding would only send a
+    # size it refuses (a 1920x1080 engine sent 1920x1088). That is how a Resize
+    # to the engine's size, with or without Modulus, worked before 2.2.
+    fits_static = binding is not None and fixed_size(binding) == [len(clips) * 3, first.height, first.width]
+    if (first.width % multiple or first.height % multiple) and not fits_static:
         import vapoursynth as vs
         right, bottom = (-first.width) % multiple, (-first.height) % multiple
         clips = [edge_pad(vs.core, c, right, bottom) for c in clips]
     shape = [1, len(clips) * 3, clips[0].height, clips[0].width]
-    if binding is not None and not covers(binding, shape):
+    if binding is not None and not covers(binding, shape) and not tiles(binding, shape):
         if channels != shape[1]: raise RuntimeError('Configured temporal window disagrees with the engine. Reimport the model with automatic detection.')
         raise RuntimeError(f'This TensorRT engine accepts {profile_range(binding)} (width x height), but this stage sends {shape[3]}x{shape[2]}. '
                            'Pick an engine that covers this size in the model picker, build one, or resize before the model.')
-    output = raw_model(clips, engine_path, streams, manifest['bindings']) if manifest else probed_model(clips, engine_path, streams)
+    tiling = tile_options(binding, shape)
+    try:
+        output = raw_model(clips, engine_path, streams, manifest['bindings'], **tiling) if manifest else probed_model(clips, engine_path, streams)
+    except Exception as error:
+        # vstrt: "engine deserialization failed". The app reads this sentence
+        # (vapourSynthErrorFormatter.ts ENGINE_LOAD_MARKER) to name the engine
+        # and offer its rebuild, so keep its wording.
+        if 'deserializ' not in str(error).lower(): raise
+        raise RuntimeError('TensorRT could not load the engine ' + str(engine_path) + '. '
+                           'It was most likely built for another TensorRT version, GPU or driver. Rebuild it.') from error
     expected_scale = descriptor.get('scale')
     if expected_scale and (output.width != clips[0].width * expected_scale or output.height != clips[0].height * expected_scale):
         raise RuntimeError('The model output dimensions disagree with its catalog adapter. Keep the previous model and report this catalog entry.')

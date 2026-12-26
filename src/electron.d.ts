@@ -12,7 +12,7 @@ import type { ContainerTrack, ExternalFilePick, ExternalTrackProbed } from '../e
 import type { SettingsProfile as StoredSettingsProfile, ProfileSettings as StoredProfileSettings } from '../electron/settingsProfiles';
 import type { Capabilities } from '../electron/platform/capabilities';
 import type { ContractApi, EventApi, ImportModelParams, InitializeModelParams, ModelBuildResult, RendererTypedMethod, SyncResult } from '../electron/ipc/contract';
-import type { AlignProgress, Api3PluginUse, FilesBesideApp, ColorimetrySettings, EngineBuildStatus, GpuInfo, ModelBuildProgress, PluginDependencyProgress, SetupProgress, UpdateProgress, UpscaleProgress, VideoIndexProgress, VsMlrtProgress, GpuListResult, InstallResult, ModelFile, RocmMode, RocmSetting, RocmSettingResult, RocmStatus, VsMlrtVersionInfo, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread, TimelinePlan } from '../electron/ipc/types';
+import type { ChangedPackage, PackageVersionsResult, AlignProgress, Api3PluginUse, FilesBesideApp, ColorimetrySettings, EngineBuildStatus, GpuInfo, ModelBuildProgress, PluginDependencyProgress, SetupProgress, UpdateProgress, UpscaleProgress, VideoIndexProgress, VsMlrtProgress, GpuListResult, InstallResult, ModelFile, RocmMode, RocmSetting, RocmSettingResult, RocmStatus, VsMlrtVersionInfo, ModelMetadata, PreviewFrameResult, UninitializedModel, ValidateOnnxModelResult, PreviewLevels, PreviewOutput, PreviewSourceProps, PreviewSpread, TimelinePlan } from '../electron/ipc/types';
 
 export type ImportModelResult = ModelBuildResult;
 export type ModelInitProgress = ModelBuildProgress;
@@ -34,6 +34,8 @@ export type {
   ColorimetrySettings,
   GpuInfo,
   GpuListResult,
+  ChangedPackage,
+  PackageVersionsResult,
   RocmMode,
   RocmSetting,
   RocmSettingResult,
@@ -236,6 +238,8 @@ export interface Filter {
   backend?: FilterBackend;
   /** num_streams override for this AI model; unset inherits the app default. */
   numStreams?: number;
+  /** How much of this AI model's result is kept, 0 to 1; unset is 1, its full result. */
+  strength?: number;
   /** Values supplied to {{variable}} placeholders in this filter's code. */
   parameters?: FilterParameterValues;
   /** Public variables declared by the .vkfilter template. */
@@ -439,6 +443,7 @@ export interface WorkflowData {
     category?: string | string[];
     backend?: FilterBackend;
     numStreams?: number;
+    strength?: number;
     parameters?: FilterParameterValues;
     variables?: FilterVariables;
     editor?: FilterEditor;

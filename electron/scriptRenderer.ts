@@ -125,6 +125,11 @@ export interface Filter {
   backend?: FilterBackend;
   /** num_streams override for this AI model; unset inherits config.numStreams. */
   numStreams?: number;
+  /**
+   * How much of this AI model's result is kept, 0 to 1: the rest is the
+   * picture going into the step. Unset is 1, the model's full result.
+   */
+  strength?: number;
   /** Values supplied to declared {{variable}} placeholders in custom code. */
   parameters?: Record<string, string | number | boolean>;
   /** Declarations limit which placeholders can be rendered. */
@@ -230,6 +235,14 @@ function sanitizeNumStreams(value: unknown): number {
   if (value === undefined || value === null) return 1;
   if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 64) {
     throw new Error(`Invalid numStreams value: ${String(value)}`);
+  }
+  return value;
+}
+
+function sanitizeStrength(value: unknown): number {
+  if (value === undefined || value === null) return 1;
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0 || value > 1) {
+    throw new Error(`Invalid model strength: ${String(value)}`);
   }
   return value;
 }
@@ -833,6 +846,9 @@ export class ScriptRenderer {
     // Determine num_streams value (default 1: a second stream can fill VRAM and run slower)
     const callOptions = { numStreams: sanitizeNumStreams(numStreams), useFp32, platform: this.platform };
 
+    const { keep, mix } = this.strengthCode(filter);
+    code += keep;
+
     // Generate model inference code based on model type
     if (modelType === 'vsr') {
       // Use temporalFrames parameter or default to 5 for backward compatibility
@@ -844,16 +860,34 @@ export class ScriptRenderer {
       code += `_vk_centre = ${CLIP}\n`;
       code += this.paddedModelCall('_vk_window', modelFile, provider, callOptions);
       code += `${CLIP} = core.std.CopyFrameProps(${CLIP}, _vk_centre)\n`;
+      code += mix;
       code += mark('model');
       code += '\n';
     } else {
       code += '# Single-frame upscaling (non-temporal architecture)\n';
       code += this.paddedModelCall(CLIP, modelFile, provider, callOptions);
+      code += mix;
       code += mark('model');
       code += '\n';
     }
 
     return code + this.modelOutputCode(toYuv, mark);
+  }
+
+  /**
+   * Below full strength, the model's input is kept (`keep`, before the model)
+   * to mix back into its result (`mix`, after it), both still in RGB. At full
+   * strength nothing is written.
+   */
+  private strengthCode(filter: Filter): { keep: string; mix: string } {
+    const strength = sanitizeStrength(filter.strength);
+    if (strength >= 1) return { keep: '', mix: '' };
+    return {
+      keep: '_vk_model_source = clip\n',
+      mix: `# Model strength: ${Number((strength * 100).toFixed(2))}%, the rest is the picture going into the model\n`
+        + 'from vk_runtime import vk_model_strength\n'
+        + `clip = vk_model_strength(clip, _vk_model_source, ${strength})\n`,
+    };
   }
 
   /** The clip as the RGB a model takes, within 0 to 1. */
@@ -876,11 +910,14 @@ export class ScriptRenderer {
   /** A diffusion model's step: the same conversions around vk_diffusion's call. */
   private generateDiffusionCode(filter: Filter, matrix: string, primaries: string, transfer: string, toYuv: boolean, mark: (part: 'to-rgb' | 'model' | 'to-yuv') => string): string {
     const { scale, seed, color_match } = diffusionValues(filter.parameters);
+    const { keep, mix } = this.strengthCode(filter);
     return '# Diffusion Model\n'
       + this.modelInputCode('vs.RGBS', matrix, primaries, transfer)
       + mark('to-rgb')
+      + keep
       + 'import vk_diffusion as _vk_diffusion\n'
       + `clip = _vk_diffusion.upscale(clip, ${pyPath(filter.modelPath!, this.platform)}, scale=${scale}, seed=${seed}, color_match=${pyString(color_match)})\n`
+      + mix
       + mark('model') + '\n'
       + this.modelOutputCode(toYuv, mark);
   }
