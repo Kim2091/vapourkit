@@ -112,16 +112,18 @@ export function ModelEditDialog({
   const [form, setForm] = useState<ModelMetadataForm>(() => formFromModel(model));
   const [isSaving, setIsSaving] = useState(false);
   const isEngine = model.backend === 'tensorrt';
+  // Named by its catalog entry, and run one way only: its name, type and precision are not choices.
+  const isDiffusion = model.backend === 'diffusion';
   // What the ONNX was exported at, from its weights (the same check the engine builder makes).
   const [exportPrecisions, setExportPrecisions] = useState<Precision[] | null>(null);
   useEffect(() => {
-    if (isEngine) return;
+    if (isEngine || isDiffusion) return;
     let cancelled = false;
     window.electronAPI.validateOnnxModel(model.path)
       .then(result => { if (!cancelled && result.buildPrecisions) setExportPrecisions(result.buildPrecisions); })
       .catch(() => { /* every precision stays offered */ });
     return () => { cancelled = true; };
-  }, [isEngine, model.path]);
+  }, [isEngine, isDiffusion, model.path]);
   const savedPrecision: Precision = form.useFp32 ? 'fp32' : form.useBf16 ? 'bf16' : 'fp16';
   const precisions = editablePrecisions(model, backendId, exportPrecisions, savedPrecision);
   const allowsBf16 = precisions.includes('bf16');
@@ -214,6 +216,7 @@ export function ModelEditDialog({
           <input
             type="text"
             value={form.name}
+            disabled={isDiffusion}
             onChange={(e) => update({ name: e.target.value })}
             placeholder="Model name"
             className={FIELD}
@@ -234,7 +237,7 @@ export function ModelEditDialog({
           />
         </div>
 
-        <div className="grid grid-cols-2 gap-2">
+        {!isDiffusion && <div className="grid grid-cols-2 gap-2">
           <div>
             <label className={LABEL}>
               Model Type
@@ -275,7 +278,7 @@ export function ModelEditDialog({
               </>
             )}
           </div>
-        </div>
+        </div>}
 
         {form.modelType === 'vsr' && (
           <div>

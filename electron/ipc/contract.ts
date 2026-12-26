@@ -58,7 +58,7 @@ import type { ContainerTrack, ExternalFilePick } from '../mediaTracks';
 import type { SideChainAlignment } from '../chainGraph';
 import type { RepositoryEntry } from '../filterRepositoryTypes';
 import type { AvsImportResult, AvsPluginsState } from '../avsPluginsTypes';
-import type { ComponentSnapshot } from '../componentCatalog';
+import type { CatalogInstallProgress, ComponentSnapshot } from '../componentCatalog';
 import type { ProfileReport } from '../profileReport';
 import type { SettingsProfile } from '../settingsProfiles';
 import type { EngineStaleReason } from '../engineCatalog';
@@ -577,6 +577,7 @@ export const ipcContract = {
     experimental: z.boolean(),
     accepted: z.boolean(),
   }).strict()]))<{ message: string }>(),
+  cancelCatalogInstall: def('model-catalog-cancel', none)<void>(),
 } satisfies Record<string, IpcDef>;
 
 export type IpcContract = typeof ipcContract;
@@ -626,6 +627,7 @@ export const ipcEvents = {
   onPluginDependencyProgress: event<PluginDependencyProgress>('plugin-dependency-progress'),
   onModelInitProgress: event<ModelBuildProgress>('model-init-progress'),
   onModelImportProgress: event<ModelBuildProgress>('model-import-progress'),
+  onCatalogInstallProgress: event<CatalogInstallProgress>('model-catalog-progress'),
   onUpscaleProgress: event<UpscaleProgress>('upscale-progress'),
   onProfileProgress: event<ProfileProgress>('profile-progress'),
   onEngineBuildProgress: event<EngineBuildStatus>('engine-build-progress'),

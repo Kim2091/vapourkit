@@ -194,7 +194,7 @@ const referenceKey = (output: number, n: number) => `${output}:${n}`;
 /** The basename of a model path, without its extension. */
 function modelLabel(modelPath: string): string {
   const base = modelPath.split(/[\\/]/).pop() ?? modelPath;
-  return base.replace(/\.(onnx|engine)$/i, '');
+  return base.replace(/\.(onnx|engine|vkmodel)$/i, '');
 }
 
 /**

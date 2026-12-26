@@ -61,6 +61,20 @@ const CASES: Case[] = [
     }),
   },
   {
+    // A diffusion model before an ONNX one: RGB in between, as for any two
+    // models. The last one is turned down, so its input is mixed back in.
+    name: 'diffusion-model',
+    config: ({ video, models }) => ({
+      inputVideo: video,
+      defaultBackend: 'tensorrt',
+      filters: [
+        { ...model(0, `${models}diffusion/vosr2-1/VOSR2.vkmodel`), parameters: { scale: 3, seed: 7, color_match: 'off' } },
+        model(1, `${models}2x_model_fp16.engine`),
+        { ...model(2, `${models}diffusion/vosr2-1/VOSR2.vkmodel`), strength: 0.6 },
+      ],
+    }),
+  },
+  {
     name: 'ai-model-tensorrt',
     config: ({ video, models }) => ({
       inputVideo: video,

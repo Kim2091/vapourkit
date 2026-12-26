@@ -1,6 +1,7 @@
 import type { BackendId, FilterBackend, ModelFile } from '../electron.d';
 import { getBackendDescriptor, resolveFilterBackend } from './backends';
 import { onnxStemCandidates, parseEngineName, sizeFromTag, sizeLabel, stripEngineSuffix, type Dims, type EngineSize, type EngineStaleReason } from '../../electron/engineCatalog';
+import { DIFFUSION_EXTENSION, isDiffusionModel } from '../../electron/diffusionModels';
 import { pathKey } from './pathKey';
 
 // NOTE: ModelFile.backend describes the model FILE kind ('tensorrt' = built
@@ -22,6 +23,8 @@ export function filterModels(
   const backend = getBackendDescriptor(backendId);
 
   const filtered = models.filter(model => {
+    // Diffusion models run the same way whatever backend is picked.
+    if (model.backend === 'diffusion') return true;
     if (backend.requiresEngineBuild) {
       // Show engines + all ONNX (allows rebuilding)
       return model.backend === 'tensorrt' || model.backend === 'onnx';
@@ -152,6 +155,8 @@ export function getPortableModelName(modelPath: string): string {
   // precision its ONNX was already named for.
   if (/\.engine$/i.test(filename)) return stripEngineSuffix(filename.replace(/\.engine$/i, ''));
 
+  if (isDiffusionModel(filename)) return filename.slice(0, -DIFFUSION_EXTENSION.length);
+
   // An ONNX, or a name a profile saved: up to two precision suffixes
   // ("_fp16_fp16" from older engine builds).
   return filename.replace(/\.onnx$/i, '').replace(/_(fp16|fp32|bf16)(_(fp16|fp32|bf16))?$/i, '');
@@ -237,6 +242,7 @@ export function engineSourceOf(engine: Pick<ModelFile, 'path'> & { engine?: Mode
 export interface ModelGroup {
   /** The ONNX's path, or the engine's for an engine on its own. */
   key: string;
+  /** The ONNX, or a diffusion model's manifest, which has no engines to pick from. */
   onnx: ModelFile | null;
   /** Its engines, newest first. */
   engines: ModelFile[];
@@ -250,7 +256,7 @@ export function groupModels(models: readonly ModelFile[]): ModelGroup[] {
   const groups = new Map<string, ModelGroup>();
   const orphans: ModelGroup[] = [];
   for (const model of models) {
-    if (model.backend === 'onnx') groups.set(pathKey(model.path), { key: model.path, onnx: model, engines: [] });
+    if (model.backend !== 'tensorrt') groups.set(pathKey(model.path), { key: model.path, onnx: model, engines: [] });
   }
   for (const model of models) {
     if (model.backend !== 'tensorrt') continue;
@@ -401,6 +407,10 @@ export function engineStartProblem(
   defaultBackend: BackendId,
   videoSize: Dims | null,
 ): string | null {
+  // A diffusion model deleted while a step still uses it: say so before the render fails on it.
+  const gone = filters.find(filter => filter.enabled && filter.filterType === 'aiModel' && filter.modelPath
+    && isDiffusionModel(filter.modelPath) && !models.some(model => samePath(model.path, filter.modelPath!)));
+  if (gone) return `${getPortableModelName(gone.modelPath!)} is no longer installed. Install it again in Settings, Models, or pick another model for this step.`;
   const missing = findMissingEngineStep(filters, models, defaultBackend);
   if (missing) {
     const source = missing.onnx;
@@ -416,4 +426,20 @@ export function engineStartProblem(
   const size = model?.engine?.hasBuildRecord ? model.engine.size : null;
   if (!model || !size || engineTakesSize(size, videoSize)) return null;
   return `The step's ${engineSummary(model)} engine can't take ${videoSize.width}x${videoSize.height} video. Pick or build an engine that covers it.`;
+}
+
+/**
+ * The name of the first enabled diffusion model in these chains, or null.
+ *
+ * A diffusion model fills most of a graphics card on its own, so the preview
+ * and a render must not each hold a copy at the same time.
+ */
+export function diffusionModelIn(
+  chains: ReadonlyArray<ReadonlyArray<{ enabled: boolean; filterType: string; modelPath?: string }>>,
+): string | null {
+  for (const chain of chains) {
+    const step = chain.find(filter => filter.enabled && filter.filterType === 'aiModel' && isDiffusionModel(filter.modelPath));
+    if (step) return getPortableModelName(step.modelPath!);
+  }
+  return null;
 }

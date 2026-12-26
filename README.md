@@ -71,6 +71,7 @@ For advanced features like custom filters and workflows, see the [Vapourkit docu
 - **Custom VapourSynth Filters**: Write and chain custom video processing filters
 - **Templates & Workflows**: Save and share filter configurations (`.vkfilter`) and complete workflows (`.vkworkflow`)
 - **Custom Models**: Import your own ONNX models
+- **Diffusion Upscaling (experimental, NVIDIA only)**: VOSR2 rebuilds fine detail in low-quality video; install it from the model catalog in Settings. It is slow (about 2 to 3 frames per second for 480p at 2x on an RTX 5080) and needs about 5 GB of graphics memory and 14 GB of disk space
 - **Model Strength**: Turn a model down with a slider on its step, mixing its result with the picture going into it
 - **TensorRT Engines**: Build engines for the video sizes you need (up to 1080p, up to 4K, one fixed size, or your own range), switch between them from the model picker, and rebuild any that are out of date for this PC
 
