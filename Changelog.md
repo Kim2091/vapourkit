@@ -39,6 +39,11 @@
 - If MIGraphX was your default backend, it switches to DirectML, and a message says so once. A step set to MIGraphX runs on DirectML, and its backend menu says so. The settings page explains why MIGraphX is missing. The MIGraphX runtime the app downloaded (383 MB) is deleted at the next launch.
 - When VapourSynth closes because a plugin can't find a DLL it needs, or finds the wrong version of it (Windows errors 0xC06D007E and 0xC06D007F), the preview and the render now say so in plain words and name the backend in use. Before, the preview showed only "Preview session exited (code 3228369023)". A render could blame an unrelated plugin instead, such as hysteresis.dll.
 
+### Linux: installing plugins no longer fills up /tmp
+- **Fixed:** on Fedora and other distributions that keep `/tmp` in memory, installing the plugins on an NVIDIA PC could stop while downloading TensorRT, with "Connection interrupted while downloading" or "Disk quota exceeded". The download needs almost 8 GB of temporary space. It now goes to a folder in Vapourkit's data folder, which is removed after the install.
+- The space check before an install looks at that drive, and asks for the space the TensorRT download really needs.
+- An install stopped by a disk quota now says that the space ran out, instead of only that it failed.
+
 ## 2.2.0
 
 ### Profiles: switch between quality setups in one click

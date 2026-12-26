@@ -130,6 +130,8 @@ describe('classifyInstallError: one sample per kind', () => {
       'ERROR: There is not enough space on the disk.\nArchives with Errors: 1',
       "OSError: [WinError 112] There is not enough space on the disk: 'C:\\\\tmp\\\\x'",
       "Error: ENOSPC: no space left on device, write",
+      'ERROR: Could not install packages due to an OSError: [Errno 122] Disk quota exceeded',
+      "Error: EDQUOT: disk quota exceeded, write",
     ]) {
       expect(classifyInstallError(output).kind).toBe('disk-full');
     }

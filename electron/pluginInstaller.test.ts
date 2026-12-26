@@ -21,6 +21,8 @@ vi.mock('./constants', () => ({
     SITE_PACKAGES: 'C:\\vk\\data\\vapoursynth-portable\\Lib\\site-packages',
     PLUGINS: 'C:\\vk\\data\\vapoursynth-portable\\Lib\\site-packages\\vapoursynth\\plugins',
     PIP_CACHE: 'C:\\vk\\data\\pip-cache',
+    // Under a file, so it can never be made: these tests run no real pip.
+    PIP_TEMP: '/dev/null/pip-temp',
     FILTER_TEMPLATES: 'C:\\vk\\data\\config\\filter-templates',
   },
   PIP_NETWORK_ARGS: [],

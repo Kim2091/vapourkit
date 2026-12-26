@@ -62,6 +62,9 @@ const RULES: Rule[] = [
       /\[Errno 28\]/,
       /No space left on device/i,
       /\bENOSPC\b/,
+      // A per-user limit, such as the one systemd puts on /tmp (Linux errno 122)
+      /Disk quota exceeded/i,
+      /\bEDQUOT\b/,
       /not enough space on the disk/i,
       /\[WinError 112\]/,
     ],
@@ -326,7 +329,7 @@ function summaryFor(
   const linux = platform === 'linux';
   switch (kind) {
     case 'disk-full':
-      if (linux) return `${failed} because the drive holding Vapourkit's data folder (or the temporary folder, usually /tmp) is full. Free up at least 10 GB and retry.`;
+      if (linux) return `${failed} because the drive holding Vapourkit's data folder (or the temporary folder, usually /tmp) is full or has reached your user's limit. Free up at least 10 GB and retry.`;
       return `${failed} because the drive holding Vapourkit's data folder (or Windows' temporary folder, usually on C:) is full. Free up at least 10 GB and retry.`;
     case 'access-denied':
       if (linux) return `${failed} because the system denied access to a file. Check that Vapourkit's data folder belongs to you and is writable, close any other Vapourkit window and running vspipe, and retry.`;
