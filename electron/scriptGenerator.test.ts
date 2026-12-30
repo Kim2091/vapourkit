@@ -327,7 +327,7 @@ describe('inference backend selection', () => {
     expect(script).toMatch(/_vk_sys\.path\.insert\(0, ".*\/data\/config"\)/);
     expect(script).toContain('import vk_runtime\n');
     expect(script).toContain('from vk_runtime import vk_backend, vk_device_id, vk_migx_model, vk_paired_by_time, vk_reference_video, vk_open_video, vk_conform, vk_stage_missing');
-    expect(script).toContain('vk_runtime.configure(VK_BACKEND, {"tensorrt": "TRT", "directml": "ORT_DML", "ncnn": "NCNN_VK", "migraphx": "MIGX"}, VK_BUILD_ENV,');
+    expect(script).toContain('vk_runtime.configure(VK_BACKEND, {"tensorrt": "TRT", "directml": "ORT_DML", "coreml": "ORT_COREML", "ncnn": "NCNN_VK", "migraphx": "MIGX"}, VK_BUILD_ENV,');
     expect(script.indexOf('vk_runtime.configure(')).toBeLessThan(script.indexOf('# Custom Filter: CAS Sharpen'));
     expect(script.indexOf('original_clip = clip')).toBeLessThan(script.indexOf('import vk_runtime'));
   });

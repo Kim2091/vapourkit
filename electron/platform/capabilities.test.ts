@@ -11,6 +11,14 @@ describe('capabilitiesFor', () => {
       withdrawnBackends: getWithdrawnBackends('win32'),
       pythonVenv: false,
       bundledVideoCompare: true,
+      videoEncoders: ['software', 'nvidia', 'amd', 'intel'],
+    });
+  });
+
+  it('describes the Mac build', () => {
+    expect(capabilitiesFor('darwin')).toMatchObject({
+      pathsCaseSensitive: false, backends: ['coreml', 'ncnn'], defaultBackend: 'coreml', pythonVenv: true, bundledVideoCompare: false,
+      videoEncoders: ['software', 'apple'],
     });
   });
 

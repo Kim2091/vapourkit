@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### macOS test builds (Apple Silicon)
+- Vapourkit can be built for Macs with an M1 or newer and macOS 15 or newer. Setup installs its own Python, VapourSynth, FFmpeg and plugins, as on Linux.
+- New backend **CoreML**, the default on a Mac. It runs ONNX models on the Mac's GPU and Neural Engine. NCNN Vulkan is the second choice. TensorRT and VOSR2 need an NVIDIA GPU and are not offered.
+- New encoder **Apple (VideoToolbox)** for H.264 and HEVC.
+- `--self-test-models`, together with `--self-test`, installs the plugins, runs every bundled model on each backend, and compares the picture with the same model on the processor.
+
 ### VOSR2: a diffusion upscaler that rebuilds fine detail (NVIDIA only, experimental)
 - [VOSR2](https://huggingface.co/CSWRY/VOSR) is the first diffusion model in Vapourkit. It invents believable detail where the source has little, such as hair, skin and fabric in low-quality video. Install it from the model catalog in Settings with **Show experimental models** on. The download is 7.0 GB from Hugging Face, and setting it up needs about 14 GB of free disk space.
 - It is much slower than the other models: about 2 to 3 frames per second for 480p at 2x on an RTX 5080, and it uses about 5 GB of graphics memory.

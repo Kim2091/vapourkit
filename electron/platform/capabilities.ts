@@ -8,6 +8,7 @@
 // import modules that import nothing of their own.
 
 import { getBackendsForPlatform, getDefaultBackendForPlatform, getWithdrawnBackends, type BackendId } from '../providers/descriptors';
+import type { Encoder } from '../ffmpegConfig';
 import type { Platform } from './types';
 
 export interface Capabilities {
@@ -22,16 +23,20 @@ export interface Capabilities {
   pythonVenv: boolean;
   /** Setup installs the video-compare tool; elsewhere it is found on PATH. */
   bundledVideoCompare: boolean;
+  /** The video encoders the simple controls offer. */
+  videoEncoders: Encoder[];
 }
 
 export function capabilitiesFor(platform: Platform): Capabilities {
   const windows = platform === 'win32';
   return {
-    pathsCaseSensitive: !windows,
+    // A Mac's disk ignores case unless it was formatted otherwise.
+    pathsCaseSensitive: platform === 'linux',
     backends: getBackendsForPlatform(platform).map(backend => backend.id),
     defaultBackend: getDefaultBackendForPlatform(platform),
     withdrawnBackends: getWithdrawnBackends(platform),
     pythonVenv: !windows,
     bundledVideoCompare: windows,
+    videoEncoders: platform === 'darwin' ? ['software', 'apple'] : ['software', 'nvidia', 'amd', 'intel'],
   };
 }

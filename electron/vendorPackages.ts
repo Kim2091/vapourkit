@@ -50,7 +50,8 @@ export function getBackendsForVendor(vendor: GpuVendor, platform: NodeJS.Platfor
     if (vendor === 'nvidia') return ['tensorrt', 'directml', 'ncnn'];
     return ['directml', 'ncnn'];
   }
-  // macOS and other platforms are not supported yet; never treat them as Linux.
+  if (platform === 'darwin') return ['coreml', 'ncnn'];
+  // Other platforms are not supported; never treat them as Linux.
   return [];
 }
 
@@ -139,6 +140,7 @@ const VSJETPACK_CAP = '<3';
 export function getPypiPackages(vendor: GpuVendor, platform: NodeJS.Platform = HOST): string[] {
   const isNvidia = vendor === 'nvidia';
   const isLinux = platform === 'linux';
+  const isMac = platform === 'darwin';
   return [
     VAPOURSYNTH_PIP_SPEC,
     // Included in launch-time requirement reconciliation as well as fresh installs.
@@ -149,7 +151,8 @@ export function getPypiPackages(vendor: GpuVendor, platform: NodeJS.Platform = H
     // Off NVIDIA it is installed without its TensorRT dependencies instead;
     // see getNoDepsPackages.
     ...(isNvidia ? [VS_UNDISTORT_SPEC] : []),
-    'vs_grain',
+    // Needs vapoursynth-vszipcu, which has no Mac build
+    ...(isMac ? [] : ['vs_grain']),
     // Only a .dev release exists on PyPI so far; a bare name would not match it
     'vs_tiletools>=1.0.0.dev0',
     // The tensorrt extra is CUDA-only; the plain package works everywhere else
@@ -162,7 +165,7 @@ export function getPypiPackages(vendor: GpuVendor, platform: NodeJS.Platform = H
     // wnnm and nlm-cuda only publish API 3 Linux builds, which R80+ refuses
     // and Linux has no bridge for (see removeLinuxApi3Plugins). No bundled
     // Linux template uses either.
-    ...(isLinux ? [] : ['vapoursynth-wnnm']),
+    ...(isLinux || isMac ? [] : ['vapoursynth-wnnm']),
     // KNLMeansCL's CUDA build. Off NVIDIA the "NLM Denoise" template runs on
     // nlm-ispc (shipped by vsjetpack 2.x's denoise extra, part of [full]); only
     // the "NLM Denoise _CUDA_" template is NVIDIA-only, and Windows-only.
@@ -183,7 +186,8 @@ export function getPypiPackages(vendor: GpuVendor, platform: NodeJS.Platform = H
     // timecube's default interpolation is trilinear like ours; its interp=1
     // is tetrahedral and deliberately not used, or the render would change
     // depending on which plugin happened to be installed.
-    'vapoursynth-timecube',
+    // No Mac build: Apply LUT uses its akarin fallback there.
+    ...(isMac ? [] : ['vapoursynth-timecube']),
     // Needed by the bundled (non-PyPI) vs_deepdeinterlace scripts
     'positional-encodings',
     'einops',

@@ -1,6 +1,6 @@
 // electron/pythonEnv/managedPython.ts
 //
-// The Python the Linux venv is built from: a standalone CPython that uv
+// The Python the Linux and macOS venv is built from: a standalone CPython that uv
 // downloads into the data folder, rather than whatever the host has.
 //
 // With the host's Python, every distribution brought its own version (3.12 to
@@ -21,12 +21,17 @@ import { downloadToFile } from '../download';
 import { logger } from '../logger';
 import { PYTHON_VERSION } from '../constants';
 import { runCommand } from '../utils';
+import { HOST } from '../platform/host';
 
 export const UV_VERSION = '0.13.10';
 
-/** Release assets by Node architecture. The musl build is static, so it runs on any distribution. */
-const UV_ASSETS: Partial<Record<NodeJS.Architecture, { name: string; sha256: string }>> = {
-  x64: {
+/** Release assets by platform and Node architecture. The musl build is static, so it runs on any distribution. */
+const UV_ASSETS: Partial<Record<string, { name: string; sha256: string }>> = {
+  'darwin-arm64': {
+    name: 'uv-aarch64-apple-darwin',
+    sha256: 'e419bf07533bdbf48795fc793601c834dd79db57a8c49ce8e25cfe3a8639958d',
+  },
+  'linux-x64': {
     name: 'uv-x86_64-unknown-linux-musl',
     sha256: '5597970380083a340b7983af05a84824b4db1c62b7059c796935b7fd6dc95fd2',
   },
@@ -56,8 +61,8 @@ export function managedPythonPaths(dataDir: string): ManagedPythonPaths {
 }
 
 /** The uv release asset for `arch`, or null where Vapourkit has none pinned. */
-export function uvAssetFor(arch: NodeJS.Architecture): { url: string; dir: string; sha256: string } | null {
-  const asset = UV_ASSETS[arch];
+export function uvAssetFor(arch: NodeJS.Architecture, platform: NodeJS.Platform = HOST): { url: string; dir: string; sha256: string } | null {
+  const asset = UV_ASSETS[`${platform}-${arch}`];
   if (!asset) return null;
   return {
     url: `https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/${asset.name}.tar.gz`,

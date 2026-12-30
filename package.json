@@ -19,7 +19,8 @@
         "preview": "vite preview",
         "test": "vitest run",
         "test:watch": "vitest",
-        "test:electron": "vitest run -c vitest.config.electron.ts"
+        "test:electron": "vitest run -c vitest.config.electron.ts",
+        "build:mac": "npm run build && electron-builder --mac dmg zip --arm64 --publish never"
     },
     "keywords": [
         "video",
@@ -106,8 +107,6 @@
             "include/python-env/lock/*.txt",
             "package.json",
             "!data/**/*",
-            "!node_modules/onnxruntime-node/bin/*/darwin/**",
-            "!node_modules/onnxruntime-node/bin/*/*/arm64/**",
             "!node_modules/onnxruntime-node/bin/*/**/libonnxruntime_providers_cuda.so",
             "!node_modules/onnxruntime-node/bin/*/**/libonnxruntime_providers_tensorrt.so",
             "!node_modules/onnxruntime-node/bin/*/**/DirectML.dll",
@@ -155,7 +154,9 @@
             "icon": "build/icon.ico",
             "files": [
                 "dist/**/*",
-                "!node_modules/onnxruntime-node/bin/*/linux/**"
+                "!node_modules/onnxruntime-node/bin/*/linux/**",
+                "!node_modules/onnxruntime-node/bin/*/darwin/**",
+                "!node_modules/onnxruntime-node/bin/*/*/arm64/**"
             ],
             "artifactName": "Vapourkit-${version}-${name}.${ext}"
         },
@@ -182,7 +183,9 @@
             "icon": "build/icon.svg",
             "files": [
                 "dist/**/*",
-                "!node_modules/onnxruntime-node/bin/*/win32/**"
+                "!node_modules/onnxruntime-node/bin/*/win32/**",
+                "!node_modules/onnxruntime-node/bin/*/darwin/**",
+                "!node_modules/onnxruntime-node/bin/*/*/arm64/**"
             ],
             "executableName": "vapourkit",
             "syncDesktopName": true,
@@ -195,6 +198,35 @@
                 }
             },
             "artifactName": "Vapourkit-${version}-${arch}.${ext}"
+        },
+        "mac": {
+            "target": [
+                {
+                    "target": "dmg",
+                    "arch": [
+                        "arm64"
+                    ]
+                },
+                {
+                    "target": "zip",
+                    "arch": [
+                        "arm64"
+                    ]
+                }
+            ],
+            "category": "public.app-category.video",
+            "icon": "build/icon.png",
+            "minimumSystemVersion": "15.0",
+            "identity": "-",
+            "hardenedRuntime": false,
+            "gatekeeperAssess": false,
+            "files": [
+                "dist/**/*",
+                "!node_modules/onnxruntime-node/bin/*/linux/**",
+                "!node_modules/onnxruntime-node/bin/*/win32/**",
+                "!node_modules/onnxruntime-node/bin/*/darwin/x64/**"
+            ],
+            "artifactName": "Vapourkit-${version}-mac-${arch}.${ext}"
         }
     },
     "allowScripts": {

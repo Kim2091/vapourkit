@@ -10,6 +10,7 @@
 
 - **Windows:** TensorRT for NVIDIA GPUs, DirectML for AMD/Intel/NVIDIA GPUs, and NCNN Vulkan. MIGraphX is not available on Windows: the Windows build of its AMD runtime fails before it can run a model.
 - **Linux:** NCNN Vulkan on GPUs with a working Vulkan driver, TensorRT on NVIDIA GPUs with a compatible CUDA/TensorRT stack, and MIGraphX on AMD GPUs with ROCm installed. DirectML is Windows-only.
+- **macOS (test builds):** CoreML and NCNN Vulkan on Apple Silicon Macs. See [macOS](#macos-apple-silicon-test-builds).
 
 ![Vapourkit v2.0.0 interface](assets/vapourkit-cover.png)
 
@@ -77,12 +78,25 @@ For advanced features like custom filters and workflows, see the [Vapourkit docu
 
 ### Model Support
 
+
+#### macOS (Apple Silicon, test builds)
+
+Needs an Apple Silicon Mac (M1 or newer) with macOS 15 or newer. Intel Macs are not supported.
+
+1. Open the DMG and drag Vapourkit into **Applications**.
+2. Open it once. macOS says it can't check the app, because the test builds are not registered with Apple. Close that message, open **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
+3. Click **Start Setup**.
+
+If macOS says the app is damaged, run `xattr -dr com.apple.quarantine /Applications/Vapourkit.app` in Terminal and open it again.
+
+Models run through CoreML by default, or NCNN Vulkan. TensorRT engines and VOSR2 need an NVIDIA GPU and are not available. H.264 and HEVC can be encoded with Apple's hardware encoder (**Encoder → Apple (VideoToolbox)**). FFmpeg is [Jellyfin's portable build](https://github.com/jellyfin/jellyfin-ffmpeg), which has the regular SVT-AV1 instead of SVT-AV1-Essential. The FGrain filter is missing, because a plugin it needs has no Mac version. Everything is stored in `~/Library/Application Support/vapourkit-gui/data`; delete that folder and the app to remove Vapourkit. Updates are installed by hand.
+
 See the [Vapourkit documentation](https://www.vapourkit.app/introduction/) for included models, custom model requirements, and model licensing details.
 
 ## System Requirements
 
 ### Requirements
-- **OS**: Windows 10/11 (x64), or an x86_64 glibc-based Linux distribution running the AppImage
+- **OS**: Windows 10/11 (x64), or an x86_64 glibc-based Linux distribution running the AppImage. Test builds: macOS 15 or newer on Apple Silicon
 - **RAM**: 8 GB or more recommended
 - **Storage**: 15 GB free to install on NVIDIA, 10 GB on other GPUs; 25 GB recommended, since TensorRT engines built with use add up to several GB
 - **GPU**:

@@ -1,5 +1,7 @@
 // electron/ffmpegSettingsManager.ts
 import { logger } from './logger';
+import { ffmpegArgsFor } from './ffmpegConfig';
+import { HOST } from './platform/host';
 import type { ConfigManager } from './configManager';
 import { DEFAULT_FFMPEG_ARGS } from './configManager';
 import { splitArgs, type EncodingMode, type SimpleEncoding } from './encodingSettings';
@@ -34,7 +36,7 @@ export class FFmpegSettingsManager {
    * Parses a string of ffmpeg arguments into an array. Quoted values stay one argument.
    */
   private static parseArgsString(argsString: string): string[] {
-    return splitArgs(argsString);
+    return splitArgs(ffmpegArgsFor(argsString, HOST));
   }
 
   private static readonly DEFAULT_CONFIG: FFmpegConfig = {

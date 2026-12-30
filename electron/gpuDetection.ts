@@ -11,11 +11,12 @@
 // needs no child process and works cross-platform.
 
 import { logger } from './logger';
+import { HOST } from './platform/host';
 import { probeNvidiaSmi, type NvidiaSmiResult } from './utils';
 
-export type GpuVendor = 'nvidia' | 'amd' | 'intel' | 'unknown';
+export type GpuVendor = 'nvidia' | 'amd' | 'intel' | 'apple' | 'unknown';
 
-const GPU_VENDORS: readonly GpuVendor[] = ['nvidia', 'amd', 'intel', 'unknown'];
+const GPU_VENDORS: readonly GpuVendor[] = ['nvidia', 'amd', 'intel', 'apple', 'unknown'];
 
 /** PCI vendor IDs of the GPU vendors we install different package sets for. */
 const PCI_VENDOR_IDS: Record<number, GpuVendor> = {
@@ -118,6 +119,9 @@ export async function detectGpuVendor(previous?: GpuVendor): Promise<GpuVendor> 
   if (override) {
     logger.warn(`Ignoring VAPOURKIT_FORCE_GPU_VENDOR='${override}' (expected one of ${GPU_VENDORS.join(', ')})`);
   }
+
+  // Only Apple Silicon Macs are supported, and those have one GPU.
+  if (HOST === 'darwin') return 'apple';
 
   const smi = await probeNvidiaSmi();
   if (smi === 'yes') return 'nvidia';

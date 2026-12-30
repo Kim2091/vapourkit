@@ -3,8 +3,8 @@ import { Info } from 'lucide-react';
 import type { BackendId, GpuInfo, GpuListResult } from '../electron.d';
 import { BACKENDS } from '../utils/backends';
 
-/** The API each backend numbers GPUs in (include/vk_gpus.py). */
-const BACKEND_API: Record<BackendId, keyof Pick<GpuInfo, 'cuda' | 'dxgi' | 'vulkan' | 'hip'>> = {
+/** The API each backend numbers GPUs in (include/vk_gpus.py). CoreML picks the device itself. */
+const BACKEND_API: Record<Exclude<BackendId, 'coreml'>, keyof Pick<GpuInfo, 'cuda' | 'dxgi' | 'vulkan' | 'hip'>> = {
   tensorrt: 'cuda',
   directml: 'dxgi',
   ncnn: 'vulkan',
@@ -42,7 +42,7 @@ export const GpuSettingsSection = memo(({ onChanged }: { onChanged?: () => void 
   const selected = result?.selected ?? null;
   const missing = result?.choice && selected === null ? result.choice.name : null;
   const gpu = selected !== null ? gpus[selected] : undefined;
-  const unusable = gpu ? BACKENDS.filter(backend => gpu[BACKEND_API[backend.id]] === null) : [];
+  const unusable = gpu ? BACKENDS.filter(({ id }) => id !== 'coreml' && gpu[BACKEND_API[id]] === null) : [];
 
   let note: string;
   if (result?.error) note = result.error;

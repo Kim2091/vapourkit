@@ -17,6 +17,7 @@ import {
   getEncoderShortName,
   getPresetDisplayName,
   getQualityLabel,
+  qualityRisesWithValue,
   getQualityStep,
 } from '../../electron/ffmpegConfig';
 import {
@@ -154,7 +155,10 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
   const crfRange = getRecommendedCrfRange(config.codec, config.encoder);
   const qualityStep = getQualityStep(config.codec, config.encoder);
   const essentialAv1 = isEssentialAv1(config);
-  const availableEncoders = getAvailableEncoders(config.codec);
+  // A setting from another system keeps showing its encoder until it is changed.
+  const offered = window.electronAPI?.capabilities?.videoEncoders;
+  const availableEncoders = getAvailableEncoders(config.codec).filter(encoder => !offered || offered.includes(encoder) || encoder === config.encoder);
+  const risingQuality = qualityRisesWithValue(config.encoder);
 
   return (
     <Section
@@ -366,7 +370,7 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
             )}
 
             {/* Preset Selection (not for ProRes) */}
-            {supportsPreset(config.codec) && (
+            {supportsPreset(config.codec, config.encoder) && (
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <label className="text-[10px] font-display font-semibold uppercase tracking-[0.09em] text-ink-500">
@@ -464,9 +468,9 @@ export const OutputSettingsPanel = memo<OutputSettingsPanelProps>(({
                   className="w-full h-2 bg-ink-900 rounded-lg appearance-none cursor-pointer accent-accent-500 disabled:opacity-50"
                 />
                 <div className="flex justify-between text-[10.5px] text-ink-500 mt-1">
-                  <span>Best ({crfRange.min})</span>
+                  <span>{risingQuality ? 'Smaller file' : 'Best'} ({crfRange.min})</span>
                   <span>Default ({crfRange.default})</span>
-                  <span>Smaller file ({crfRange.max})</span>
+                  <span>{risingQuality ? 'Best' : 'Smaller file'} ({crfRange.max})</span>
                 </div>
                 {essentialAv1 && (
                   <p className="text-[10.5px] text-ink-500 mt-1">

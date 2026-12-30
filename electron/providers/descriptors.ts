@@ -12,8 +12,8 @@
 // filtering, import modal options, script generation, plugin install — is
 // driven by this metadata and the provider module. No other files need edits.
 
-export type BackendId = 'tensorrt' | 'directml' | 'ncnn' | 'migraphx'; // future: | 'openvino'
-export type BackendPlatform = 'win32' | 'linux';
+export type BackendId = 'tensorrt' | 'directml' | 'coreml' | 'ncnn' | 'migraphx'; // future: | 'openvino'
+export type BackendPlatform = 'win32' | 'linux' | 'darwin';
 
 /** Sentinel for per-filter backend selection: inherit the app-level default. */
 export type FilterBackend = BackendId | 'auto';
@@ -93,8 +93,21 @@ export const BACKENDS: readonly BackendDescriptor[] = [
     vsmlrtBackendAttr: 'ORT_DML',
   },
   {
+    id: 'coreml',
+    supportedPlatforms: ['darwin'],
+    label: 'CoreML',
+    shortLabel: 'CML',
+    description: 'ONNX Runtime with Apple CoreML: runs models on the Mac\'s GPU and Neural Engine. Parts of a model CoreML cannot run use the processor.',
+    requiresEngineBuild: false,
+    runsOnnxDirectly: true,
+    importPrecisions: ['fp16', 'fp32'],
+    supportsShapes: false,
+    supportsCustomBuildParams: false,
+    vsmlrtBackendAttr: 'ORT_COREML',
+  },
+  {
     id: 'ncnn',
-    supportedPlatforms: ['win32', 'linux'],
+    supportedPlatforms: ['win32', 'linux', 'darwin'],
     label: 'NCNN Vulkan',
     shortLabel: 'NCNN',
     description: 'NCNN with Vulkan provides cross-platform GPU inference. On Windows, DirectML is preferred for AMD and Intel GPUs.',
@@ -168,6 +181,9 @@ export function getDefaultBackendForPlatform(platform: string): BackendId {
       return 'tensorrt';
     case 'linux':
       return 'ncnn';
+    case 'darwin':
+      // NCNN's ONNX import cannot load 7 of the 12 bundled models.
+      return 'coreml';
     default:
       throw new Error(`Unsupported platform for inference backends: ${platform}`);
   }

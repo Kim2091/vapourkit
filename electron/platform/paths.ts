@@ -12,7 +12,7 @@
 // install into per-plugin subfolders there; bundled extra DLLs go in its root).
 
 import * as path from 'path';
-import { exe, type Platform } from './types';
+import { exe, sharedLib, type Platform } from './types';
 
 export interface PathsOptions {
   /**
@@ -36,8 +36,8 @@ export interface DataDirInputs {
 
 /**
  * The data folder. Windows keeps its portable data folder beside the
- * executable. AppImages are mounted read-only, so packaged Linux builds use
- * Electron's writable per-user data directory instead. A development run
+ * executable. AppImages are mounted read-only and a Mac app must not write
+ * into its own bundle, so packaged Linux and macOS builds use Electron's writable per-user data directory instead. A development run
  * keeps it in the checkout.
  */
 export function dataDirFor(platform: Platform, inputs: DataDirInputs): string {
@@ -98,11 +98,11 @@ export function createPaths(platform: Platform, dataDir: string, options: PathsO
     // The plain "ort" folder is removed post-install when the CUDA build is
     // present (see applyPluginCompatibilityFixes), so ORT checks must accept both.
     // (BestSource keeps its lib prefix on Windows too.)
-    get BESTSOURCE_DLL(): string { return p.join(this.PLUGINS, win ? 'libbestsource.dll' : 'libbestsource.so'); },
-    get ORT_PLUGIN_DLL(): string { return p.join(this.PLUGINS, 'ort', win ? 'vsort.dll' : 'libvsort.so'); },
-    get ORT_CUDA_PLUGIN_DLL(): string { return p.join(this.PLUGINS, 'ort-cuda', win ? 'vsort.dll' : 'libvsort.so'); },
-    get NCNN_PLUGIN_DLL(): string { return p.join(this.PLUGINS, win ? 'vsncnn.dll' : 'libvsncnn.so'); },
-    get TRT_PLUGIN_DLL(): string { return p.join(this.PLUGINS, 'trt', win ? 'vstrt.dll' : 'libvstrt.so'); },
+    get BESTSOURCE_DLL(): string { return p.join(this.PLUGINS, win ? 'libbestsource.dll' : sharedLib(platform, 'bestsource')); },
+    get ORT_PLUGIN_DLL(): string { return p.join(this.PLUGINS, 'ort', sharedLib(platform, 'vsort')); },
+    get ORT_CUDA_PLUGIN_DLL(): string { return p.join(this.PLUGINS, 'ort-cuda', sharedLib(platform, 'vsort')); },
+    get NCNN_PLUGIN_DLL(): string { return p.join(this.PLUGINS, sharedLib(platform, 'vsncnn')); },
+    get TRT_PLUGIN_DLL(): string { return p.join(this.PLUGINS, 'trt', sharedLib(platform, 'vstrt')); },
     // Windows: app-installed from the GitHub release into plugins\migx, beside the
     // vsmlrt-hip runtime folder vsmigx.dll preloads from. Linux: the pip wheel
     // drops libvsmigx.so straight into the plugins root.

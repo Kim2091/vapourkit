@@ -17,11 +17,17 @@
 // DT_RPATH $ORIGIN/../lib, which is searched before LD_LIBRARY_PATH, so
 // neither picks up another FFmpeg's libraries.
 //
+// macOS has no build there. It gets Jellyfin's portable build, static and
+// pinned the same way (MAC_BUILD): it has Apple's hardware encoders
+// (VideoToolbox), and mainline SVT-AV1 instead of Essential, which
+// ffmpegArgsFor (ffmpegConfig.ts) translates the speed setting for.
+//
 // To move to a newer build, change FFMPEG_BUILD and both assets' names and
 // checksums (checksums.sha256 in the release), then run the gated media tests
 // against it. An install whose marker names another build is replaced at the
 // next launch (FFmpegManager.ensureCurrent).
 
+import { HOST } from './platform/host';
 import type { Platform } from './platform/types';
 
 export interface FfmpegAsset {
@@ -33,14 +39,15 @@ export interface FfmpegAsset {
   /** Size in bytes, for messages and the disk-space estimate. */
   bytes: number;
   kind: 'zip' | 'tar.xz';
+  /** ffmpeg and ffprobe lie at the archive's root instead of in <folder>/bin. */
+  flat?: boolean;
 }
 
 const REPOSITORY = 'https://github.com/nekotrix/FFmpeg-Builds-SVT-AV1-Essential';
 const RELEASE = 'autobuild-2026-11-24-01-48';
 const VERSION = 'n9.0.2-63-gb516886591';
 
-/** What an installed build is recognised by (the marker file in data/ffmpeg). */
-export const FFMPEG_BUILD = {
+const ESSENTIAL_BUILD = {
   id: `nekotrix-svt-av1-essential/${RELEASE}/${VERSION}`,
   /** FFmpeg's own version string (ffmpeg -version). */
   version: VERSION,
@@ -48,7 +55,24 @@ export const FFMPEG_BUILD = {
   svtAv1: 'SVT-AV1-Essential v4.3.1',
   repository: REPOSITORY,
   release: RELEASE,
-} as const;
+};
+
+const MAC_REPOSITORY = 'https://github.com/jellyfin/jellyfin-ffmpeg';
+const MAC_VERSION = '8.1.4-1';
+const MAC_BUILD: typeof ESSENTIAL_BUILD = {
+  id: `jellyfin-ffmpeg/${MAC_VERSION}/macarm64`,
+  version: `${MAC_VERSION}-Jellyfin`,
+  svtAv1: 'SVT-AV1',
+  repository: MAC_REPOSITORY,
+  release: `v${MAC_VERSION}`,
+};
+
+export function ffmpegBuildFor(platform: Platform) {
+  return platform === 'darwin' ? MAC_BUILD : ESSENTIAL_BUILD;
+}
+
+/** What an installed build is recognised by (the marker file in data/ffmpeg). */
+export const FFMPEG_BUILD = ffmpegBuildFor(HOST);
 
 function asset(name: string, sha256: string, bytes: number, kind: FfmpegAsset['kind']): FfmpegAsset {
   return { name, urls: [`${REPOSITORY}/releases/download/${RELEASE}/${name}`], sha256, bytes, kind };
@@ -59,6 +83,14 @@ const ASSETS: Partial<Record<string, FfmpegAsset>> = {
     'c8daa58a1d7445a9669f085781e65ec55b9e89e904d2766ec038a75d879bc66d', 87_169_914, 'zip'),
   'linux-x64': asset(`ffmpeg-${VERSION}-linux64-gpl-shared-9.0.tar.xz`,
     'ea86f1dec64e45566137e79536a17d38eebab14095b33c62b07f1d684da8b8d5', 69_646_708, 'tar.xz'),
+  'darwin-arm64': {
+    name: `jellyfin-ffmpeg_${MAC_VERSION}_portable_macarm64-gpl.tar.xz`,
+    urls: [`${MAC_REPOSITORY}/releases/download/v${MAC_VERSION}/jellyfin-ffmpeg_${MAC_VERSION}_portable_macarm64-gpl.tar.xz`],
+    sha256: '351dd6c83ddf1645faf00e837160ee8f63f64b34722baf593aa10c84c6471d7f',
+    bytes: 33_180_796,
+    kind: 'tar.xz',
+    flat: true,
+  },
 };
 
 /**

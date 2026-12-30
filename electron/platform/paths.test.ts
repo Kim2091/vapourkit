@@ -54,10 +54,21 @@ describe('platform naming', () => {
     expect(sharedLib('linux', 'vs_api3_bridge', { libPrefix: false })).toBe('vs_api3_bridge.so');
   });
 
-  it('treats anything but Windows as the Linux layout', () => {
+  it('names Mac libraries .dylib and keeps the venv layout', () => {
+    expect(sharedLib('darwin', 'vsort')).toBe('libvsort.dylib');
+    const paths = createPaths('darwin', '/Users/me/Library/Application Support/vapourkit-gui/data', { fallbackPythonXY: '3.13' });
+    expect(paths.PYTHON).toMatch(/\/vapoursynth-portable\/bin\/python3$/);
+    expect(paths.BESTSOURCE_DLL).toMatch(/\/plugins\/libbestsource\.dylib$/);
+    expect(paths.ORT_PLUGIN_DLL).toMatch(/\/plugins\/ort\/libvsort\.dylib$/);
+    expect(paths.NCNN_PLUGIN_DLL).toMatch(/\/plugins\/libvsncnn\.dylib$/);
+    expect(paths.VIDEO_COMPARE_EXE).toBe('video-compare');
+  });
+
+  it('treats anything but Windows and macOS as the Linux layout', () => {
     expect(hostPlatform('win32')).toBe('win32');
     expect(hostPlatform('linux')).toBe('linux');
-    expect(hostPlatform('darwin')).toBe('linux');
+    expect(hostPlatform('darwin')).toBe('darwin');
+    expect(hostPlatform('freebsd')).toBe('linux');
   });
 });
 

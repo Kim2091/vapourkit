@@ -36,8 +36,11 @@ describe('plugin filter catalog policy', () => {
   });
 
   it('does not expose a plugin-filter catalog on unsupported platforms', () => {
-    expect(selectPluginFilterTemplates(sourceFiles, 'darwin')).toEqual([]);
-    expect(hasPluginFilterTemplates('darwin')).toBe(false);
+    expect(selectPluginFilterTemplates(sourceFiles, 'freebsd')).toEqual([]);
+    expect(hasPluginFilterTemplates('freebsd')).toBe(false);
+    expect(hasPluginFilterTemplates('darwin')).toBe(true);
+    // vs_grain has no Mac build
+    expect(selectPluginFilterTemplates(['FGrain.vkfilter', 'RIFE.vkfilter'], 'darwin')).toEqual(['RIFE.vkfilter']);
     expect(hasPluginFilterTemplates('linux')).toBe(true);
   });
 

@@ -381,7 +381,7 @@ export function resolveHostCommand(
   environment: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = HOST,
 ): string | null {
-  const pathApi = platform === 'linux' ? path.posix : path;
+  const pathApi = platform === 'win32' ? path : path.posix;
 
   if (pathApi.isAbsolute(command)) {
     return isRunnableCommand(command, platform) ? command : null;
@@ -414,6 +414,8 @@ export function resolveHostCommand(
   // distro-specific directory list and preserves PATH order.
   const delimiter = platform === 'win32' ? ';' : ':';
   const searchPaths = (environment.PATH || '').split(delimiter).filter(Boolean);
+  // An app opened from Finder gets a PATH without Homebrew's folders.
+  if (platform === 'darwin') searchPaths.push('/opt/homebrew/bin', '/usr/local/bin');
 
   for (const directory of new Set(searchPaths)) {
     const candidate = pathApi.join(directory, command);
@@ -429,7 +431,7 @@ function isRunnableCommand(command: string, platform: NodeJS.Platform): boolean 
     if (!fs.statSync(command).isFile()) {
       return false;
     }
-    if (platform === 'linux') {
+    if (platform !== 'win32') {
       fs.accessSync(command, fs.constants.X_OK);
     }
     return true;

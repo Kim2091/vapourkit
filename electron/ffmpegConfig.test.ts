@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  ffmpegArgsFor,
   av1SpeedForPreset,
   av1SpeedOf,
   getQualityStep,
@@ -210,7 +211,21 @@ describe('supportsPreset', () => {
 
 describe('getAvailableEncoders', () => {
   it('returns all encoders for h264/h265/av1', () => {
-    expect(getAvailableEncoders('h264')).toEqual(['software', 'nvidia', 'amd', 'intel']);
+    expect(getAvailableEncoders('h264')).toEqual(['software', 'nvidia', 'amd', 'intel', 'apple']);
+    expect(getAvailableEncoders('av1')).toEqual(['software', 'nvidia', 'amd', 'intel']);
+  });
+
+  it('writes and reads back VideoToolbox arguments', () => {
+    const args = generateFfmpegArgs({ codec: 'h265', encoder: 'apple', preset: 'medium', crf: 65 });
+    expect(args).toContain('-c:v hevc_videotoolbox -tag:v hvc1 -q:v 65');
+    expect(args).not.toContain('-preset');
+    expect(parseFfmpegArgs(args)).toMatchObject({ codec: 'h265', encoder: 'apple', crf: 65 });
+  });
+
+  it('turns an AV1 speed into a numeric preset on macOS only', () => {
+    const args = generateFfmpegArgs({ codec: 'av1', encoder: 'software', preset: 'slow', crf: 25 });
+    expect(ffmpegArgsFor(args, 'linux')).toBe(args);
+    expect(ffmpegArgsFor(args, 'darwin')).toContain('-c:v libsvtav1 -preset 4 -crf 25');
   });
 
   it('returns only software for prores', () => {

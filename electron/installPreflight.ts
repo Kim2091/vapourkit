@@ -101,10 +101,11 @@ const GB = 1024 ** 3;
  * Windows AMD adds the MIGraphX runtime (0.38 GB unpacked plus its 0.07 GB
  * archive), 5.95 GB, still inside the 6.
  */
-export const PLUGIN_INSTALL_REQUIRED_BYTES: Record<'nvidia' | 'amd' | 'intel' | 'unknown', number> = {
+export const PLUGIN_INSTALL_REQUIRED_BYTES: Record<'nvidia' | 'amd' | 'intel' | 'apple' | 'unknown', number> = {
   nvidia: 12 * GB,
   amd: 6 * GB,
   intel: 6 * GB,
+  apple: 6 * GB,
   unknown: 6 * GB,
 };
 
@@ -114,10 +115,11 @@ export const PLUGIN_INSTALL_REQUIRED_BYTES: Record<'nvidia' | 'amd' | 'intel' | 
  * in the same folder, and the TensorRT wheel alone is 3.8 GB on Linux, so
  * 7.7 GB at that moment.
  */
-export const PLUGIN_INSTALL_REQUIRED_TEMP_BYTES: Record<'nvidia' | 'amd' | 'intel' | 'unknown', number> = {
+export const PLUGIN_INSTALL_REQUIRED_TEMP_BYTES: Record<'nvidia' | 'amd' | 'intel' | 'apple' | 'unknown', number> = {
   nvidia: (HOST === 'win32' ? 5 : 8) * GB,
   amd: 1.5 * GB,
   intel: 1.5 * GB,
+  apple: 1.5 * GB,
   unknown: 1.5 * GB,
 };
 

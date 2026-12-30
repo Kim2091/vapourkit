@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -41,7 +42,7 @@ COMBOS = [
     ('win32', vendor, '3.13') for vendor in ('nvidia', 'amd', 'intel')
 ] + [
     ('linux', vendor, python) for vendor in ('nvidia', 'amd', 'intel') for python in ('3.12', '3.13', '3.14')
-]
+] + [('darwin', 'apple', '3.13')]
 
 
 def target_for(platform: str, vendor: str) -> str:
@@ -53,6 +54,8 @@ def target_for(platform: str, vendor: str) -> str:
     manylinux_2_39. Resolving for an older tag fails; a newer one could pick
     versions those systems cannot install.
     """
+    if platform == 'darwin':
+        return 'aarch64-apple-darwin'
     if platform == 'win32':
         return 'x86_64-pc-windows-msvc'
     return 'x86_64-manylinux_2_39' if vendor == 'nvidia' else 'x86_64-manylinux_2_34'
@@ -97,8 +100,10 @@ def compile_lock(uv: str, requirements: list[str], extra: list[str], target: str
         '--python-platform', target, '--python-version', python,
         '--index-strategy', 'unsafe-best-match', *extra,
     ]
+    # The vs-mlrt and BestSource Mac wheels need macOS 15.
+    env = {**os.environ, 'MACOSX_DEPLOYMENT_TARGET': '15.0'}
     for attempt in range(4):
-        completed = subprocess.run(command, capture_output=True, text=True)
+        completed = subprocess.run(command, capture_output=True, text=True, env=env)
         # GitHub Pages (the vs-wheels index) answers bursts with 429.
         if completed.returncode == 0 or '429' not in completed.stderr:
             break

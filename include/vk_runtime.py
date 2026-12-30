@@ -107,6 +107,8 @@ def vk_backend(backend="auto", **kwargs):
     backend = _backend if backend == "auto" else backend.lower()
     if backend in _DEVICE_ID_APIS:
         kwargs.setdefault("device_id", vk_device_id(backend))
+    if backend == "coreml":
+        kwargs.setdefault("ml_program", 1)  # the CoreML format that runs FP16
     backend = {key: getattr(Backend, attr) for key, attr in _backend_attrs.items()}[backend](**kwargs)
     if hasattr(backend, "custom_env"):
         for key, value in _build_env.items():

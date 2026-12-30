@@ -27,6 +27,9 @@ export async function isVideoCompareAvailable(
 export function getVideoCompareUnavailableMessage(
   platform: NodeJS.Platform = HOST,
 ): string {
+  if (platform === 'darwin') {
+    return 'Video comparison is optional on macOS. Install it with Homebrew (brew install video-compare), then restart Vapourkit.';
+  }
   return platform === 'win32'
     ? 'Video comparison tool not found. Please run setup again.'
     : 'Video comparison is optional on Linux. Install the video-compare command with your distribution package manager, then restart Vapourkit.';

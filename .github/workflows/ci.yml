@@ -290,3 +290,58 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 14
+
+  # Apple Silicon only. The app is ad-hoc signed: there is no Apple developer
+  # account, so macOS asks people to allow it once (README, macOS).
+  package-mac:
+    name: Package macOS (Apple Silicon)
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run build:mac
+      - name: Check the package and its signature
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          test -s "release/Vapourkit-$version-mac-arm64.dmg"
+          test -s "release/Vapourkit-$version-mac-arm64.zip"
+          codesign --verify --deep --strict --verbose=2 release/mac-arm64/Vapourkit.app
+          test "$(lipo -archs release/mac-arm64/Vapourkit.app/Contents/MacOS/Vapourkit)" = arm64
+          release/mac-arm64/Vapourkit.app/Contents/MacOS/Vapourkit --version
+      # From the DMG, as people install it: setup, the plugins, a render, then
+      # every bundled model on CoreML and NCNN against the processor's picture.
+      - name: Self-test the app from the DMG
+        run: |
+          hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" release/Vapourkit-*-mac-arm64.dmg
+          cp -R "$RUNNER_TEMP/dmg/Vapourkit.app" "$RUNNER_TEMP/Vapourkit.app"
+          hdiutil detach "$RUNNER_TEMP/dmg"
+          "$RUNNER_TEMP/Vapourkit.app/Contents/MacOS/Vapourkit" --self-test="$RUNNER_TEMP/vk-self-test" --self-test-models
+      - name: Check Apple's encoders
+        run: |
+          ffmpeg="$RUNNER_TEMP/vk-self-test/ffmpeg/bin/ffmpeg"
+          "$ffmpeg" -hide_banner -encoders | grep videotoolbox
+          for encoder in h264 hevc; do
+            "$ffmpeg" -v error -f lavfi -i testsrc2=size=640x360:rate=24:duration=1 -pix_fmt yuv420p -c:v ${encoder}_videotoolbox -q:v 70 -y "$RUNNER_TEMP/$encoder.mp4" \
+              || echo "::warning::${encoder}_videotoolbox does not run on this virtual machine"
+          done
+      - name: Show the logs
+        if: always()
+        run: |
+          cat "$RUNNER_TEMP/vk-self-test/model-test.json" || true
+          tail -n 200 "$RUNNER_TEMP/vk-self-test/logs/main.log" || true
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          # Not named Vapourkit-*: release.yml collects those, and the Mac build is still a test build.
+          name: macOS-arm64-test-build
+          path: |
+            release/*.dmg
+            release/*-mac-arm64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

@@ -9,7 +9,7 @@ const asset = z.object({ path: safePath, url: z.string().url().refine(value => h
 export const componentEntrySchema = z.object({
   id: z.string().regex(/^[a-z0-9][a-z0-9-]{0,79}$/), version: z.string().regex(/^[a-zA-Z0-9._-]{1,60}$/),
   name: z.string().min(1).max(160), kind: z.enum(['model', 'diffusion']),
-  platforms: z.array(z.enum(['win32', 'linux'])).min(1), vendors: z.array(z.enum(['nvidia', 'amd', 'intel', 'unknown'])).min(1),
+  platforms: z.array(z.enum(['win32', 'linux', 'darwin'])).min(1), vendors: z.array(z.enum(['nvidia', 'amd', 'intel', 'apple', 'unknown'])).min(1),
   author: z.string().min(1).max(200), source: z.string().url().refine(v => httpsLink(v)),
   licenseUrl: z.string().url().refine(v => httpsLink(v)),
   channel: z.enum(['stable', 'experimental']), notes: z.string().max(2000), license: z.string().min(1).max(300),

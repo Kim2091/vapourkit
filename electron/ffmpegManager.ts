@@ -215,8 +215,9 @@ export class FFmpegManager {
       // Extracted into a folder of its own, emptied first, so nothing an
       // interrupted run left behind can be mistaken for the new build.
       await fs.remove(extractPath);
-      await fs.ensureDir(extractPath);
-      await FFmpegManager.extract(asset, archivePath, extractPath);
+      const unpackPath = asset.flat ? path.join(extractPath, 'build', 'bin') : extractPath;
+      await fs.ensureDir(unpackPath);
+      await FFmpegManager.extract(asset, archivePath, unpackPath);
 
       // The archive holds one versioned folder (ffmpeg-<version>-<target>-gpl-shared-<branch>);
       // it is recognised by what it contains rather than by its name.

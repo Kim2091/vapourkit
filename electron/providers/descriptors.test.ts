@@ -32,8 +32,15 @@ describe('backend platform policy', () => {
     expect(normalizeBackendForPlatform('directml', 'linux')).toBe('ncnn');
   });
 
+  it('offers CoreML and NCNN on macOS, and moves a TensorRT or DirectML selection to CoreML', () => {
+    expect(getBackendsForPlatform('darwin').map(backend => backend.id)).toEqual(['coreml', 'ncnn']);
+    expect(normalizeBackendForPlatform('tensorrt', 'darwin')).toBe('coreml');
+    expect(normalizeBackendForPlatform('directml', 'darwin')).toBe('coreml');
+    expect(normalizeBackendForPlatform('coreml', 'linux')).toBe('ncnn');
+  });
+
   it('does not classify unsupported platforms as Linux', () => {
-    expect(getBackendsForPlatform('darwin')).toEqual([]);
-    expect(() => getDefaultBackendForPlatform('darwin')).toThrow('Unsupported platform');
+    expect(getBackendsForPlatform('freebsd')).toEqual([]);
+    expect(() => getDefaultBackendForPlatform('freebsd')).toThrow('Unsupported platform');
   });
 });

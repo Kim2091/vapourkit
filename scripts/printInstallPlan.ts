@@ -45,7 +45,7 @@ function arg(name: string): string {
   const index = process.argv.indexOf(`--${name}`);
   const value = index >= 0 ? process.argv[index + 1] : undefined;
   if (!value) {
-    console.error(`usage: printInstallPlan.ts --platform <win32|linux> --vendor <nvidia|amd|intel|unknown> --out <file>`);
+    console.error(`usage: printInstallPlan.ts --platform <win32|linux|darwin> --vendor <nvidia|amd|intel|apple|unknown> --out <file>`);
     process.exit(2);
   }
   return value;
@@ -59,7 +59,7 @@ async function main() {
   const { getPluginInstallSteps } = await import('../electron/vendorPackages');
   const { applyLock } = await import('../electron/pythonLock');
   const lock = optionalArg('lock');
-  if (!['nvidia', 'amd', 'intel', 'unknown'].includes(vendor) || (platform !== 'win32' && platform !== 'linux')) {
+  if (!['nvidia', 'amd', 'intel', 'apple', 'unknown'].includes(vendor) || !['win32', 'linux', 'darwin'].includes(platform)) {
     console.error(`unknown platform or vendor: ${platform} ${vendor}`);
     process.exit(2);
   }

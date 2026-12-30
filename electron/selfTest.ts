@@ -19,7 +19,8 @@
 // The data folder defaults to <tmp>/vapourkit-self-test and is kept between
 // runs, so CI can cache it; it never touches the user's own install
 // (bootstrap.ts points VAPOURKIT_DATA_DIR at it before anything loads).
-// GPU backends are not exercised: CI has no GPU.
+// GPU backends are not exercised: CI has no GPU. With --self-test-models the
+// plugins are installed too and every bundled model runs (modelSelfTest.ts).
 
 // Before anything that loads 7zip-min, as main.ts does: the setup extracts
 // archives with 7-Zip, whose binary has to be found outside the asar.
@@ -39,6 +40,7 @@ import { UpscaleExecutor } from './upscaleExecutor';
 import { probeVideo } from './videoUtils';
 import { setupVSEnvironment } from './utils';
 import { HOST } from './platform/host';
+import { runModelSelfTest } from './modelSelfTest';
 
 const FRAMES = 10;
 
@@ -84,16 +86,18 @@ export async function runSelfTest(): Promise<number> {
     return 1;
   }
 
-  step('checking libsvtav1 is SVT-AV1-Essential');
+  // The Mac build has mainline SVT-AV1 (ffmpegBuild.ts).
+  const isMac = HOST === 'darwin';
+  step(isMac ? 'checking libsvtav1' : 'checking libsvtav1 is SVT-AV1-Essential');
   const essential = spawnSync(ffmpeg, [
     '-hide_banner', '-nostdin', '-f', 'lavfi', '-i', 'testsrc2=size=320x180:rate=24:duration=1',
-    '-pix_fmt', 'yuv420p10le', '-c:v', 'libsvtav1', '-svtav1-params', 'speed=faster', '-crf', '35', '-f', 'null', '-',
+    '-pix_fmt', 'yuv420p10le', '-c:v', 'libsvtav1', ...(isMac ? ['-preset', '8'] : ['-svtav1-params', 'speed=faster']), '-crf', '35', '-f', 'null', '-',
   ], { encoding: 'utf8', timeout: 120000, windowsHide: true });
-  if (essential.status !== 0 || !/SVT-AV1-Essential/.test(essential.stderr) || !/faster \(\d+\)/.test(essential.stderr)) {
+  if (essential.status !== 0 || (!isMac && (!/SVT-AV1-Essential/.test(essential.stderr) || !/faster \(\d+\)/.test(essential.stderr)))) {
     console.error(`[self-test] FAIL: libsvtav1 is not SVT-AV1-Essential or did not take speed=faster\n${essential.stderr || essential.error?.message || ''}`);
     return 1;
   }
-  step(essential.stderr.match(/SVT-AV1-Essential Encoder Lib \S+/)?.[0] ?? 'SVT-AV1-Essential');
+  step(essential.stderr.match(/SVT-AV1-Essential Encoder Lib \S+/)?.[0] ?? FFMPEG_BUILD.svtAv1);
 
   const work = path.join(PATHS.APP_DATA, 'self-test-run');
   await fs.emptyDir(work);
@@ -175,6 +179,8 @@ export async function runSelfTest(): Promise<number> {
     }
     step(`core.avs present (${avs.stdout.trim()} function(s))`);
   }
+
+  if (process.argv.includes('--self-test-models') && !await runModelSelfTest(ffmpeg, work)) return 1;
 
   step(`PASS: ${frames} frames rendered in ${((Date.now() - started) / 1000).toFixed(1)} s`);
   return 0;

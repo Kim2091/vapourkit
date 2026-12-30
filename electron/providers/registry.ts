@@ -8,6 +8,7 @@ import { BACKENDS, normalizeBackendForPlatform, resolveBackendId } from './descr
 import type { InferenceProvider } from './types';
 import { tensorrtProvider } from './tensorrt';
 import { directmlProvider } from './directml';
+import { coremlProvider } from './coreml';
 import { ncnnProvider } from './ncnn';
 import { migraphxProvider } from './migraphx';
 import { HOST } from '../platform/host';
@@ -15,6 +16,7 @@ import { HOST } from '../platform/host';
 const providers: Record<BackendId, InferenceProvider> = {
   tensorrt: tensorrtProvider,
   directml: directmlProvider,
+  coreml: coremlProvider,
   ncnn: ncnnProvider,
   migraphx: migraphxProvider,
 };

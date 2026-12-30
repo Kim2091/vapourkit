@@ -171,7 +171,7 @@ export async function initializeUserConfig(): Promise<void> {
 
   // Store current app version so future upgrades can detect changes
   await configManager.setAppVersion(app.getVersion());
-  if (HOST === 'linux') {
+  if (HOST !== 'win32') {
     await configManager.setLinuxPluginFilterCatalogRevision(LINUX_PLUGIN_FILTER_CATALOG_REVISION);
   }
 }

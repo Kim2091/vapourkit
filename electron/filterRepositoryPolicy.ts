@@ -112,6 +112,9 @@ export function wheelMatchesRuntime(
 ): boolean {
   if (!filename.toLowerCase().endsWith('.whl')) return false;
   if (isPurePythonWheel(filename)) return true;
+  if (platform === 'darwin') {
+    return arch === 'arm64' && /macosx_\d+_\d+_(?:arm64|universal2)\.whl$/i.test(filename);
+  }
   if (arch !== 'x64') return false;
   if (platform === 'win32') {
     return /win_amd64\.whl$/i.test(filename);

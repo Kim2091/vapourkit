@@ -156,12 +156,16 @@ export function selectPluginFilterTemplates(
   if (platform === 'linux') {
     return sourceFiles.filter(file => LINUX_PLUGIN_FILTER_SET.has(file));
   }
+  // macOS has the same plugins from PyPI, except vs_grain (vendorPackages.ts).
+  if (platform === 'darwin') {
+    return sourceFiles.filter(file => LINUX_PLUGIN_FILTER_SET.has(file) && file !== 'FGrain.vkfilter');
+  }
   return [];
 }
 
 /** Whether the native platform has any supported plugin-filter catalog. */
 export function hasPluginFilterTemplates(platform: NodeJS.Platform = HOST): boolean {
-  return platform === 'win32' || platform === 'linux';
+  return platform === 'win32' || platform === 'linux' || platform === 'darwin';
 }
 
 /** Whether a Linux installation needs its bundled catalog reconciled. */
@@ -169,5 +173,5 @@ export function needsLinuxPluginFilterCatalogSync(
   storedRevision: number | undefined,
   platform: NodeJS.Platform = HOST,
 ): boolean {
-  return platform === 'linux' && storedRevision !== LINUX_PLUGIN_FILTER_CATALOG_REVISION;
+  return (platform === 'linux' || platform === 'darwin') && storedRevision !== LINUX_PLUGIN_FILTER_CATALOG_REVISION;
 }

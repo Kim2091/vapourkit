@@ -52,7 +52,7 @@ export const SetupScreen = memo<SetupScreenProps>(({
       {
         id: 'ffmpeg',
         name: 'FFmpeg',
-        description: 'Video encoding and decoding, with SVT-AV1-Essential for AV1',
+        description: 'Video encoding and decoding',
         component: 'FFmpeg'
       },
       {

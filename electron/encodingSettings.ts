@@ -289,7 +289,7 @@ function closestSimple(args: string): SimpleEncoding {
   const encoder = named?.encoder ?? DEFAULT_SIMPLE_ENCODING.encoder;
   let preset = args.match(/-preset\s+(\S+)/)?.[1];
   if (codec === 'av1' && encoder === 'software') preset = av1SpeedOf(args) ?? (preset && av1SpeedForPreset(preset)) ?? preset;
-  const quality = args.match(/-(?:crf|cq|qp_i|global_quality)\s+(\d+(?:\.\d+)?)/)?.[1];
+  const quality = args.match(/-(?:crf|cq|qp_i|global_quality|q:v)\s+(\d+(?:\.\d+)?)/)?.[1];
   return {
     codec,
     encoder,

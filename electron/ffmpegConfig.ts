@@ -3,7 +3,7 @@
 
 export type Codec = 'h264' | 'h265' | 'av1' | 'prores' | 'custom';
 export type Preset = 'ultrafast' | 'superfast' | 'veryfast' | 'faster' | 'fast' | 'medium' | 'slow' | 'slower' | 'veryslow' | 'p1' | 'p2' | 'p3' | 'p4' | 'p5' | 'p6' | 'p7' | 'quality' | 'balanced' | 'speed' | '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9' | '10' | '11' | '12';
-export type Encoder = 'software' | 'nvidia' | 'amd' | 'intel';
+export type Encoder = 'software' | 'nvidia' | 'amd' | 'intel' | 'apple';
 
 export interface FfmpegConfig {
   codec: Codec;
@@ -20,11 +20,13 @@ const CODEC_MAPPINGS: Record<string, Codec> = {
   'h264_nvenc': 'h264',
   'h264_amf': 'h264',
   'h264_qsv': 'h264',
+  'h264_videotoolbox': 'h264',
   'libx265': 'h265',
   'hevc': 'h265',
   'hevc_nvenc': 'h265',
   'hevc_amf': 'h265',
   'hevc_qsv': 'h265',
+  'hevc_videotoolbox': 'h265',
   'libaom-av1': 'av1',
   'libsvtav1': 'av1',
   'av1': 'av1',
@@ -40,10 +42,12 @@ const ENCODER_MAPPINGS: Record<string, Encoder> = {
   'h264_nvenc': 'nvidia',
   'h264_amf': 'amd',
   'h264_qsv': 'intel',
+  'h264_videotoolbox': 'apple',
   'libx265': 'software',
   'hevc_nvenc': 'nvidia',
   'hevc_amf': 'amd',
   'hevc_qsv': 'intel',
+  'hevc_videotoolbox': 'apple',
   'libsvtav1': 'software',
   'av1_nvenc': 'nvidia',
   'av1_amf': 'amd',
@@ -56,10 +60,12 @@ const CODEC_ENCODER_TO_FFMPEG: Record<string, string> = {
   'h264-nvidia': 'h264_nvenc',
   'h264-amd': 'h264_amf',
   'h264-intel': 'h264_qsv',
+  'h264-apple': 'h264_videotoolbox',
   'h265-software': 'libx265',
   'h265-nvidia': 'hevc_nvenc',
   'h265-amd': 'hevc_amf',
   'h265-intel': 'hevc_qsv',
+  'h265-apple': 'hevc_videotoolbox',
   'av1-software': 'libsvtav1',
   'av1-nvidia': 'av1_nvenc',
   'av1-amd': 'av1_amf',
@@ -95,6 +101,7 @@ interface QualityRange {
  *    minimum is 1
  *  - AMF takes a real quantiser; AV1 uses the 0-255 qindex scale, not 0-63
  *  - QSV takes -global_quality (ICQ), which is 1-51 for every codec
+ *  - VideoToolbox takes -q:v 1-100, where higher is better (qualityRisesWithValue)
  */
 const QUALITY_RANGES: Record<string, QualityRange> = {
   'h264-software': { min: 0, max: 51, default: 18 },
@@ -113,7 +120,10 @@ const QUALITY_RANGES: Record<string, QualityRange> = {
 
   'h264-intel': { min: 1, max: 51, default: 20 },
   'h265-intel': { min: 1, max: 51, default: 20 },
-  'av1-intel': { min: 1, max: 51, default: 25 }
+  'av1-intel': { min: 1, max: 51, default: 25 },
+
+  'h264-apple': { min: 1, max: 100, default: 70 },
+  'h265-apple': { min: 1, max: 100, default: 70 }
 };
 
 const FALLBACK_QUALITY_RANGE: QualityRange = { min: 0, max: 51, default: 18 };
@@ -191,6 +201,8 @@ export function getQualityArgs(codec: Codec, encoder: Encoder, quality: number):
         : ['-rc cqp', `-qp_i ${value}`, `-qp_p ${value}`, `-qp_b ${value}`];
     case 'intel':
       return [`-global_quality ${value}`];
+    case 'apple':
+      return [`-q:v ${value}`];
     case 'software':
     default:
       return [`-crf ${value}`];
@@ -235,7 +247,8 @@ export function parseFfmpegArgs(args: string): FfmpegConfig {
     args.match(/-crf\s+(\d+(?:\.\d+)?)/) ??
     args.match(/-cq\s+(\d+)/) ??
     args.match(/-qp_i\s+(\d+)/) ??
-    args.match(/-global_quality\s+(\d+)/);
+    args.match(/-global_quality\s+(\d+)/) ??
+    args.match(/-q:v\s+(\d+)/);
   if (qualityMatch) {
     crf = clampQuality(codec, encoder, parseFloat(qualityMatch[1]));
   }
@@ -274,6 +287,8 @@ function hasCustomFlags(args: string, quarterCrf = false): boolean {
     .replace(/-qp_p\s+\d+/, '')
     .replace(/-qp_b\s+\d+/, '')
     .replace(/-global_quality\s+\d+/, '')
+    .replace(/-q:v\s+\d+/, '')
+    .replace(/-tag:v\s+hvc1(?!\S)/, '')
     // Only the exact colour tags and metadata mapping generateFfmpegArgs
     // writes. Any other -vf (HDR or PAL tags, a scale, a filter chain) or
     // -map_metadata is the user's: counted as standard, the next quality or
@@ -308,6 +323,9 @@ export function generateFfmpegArgs(config: FfmpegConfig): string {
   // ignores -preset, so only the speed is written.
   if (config.codec === 'av1' && config.encoder === 'software') {
     parts.push(`-svtav1-params speed=${av1SpeedForPreset(config.preset) ?? ((AV1_SPEEDS as readonly string[]).includes(config.preset) ? config.preset : getDefaultPreset('software', 'av1'))}`);
+  } else if (config.encoder === 'apple') {
+    // VideoToolbox has no presets. QuickTime and Finder only play HEVC tagged hvc1.
+    if (config.codec === 'h265') parts.push('-tag:v hvc1');
   } else if (config.codec !== 'prores') {
     parts.push(`-preset ${config.preset}`);
   }
@@ -360,6 +378,8 @@ export function getQualityLabel(encoder: Encoder): string {
       return 'QP';
     case 'intel':
       return 'ICQ';
+    case 'apple':
+      return 'Quality';
     default:
       return 'CRF';
   }
@@ -373,6 +393,10 @@ export function getAvailablePresets(codec: Codec, encoder: Encoder): Preset[] {
     return ['medium']; // ProRes doesn't use presets
   }
   
+  if (encoder === 'apple') {
+    return ['medium']; // VideoToolbox doesn't use presets
+  }
+
   // Hardware encoders use different preset systems
   if (encoder === 'nvidia') {
     // NVENC uses p1-p7 (p1=fastest, p7=slowest/best quality)
@@ -472,8 +496,24 @@ export function supportsCrf(codec: Codec): boolean {
 /**
  * Validate if codec supports preset
  */
-export function supportsPreset(codec: Codec): boolean {
-  return codec !== 'prores' && codec !== 'custom';
+export function supportsPreset(codec: Codec, encoder: Encoder = 'software'): boolean {
+  return codec !== 'prores' && codec !== 'custom' && encoder !== 'apple';
+}
+
+/** Whether a higher quality value means a better picture; with CRF and its relatives a lower one does. */
+export function qualityRisesWithValue(encoder: Encoder): boolean {
+  return encoder === 'apple';
+}
+
+/**
+ * The arguments as the FFmpeg installed on `platform` takes them. The Mac
+ * build has mainline SVT-AV1, which knows no named speeds, so a speed becomes
+ * the numeric preset it stands for.
+ */
+export function ffmpegArgsFor(args: string, platform: string): string {
+  if (platform !== 'darwin') return args;
+  return args.replace(/-svtav1-params\s+speed=(faster|fast|medium|slow|slower)(?!\S)/,
+    (_match, speed: Av1Speed) => `-preset ${AV1_SPEED_PRESET[speed]}`);
 }
 
 /**
@@ -483,6 +523,7 @@ export function getAvailableEncoders(codec: Codec): Encoder[] {
   switch (codec) {
     case 'h264':
     case 'h265':
+      return ['software', 'nvidia', 'amd', 'intel', 'apple'];
     case 'av1':
       return ['software', 'nvidia', 'amd', 'intel'];
     case 'prores':
@@ -505,6 +546,8 @@ export function getEncoderDisplayName(encoder: Encoder): string {
       return 'AMD (AMF)';
     case 'intel':
       return 'Intel (QSV)';
+    case 'apple':
+      return 'Apple (VideoToolbox)';
   }
 }
 
@@ -521,5 +564,7 @@ export function getEncoderShortName(encoder: Encoder): string {
       return 'AMD';
     case 'intel':
       return 'Intel';
+    case 'apple':
+      return 'Apple';
   }
 }

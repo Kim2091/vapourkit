@@ -326,7 +326,8 @@ function summaryFor(
   lockConflict = false,
 ): string {
   const failed = subject(step);
-  const linux = platform === 'linux';
+  // The Linux wording fits macOS too: a data folder, /tmp, no antivirus.
+  const linux = platform !== 'win32';
   switch (kind) {
     case 'disk-full':
       if (linux) return `${failed} because the drive holding Vapourkit's data folder (or the temporary folder, usually /tmp) is full or has reached your user's limit. Free up at least 10 GB and retry.`;

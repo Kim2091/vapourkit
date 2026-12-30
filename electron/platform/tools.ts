@@ -9,8 +9,8 @@ import type { Platform } from './types';
  * data folder (ffmpegBuild.ts), on both platforms. Until it is there - an
  * update that could not download it yet, or a Linux machine with no build
  * pinned - Linux uses the distribution's, found on PATH. Windows never
- * borrows an ffmpeg from PATH: it could be any build.
+ * borrows an ffmpeg from PATH: it could be any build. macOS does as Linux does.
  */
 export function ffmpegFallsBackToPath(platform: Platform): boolean {
-  return platform === 'linux';
+  return platform !== 'win32';
 }

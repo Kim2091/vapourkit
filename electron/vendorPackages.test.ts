@@ -59,9 +59,15 @@ describe('getBackendsForVendor', () => {
     }
   });
 
+  it('gives Macs CoreML and NCNN, and only packages with a Mac build', () => {
+    expect(getBackendsForVendor('apple', 'darwin')).toEqual(['coreml', 'ncnn']);
+    const packages = getPypiPackages('apple', 'darwin');
+    for (const missing of ['vs_grain', 'vapoursynth-timecube', 'vapoursynth-wnnm']) expect(packages).not.toContain(missing);
+  });
+
   it('does not treat unsupported platforms as Linux', () => {
-    expect(getBackendsForVendor('nvidia', 'darwin')).toEqual([]);
-    expect(getBackendsForVendor('amd', 'darwin')).toEqual([]);
+    expect(getBackendsForVendor('nvidia', 'freebsd')).toEqual([]);
+    expect(getBackendsForVendor('amd', 'freebsd')).toEqual([]);
   });
 
   it('uses the current platform when none is supplied', () => {
