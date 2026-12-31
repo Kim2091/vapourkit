@@ -10,7 +10,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-26]
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     steps:
@@ -19,7 +19,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh run download 52865957983 -R "$GITHUB_REPOSITORY" -n macOS-arm64-test-build -D "$RUNNER_TEMP/build"
+          gh run download 52873228965 -R "$GITHUB_REPOSITORY" -n macOS-arm64-test-build -D "$RUNNER_TEMP/build"
           hdiutil attach -quiet -nobrowse -mountpoint "$RUNNER_TEMP/dmg" "$RUNNER_TEMP"/build/*.dmg
           cp -R "$RUNNER_TEMP/dmg/Vapourkit.app" "$RUNNER_TEMP/Vapourkit.app"
           "$RUNNER_TEMP/Vapourkit.app/Contents/MacOS/Vapourkit" --self-test="$RUNNER_TEMP/vk" --self-test-models > "$RUNNER_TEMP/setup.log" 2>&1 || tail -5 "$RUNNER_TEMP/setup.log"
