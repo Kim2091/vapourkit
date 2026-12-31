@@ -333,6 +333,7 @@ jobs:
           hdiutil detach "$RUNNER_TEMP/dmg"
           "$RUNNER_TEMP/Vapourkit.app/Contents/MacOS/Vapourkit" --self-test="$RUNNER_TEMP/vk-self-test" --self-test-models
       - name: Check Apple's encoders
+        if: ${{ !cancelled() }}
         run: |
           ffmpeg="$RUNNER_TEMP/vk-self-test/ffmpeg/bin/ffmpeg"
           "$ffmpeg" -hide_banner -encoders | grep videotoolbox

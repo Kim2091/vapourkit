@@ -50,11 +50,9 @@ export function getBackendsForVendor(vendor: GpuVendor, platform: NodeJS.Platfor
     if (vendor === 'nvidia') return ['tensorrt', 'directml', 'ncnn'];
     return ['directml', 'ncnn'];
   }
-  // No NCNN on macOS: libvsncnn and libvsort each carry their own ONNX and
-  // protobuf, macOS merges the exported C++ symbols of the two, and vsort then
-  // crashes inside vsncnn's copy when it reads a model (SIGSEGV in
-  // TensorShapeProto::CopyFrom, vs-mlrt 17.1.1). VapourSynth loads every
-  // plugin it finds, so having the wheel installed is enough to break CoreML.
+  // No NCNN on macOS: it cannot load 7 of the 12 bundled models (see above),
+  // and its plugin carries another ONNX and protobuf that crash CoreML's when
+  // both are loaded (machoSymbols.ts).
   if (platform === 'darwin') return ['coreml'];
   // Other platforms are not supported; never treat them as Linux.
   return [];

@@ -2,6 +2,7 @@
 import * as path from 'path';
 import * as fs from 'fs-extra';
 import { logger } from './logger';
+import { isolateMacModelPlugins } from './machoSymbols';
 import { PATHS } from './constants';
 import { hostPlatform, sharedLib } from './platform/types';
 import { API3_COMPAT_DIRNAME, API3_TARGET_EXT, dropFromManifest, inspectPeVapourSynthApiFile, syncApi3Bridge, syncExternalApi3Plugin } from './api3Bridge';
@@ -173,6 +174,8 @@ const LINUX_BUNDLED_ROCM_PLUGINS: string[] = ['bm3dhip', 'dfttest2_hip', 'dfttes
  *        DirectML build actually installed on these vendors — survives.
  *    pip reinstalls restore the folders, which is fine: this runs after every
  *    install.
+ * 3. On macOS, keeps the ONNX copies inside the vs-mlrt plugins apart
+ *    (machoSymbols.ts).
  *
  * Callers MUST pass the real vendor. The 'nvidia' default only exists so
  * pre-existing behavior is preserved for configs that predate vendor tracking;
@@ -185,6 +188,8 @@ export async function applyPluginCompatibilityFixes(
   platform: NodeJS.Platform = HOST,
 ): Promise<void> {
   await removeEntries(pluginsDir, CRASHING_PLUGIN_FILES, 'crashing plugin');
+
+  if (platform === 'darwin') await isolateMacModelPlugins(pluginsDir);
 
   if (platform === 'linux') {
     // Bridge the API 3 plugins the Linux wheels still ship, then drop any the

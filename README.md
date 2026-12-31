@@ -89,7 +89,7 @@ Needs an Apple Silicon Mac (M1 or newer) with macOS 15 or newer. Intel Macs are 
 
 If macOS says the app is damaged, run `xattr -dr com.apple.quarantine /Applications/Vapourkit.app` in Terminal and open it again.
 
-Models run through CoreML. NCNN Vulkan is not available, because its plugin makes the CoreML one crash on macOS. TensorRT engines and VOSR2 need an NVIDIA GPU and are not available. H.264 and HEVC can be encoded with Apple's hardware encoder (**Encoder → Apple (VideoToolbox)**). FFmpeg is [Jellyfin's portable build](https://github.com/jellyfin/jellyfin-ffmpeg), which has the regular SVT-AV1 instead of SVT-AV1-Essential. The FGrain filter is missing, because a plugin it needs has no Mac version. Everything is stored in `~/Library/Application Support/vapourkit-gui/data`; delete that folder and the app to remove Vapourkit. Updates are installed by hand.
+Models run through CoreML. NCNN Vulkan is not available: it cannot load most of the included models, and its plugin conflicts with the CoreML one. TensorRT engines and VOSR2 need an NVIDIA GPU and are not available. H.264 and HEVC can be encoded with Apple's hardware encoder (**Encoder → Apple (VideoToolbox)**). FFmpeg is [Jellyfin's portable build](https://github.com/jellyfin/jellyfin-ffmpeg), which has the regular SVT-AV1 instead of SVT-AV1-Essential. The FGrain filter is missing, because a plugin it needs has no Mac version. Everything is stored in `~/Library/Application Support/vapourkit-gui/data`; delete that folder and the app to remove Vapourkit. Updates are installed by hand.
 
 See the [Vapourkit documentation](https://www.vapourkit.app/introduction/) for included models, custom model requirements, and model licensing details.
 

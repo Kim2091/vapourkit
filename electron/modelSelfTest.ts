@@ -44,6 +44,9 @@ export interface ModelTestResult {
 export function modelTestScript(clip: string, modelCall: string, modelFile: string, input: { half: boolean; frames: number }): string {
   return `import json, time
 import numpy as np
+# As RIFE, DPIR and the PyTorch filters do: each brings its own ONNX or
+# protobuf into the process, which crashed the Mac plugins (machoSymbols.ts).
+import onnx, torch
 import vapoursynth as vs
 core = vs.core
 def vk_device_id(_backend):
