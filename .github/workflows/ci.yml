@@ -313,6 +313,17 @@ jobs:
           codesign --verify --deep --strict --verbose=2 release/mac-arm64/Vapourkit.app
           test "$(lipo -archs release/mac-arm64/Vapourkit.app/Contents/MacOS/Vapourkit)" = arm64
           release/mac-arm64/Vapourkit.app/Contents/MacOS/Vapourkit --version
+      # Before the tests, so that a failed or stuck test does not lose the build.
+      - uses: actions/upload-artifact@v7
+        with:
+          # Not named Vapourkit-*: release.yml collects those, and the Mac build is still a test build.
+          name: macOS-arm64-test-build
+          path: |
+            release/*.dmg
+            release/*-mac-arm64.zip
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
       # From the DMG, as people install it: setup, the plugins, a render, then
       # every bundled model on CoreML and NCNN against the processor's picture.
       - name: Self-test the app from the DMG
@@ -334,14 +345,3 @@ jobs:
         run: |
           cat "$RUNNER_TEMP/vk-self-test/model-test.json" || true
           tail -n 200 "$RUNNER_TEMP/vk-self-test/logs/main.log" || true
-      - uses: actions/upload-artifact@v7
-        if: ${{ !cancelled() }}
-        with:
-          # Not named Vapourkit-*: release.yml collects those, and the Mac build is still a test build.
-          name: macOS-arm64-test-build
-          path: |
-            release/*.dmg
-            release/*-mac-arm64.zip
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 14
