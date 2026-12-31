@@ -7,6 +7,8 @@ const { runCommand, downloadToFile, pathExists } = vi.hoisted(() => ({
 }));
 
 vi.mock('../logger', () => ({ logger: { dependency: vi.fn(), warn: vi.fn(), info: vi.fn() } }));
+// uv is only used on Linux and macOS, but this suite also runs on Windows
+vi.mock('../platform/host', async (original) => ({ ...(await original<typeof import('../platform/host')>()), HOST: 'linux' }));
 vi.mock('../utils', () => ({ runCommand }));
 vi.mock('../download', () => ({ downloadToFile }));
 vi.mock('fs-extra', () => ({
@@ -45,11 +47,16 @@ describe('managed Python', () => {
     for (const value of Object.values(paths)) expect(value.startsWith('/data/')).toBe(true);
   });
 
-  it('pins a checksummed uv for x64 only', () => {
+  it('pins a checksummed uv for x64 Linux and Apple Silicon only', () => {
     const x64 = uvAssetFor('x64');
     expect(x64?.url).toMatch(/^https:\/\/github\.com\/astral-sh\/uv\/releases\/download\/[\d.]+\/uv-x86_64-unknown-linux-musl\.tar\.gz$/);
     expect(x64?.sha256).toMatch(/^[a-f0-9]{64}$/);
+    const mac = uvAssetFor('arm64', 'darwin');
+    expect(mac?.url).toMatch(/\/uv-aarch64-apple-darwin\.tar\.gz$/);
+    expect(mac?.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect(uvAssetFor('arm64')).toBeNull();
+    expect(uvAssetFor('x64', 'darwin')).toBeNull();
+    expect(uvAssetFor('x64', 'win32')).toBeNull();
   });
 
   it('runs uv with none of the user\'s uv settings and nothing outside the data folder', () => {
