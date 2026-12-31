@@ -6,8 +6,12 @@ permissions:
   actions: read
 jobs:
   diag:
-    name: macOS diagnostic
-    runs-on: macos-15
+    name: diagnostic ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-26]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 50
     steps:
       - uses: actions/checkout@v7
