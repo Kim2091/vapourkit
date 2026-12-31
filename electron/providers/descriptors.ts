@@ -107,7 +107,8 @@ export const BACKENDS: readonly BackendDescriptor[] = [
   },
   {
     id: 'ncnn',
-    supportedPlatforms: ['win32', 'linux', 'darwin'],
+    // Not on macOS, where its plugin crashes CoreML's (see getBackendsForVendor)
+    supportedPlatforms: ['win32', 'linux'],
     label: 'NCNN Vulkan',
     shortLabel: 'NCNN',
     description: 'NCNN with Vulkan provides cross-platform GPU inference. On Windows, DirectML is preferred for AMD and Intel GPUs.',
@@ -182,7 +183,6 @@ export function getDefaultBackendForPlatform(platform: string): BackendId {
     case 'linux':
       return 'ncnn';
     case 'darwin':
-      // NCNN's ONNX import cannot load 7 of the 12 bundled models.
       return 'coreml';
     default:
       throw new Error(`Unsupported platform for inference backends: ${platform}`);

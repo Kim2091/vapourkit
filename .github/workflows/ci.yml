@@ -325,7 +325,7 @@ jobs:
           compression-level: 0
           retention-days: 14
       # From the DMG, as people install it: setup, the plugins, a render, then
-      # every bundled model on CoreML and NCNN against the processor's picture.
+      # every bundled model on CoreML against the processor's picture.
       - name: Self-test the app from the DMG
         run: |
           hdiutil attach -nobrowse -mountpoint "$RUNNER_TEMP/dmg" release/Vapourkit-*-mac-arm64.dmg

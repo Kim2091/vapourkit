@@ -4,7 +4,7 @@
 
 ### macOS test builds (Apple Silicon)
 - Vapourkit can be built for Macs with an M1 or newer and macOS 15 or newer. Setup installs its own Python, VapourSynth, FFmpeg and plugins, as on Linux.
-- New backend **CoreML**, the default on a Mac. It runs ONNX models on the Mac's GPU and Neural Engine. NCNN Vulkan is the second choice. TensorRT and VOSR2 need an NVIDIA GPU and are not offered.
+- New backend **CoreML**, the only one on a Mac. It runs ONNX models on the Mac's GPU and Neural Engine. NCNN Vulkan is left out, because its plugin makes the CoreML one crash on macOS. TensorRT and VOSR2 need an NVIDIA GPU and are not offered.
 - New encoder **Apple (VideoToolbox)** for H.264 and HEVC.
 - `--self-test-models`, together with `--self-test`, installs the plugins, runs every bundled model on each backend, and compares the picture with the same model on the processor.
 

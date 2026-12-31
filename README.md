@@ -10,7 +10,7 @@
 
 - **Windows:** TensorRT for NVIDIA GPUs, DirectML for AMD/Intel/NVIDIA GPUs, and NCNN Vulkan. MIGraphX is not available on Windows: the Windows build of its AMD runtime fails before it can run a model.
 - **Linux:** NCNN Vulkan on GPUs with a working Vulkan driver, TensorRT on NVIDIA GPUs with a compatible CUDA/TensorRT stack, and MIGraphX on AMD GPUs with ROCm installed. DirectML is Windows-only.
-- **macOS (test builds):** CoreML and NCNN Vulkan on Apple Silicon Macs. See [macOS](#macos-apple-silicon-test-builds).
+- **macOS (test builds):** CoreML on Apple Silicon Macs. See [macOS](#macos-apple-silicon-test-builds).
 
 ![Vapourkit v2.0.0 interface](assets/vapourkit-cover.png)
 
@@ -62,7 +62,7 @@ For advanced features like custom filters and workflows, see the [Vapourkit docu
 
 ### Core Capabilities
 - **AI Video Upscaling**: Upscale videos with high-quality AI models
-- **Inference Backends**: TensorRT, DirectML, NCNN Vulkan, and MIGraphX; availability depends on your operating system and GPU
+- **Inference Backends**: TensorRT, DirectML, CoreML, NCNN Vulkan, and MIGraphX; availability depends on your operating system and GPU
 - **Real-time Preview**: See results while processing
 - **Video Comparison**: Compare source and output in a built-in side-by-side viewer
 - **Batch Processing**: Process multiple videos sequentially with custom workflows
@@ -89,7 +89,7 @@ Needs an Apple Silicon Mac (M1 or newer) with macOS 15 or newer. Intel Macs are 
 
 If macOS says the app is damaged, run `xattr -dr com.apple.quarantine /Applications/Vapourkit.app` in Terminal and open it again.
 
-Models run through CoreML by default, or NCNN Vulkan. TensorRT engines and VOSR2 need an NVIDIA GPU and are not available. H.264 and HEVC can be encoded with Apple's hardware encoder (**Encoder → Apple (VideoToolbox)**). FFmpeg is [Jellyfin's portable build](https://github.com/jellyfin/jellyfin-ffmpeg), which has the regular SVT-AV1 instead of SVT-AV1-Essential. The FGrain filter is missing, because a plugin it needs has no Mac version. Everything is stored in `~/Library/Application Support/vapourkit-gui/data`; delete that folder and the app to remove Vapourkit. Updates are installed by hand.
+Models run through CoreML. NCNN Vulkan is not available, because its plugin makes the CoreML one crash on macOS. TensorRT engines and VOSR2 need an NVIDIA GPU and are not available. H.264 and HEVC can be encoded with Apple's hardware encoder (**Encoder → Apple (VideoToolbox)**). FFmpeg is [Jellyfin's portable build](https://github.com/jellyfin/jellyfin-ffmpeg), which has the regular SVT-AV1 instead of SVT-AV1-Essential. The FGrain filter is missing, because a plugin it needs has no Mac version. Everything is stored in `~/Library/Application Support/vapourkit-gui/data`; delete that folder and the app to remove Vapourkit. Updates are installed by hand.
 
 See the [Vapourkit documentation](https://www.vapourkit.app/introduction/) for included models, custom model requirements, and model licensing details.
 

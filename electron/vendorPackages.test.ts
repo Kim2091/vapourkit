@@ -59,8 +59,10 @@ describe('getBackendsForVendor', () => {
     }
   });
 
-  it('gives Macs CoreML and NCNN, and only packages with a Mac build', () => {
-    expect(getBackendsForVendor('apple', 'darwin')).toEqual(['coreml', 'ncnn']);
+  it('gives Macs CoreML without the NCNN plugin that crashes it, and only packages with a Mac build', () => {
+    expect(getBackendsForVendor('apple', 'darwin')).toEqual(['coreml']);
+    const all = getPluginInstallSteps('apple', 'darwin').flatMap(step => step.packages);
+    expect(all.filter(name => /ncnn|\[[^\]]*vulkan/.test(name))).toEqual([]);
     const packages = getPypiPackages('apple', 'darwin');
     for (const missing of ['vs_grain', 'vapoursynth-timecube', 'vapoursynth-wnnm']) expect(packages).not.toContain(missing);
   });

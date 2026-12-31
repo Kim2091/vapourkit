@@ -32,9 +32,10 @@ describe('backend platform policy', () => {
     expect(normalizeBackendForPlatform('directml', 'linux')).toBe('ncnn');
   });
 
-  it('offers CoreML and NCNN on macOS, and moves a TensorRT or DirectML selection to CoreML', () => {
-    expect(getBackendsForPlatform('darwin').map(backend => backend.id)).toEqual(['coreml', 'ncnn']);
+  it('offers only CoreML on macOS, and moves every other selection to it', () => {
+    expect(getBackendsForPlatform('darwin').map(backend => backend.id)).toEqual(['coreml']);
     expect(normalizeBackendForPlatform('tensorrt', 'darwin')).toBe('coreml');
+    expect(normalizeBackendForPlatform('ncnn', 'darwin')).toBe('coreml');
     expect(normalizeBackendForPlatform('directml', 'darwin')).toBe('coreml');
     expect(normalizeBackendForPlatform('coreml', 'linux')).toBe('ncnn');
   });

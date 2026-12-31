@@ -17,7 +17,7 @@ describe('capabilitiesFor', () => {
 
   it('describes the Mac build', () => {
     expect(capabilitiesFor('darwin')).toMatchObject({
-      pathsCaseSensitive: false, backends: ['coreml', 'ncnn'], defaultBackend: 'coreml', pythonVenv: true, bundledVideoCompare: false,
+      pathsCaseSensitive: false, backends: ['coreml'], defaultBackend: 'coreml', pythonVenv: true, bundledVideoCompare: false,
       videoEncoders: ['software', 'apple'],
     });
   });

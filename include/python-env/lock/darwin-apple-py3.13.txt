@@ -109,7 +109,6 @@ vapoursynth-fmtconv==31.1
 vapoursynth-graph==1.1.0
 vapoursynth-hysteresis==1.5.0
 vapoursynth-lsmas==1310.0.0.0
-vapoursynth-mlrt-ncnn==17.1.1
 vapoursynth-mlrt-ort==17.1.1
 vapoursynth-mlrt-ov==17.1.1
 vapoursynth-mvtools==29

@@ -50,7 +50,12 @@ export function getBackendsForVendor(vendor: GpuVendor, platform: NodeJS.Platfor
     if (vendor === 'nvidia') return ['tensorrt', 'directml', 'ncnn'];
     return ['directml', 'ncnn'];
   }
-  if (platform === 'darwin') return ['coreml', 'ncnn'];
+  // No NCNN on macOS: libvsncnn and libvsort each carry their own ONNX and
+  // protobuf, macOS merges the exported C++ symbols of the two, and vsort then
+  // crashes inside vsncnn's copy when it reads a model (SIGSEGV in
+  // TensorShapeProto::CopyFrom, vs-mlrt 17.1.1). VapourSynth loads every
+  // plugin it finds, so having the wheel installed is enough to break CoreML.
+  if (platform === 'darwin') return ['coreml'];
   // Other platforms are not supported; never treat them as Linux.
   return [];
 }
@@ -108,6 +113,8 @@ export function getNoDepsPackages(vendor: GpuVendor): string[] {
  * `[full,amd]` transitively includes gpu/cl/vulkan plus the HIP denoise
  * plugins; `[full,cl,vulkan]` is the vendor-neutral baseline (DirectML
  * inference still works — the directml provider pins mlrt-ort explicitly).
+ * On a Mac the vulkan extra is left out, because it also installs the NCNN
+ * plugin that crashes CoreML; getPypiPackages lists its other two plugins.
  */
 function getVsJetpackSpec(vendor: GpuVendor): string {
   switch (vendor) {
@@ -115,6 +122,8 @@ function getVsJetpackSpec(vendor: GpuVendor): string {
       return `vsjetpack[full,nvidia]${VSJETPACK_CAP}`;
     case 'amd':
       return `vsjetpack[full,amd]${VSJETPACK_CAP}`;
+    case 'apple':
+      return `vsjetpack[full,cl]${VSJETPACK_CAP}`;
     default:
       return `vsjetpack[full,cl,vulkan]${VSJETPACK_CAP}`;
   }
@@ -153,6 +162,8 @@ export function getPypiPackages(vendor: GpuVendor, platform: NodeJS.Platform = H
     ...(isNvidia ? [VS_UNDISTORT_SPEC] : []),
     // Needs vapoursynth-vszipcu, which has no Mac build
     ...(isMac ? [] : ['vs_grain']),
+    // vsjetpack's vulkan extra without vapoursynth-mlrt-ncnn; see getVsJetpackSpec
+    ...(isMac ? ['vapoursynth-eedi3vk2', 'vapoursynth-nnedi3vk'] : []),
     // Only a .dev release exists on PyPI so far; a bare name would not match it
     'vs_tiletools>=1.0.0.dev0',
     // The tensorrt extra is CUDA-only; the plain package works everywhere else
